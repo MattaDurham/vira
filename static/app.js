@@ -15885,11 +15885,24 @@ function cardChromeReading(card, st) {
     `${c.filed || 0} saved to ${st?.folder || "the vault"} · ${c.received || 0} waiting to be saved · `
     + `${c.thin || 0} held back as too short · ${c.failed || 0} failed, will retry · ${c.given_up || 0} given up`));
 
+  if (st?.asked_by?.extension_id) {
+    const ask = el("div", "setup-row");
+    ask.appendChild(el("p", "setup-warn",
+      `A Chrome extension loaded from another folder (id ${st.asked_by.extension_id}) asked to pair at `
+      + new Date(st.asked_by.at).toLocaleString() + ". Allow it if that is your copy of the Vira extension."));
+    const allow = el("button", "btn primary", "Allow this extension");
+    allow.onclick = () => setupAct(allow,
+      () => post("/api/chrome-reading/allow", { extension_id: st.asked_by.extension_id }),
+      () => "Allowed. The extension pairs on its next check, within 30 minutes.");
+    ask.appendChild(allow);
+    card.appendChild(ask);
+  }
+
   const steps = el("ol", "hint");
-  ["Press Make pairing token below; it is copied for you.",
-   "In Chrome open chrome://extensions, turn on Developer mode, press Load unpacked and pick the "
+  ["In Chrome open chrome://extensions, turn on Developer mode, press Load unpacked and pick the "
      + "bridge/chrome-reading-list folder inside Vira.",
-   "Click the extension's icon, paste the token, Save, then Check the reading list now."]
+   "That is all: about a minute later the extension asks Vira for its token and starts. "
+     + "After a Vira update, press the extension's Reload button there."]
     .forEach((t) => steps.appendChild(el("li", "", t)));
   const how = el("details", "");
   how.open = !st?.last_check_in;
@@ -15898,7 +15911,9 @@ function cardChromeReading(card, st) {
   card.appendChild(how);
 
   const row = el("div", "setup-row");
-  const pair = el("button", st?.paired ? "btn" : "btn primary", st?.paired ? "Make a new pairing token" : "Make pairing token");
+  // Only for an extension that cannot reach this Vira on its own (Vira on
+  // another address); the usual extension fetches its token itself.
+  const pair = el("button", "btn", st?.paired ? "Make a new pairing token" : "Make a pairing token to paste");
   pair.onclick = () => setupAct(pair, async () => {
     const made = await post("/api/chrome-reading/token", {});
     await copyText(made.token);
@@ -15935,7 +15950,7 @@ function cardChromeReading(card, st) {
   window.ViraSettings?.form(settingsBox, { keys: [
     "chrome_reading_destination", "chrome_reading_subdir", "chrome_reading_after_filed",
     "chrome_reading_min_words", "chrome_reading_tags", "chrome_reading_interval_min",
-    "chrome_reading_per_pass", "chrome_reading_keep_days"] });
+    "chrome_reading_per_pass", "chrome_reading_keep_days", "chrome_reading_extension_ids"] });
 }
 
 function cardBanking(card) {

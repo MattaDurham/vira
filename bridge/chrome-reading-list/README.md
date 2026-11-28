@@ -33,12 +33,16 @@ calls only from the same computer and only with the pairing token.
 
 ## Install
 
-1. In Vira, open Config > Chrome reading list and press Make pairing token.
-2. In Chrome, open `chrome://extensions`, turn on Developer mode, press
+1. In Chrome, open `chrome://extensions`, turn on Developer mode, press
    Load unpacked, and pick this folder (`bridge/chrome-reading-list`).
-3. The extension's options page opens when you click its toolbar icon.
-   Paste the token, check the address (`http://localhost:8377` by default),
-   press Save, then Check the reading list now.
+2. That is all. About a minute later the extension asks Vira for its
+   pairing token and starts. Vira gives the token only to a call from the
+   same computer carrying this extension's own id, which Chrome works out
+   from the folder it was loaded from, so Vira knows it in advance. If you
+   load a copy from another folder (or run on Windows), Vira's Config >
+   Chrome reading list card shows an Allow button for it.
+3. After a Vira update changes files here, press the extension's Reload
+   button on `chrome://extensions`.
 
 Chrome must be open on the computer that runs Vira for pages to be read.
 Pages you add on your phone arrive through Chrome sync.

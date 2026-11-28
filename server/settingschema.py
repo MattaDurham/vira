@@ -396,6 +396,12 @@ SCHEMA = [
       "Pages the extension opens and reads each time it checks, so a long "
       "backlog is worked through a few at a time.", range=(1, 50),
       control="chromereading"),
+    S("chrome_reading_extension_ids", "brain", "list", [],
+      "Other Chrome extensions allowed to pair",
+      "Extension ids allowed to fetch the pairing token, besides the one "
+      "loaded from this install's bridge/chrome-reading-list folder (whose "
+      "id Vira works out itself). Added by the Allow button on the card.",
+      control="chromereading"),
     S("chrome_reading_keep_days", "brain", "int", 14,
       "Days to keep received page text",
       "Vira keeps a received page's text this long after it is saved to the "

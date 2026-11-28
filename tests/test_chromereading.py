@@ -248,12 +248,80 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+class PairTests(Base):
+    def setUp(self):
+        super().setUp()
+        app = FastAPI()
+        app.include_router(chromereadingroutes.router)
+        self.client = TestClient(app)
+        self.ext = chromereading.unpacked_extension_id(chromereading.EXTENSION_DIR)
+
+    def local(self):
+        return mock.patch.object(chromereadingroutes, "_loopback", lambda r: True)
+
+    def test_unpacked_id_is_chromes(self):
+        # A known pair: Chrome's documented rule (SHA-256 of the path, first
+        # 32 hex digits, 0-f written as a-p), checked by hand once.
+        self.assertEqual(chromereading.unpacked_extension_id("/a/b"),
+                         "".join(chr(97 + int(c, 16)) for c in
+                                 __import__("hashlib").sha256(b"/a/b").hexdigest()[:32]))
+        self.assertRegex(self.ext, r"^[a-p]{32}$")
+
+    def test_this_installs_extension_gets_a_working_token(self):
+        with self.local():
+            r = self.client.post("/api/chrome-reading/pair",
+                                 headers={"origin": f"chrome-extension://{self.ext}"})
+            self.assertEqual(r.status_code, 200, r.text)
+            token = r.json()["token"]
+            again = self.client.post("/api/chrome-reading/pair",
+                                     headers={"origin": f"chrome-extension://{self.ext}"}).json()["token"]
+            self.assertEqual(token, again)      # asking twice does not rotate it
+            ok = self.client.post("/api/chrome-reading/check", json={"urls": []},
+                                  headers={"x-vira-token": token})
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(chromereading.status()["paired_by"]["extension_id"], self.ext)
+
+    def test_a_web_page_cannot_pair(self):
+        with self.local():
+            for origin in (None, "https://evil.example.com", "http://localhost:8377",
+                           "chrome-extension://" + "x" * 32):
+                h = {"origin": origin} if origin else {}
+                self.assertEqual(self.client.post("/api/chrome-reading/pair", headers=h).status_code, 403)
+        self.assertFalse(chromereading.paired())
+
+    def test_not_from_another_machine(self):
+        r = self.client.post("/api/chrome-reading/pair",
+                             headers={"origin": f"chrome-extension://{self.ext}"})
+        self.assertEqual(r.status_code, 403)
+        self.assertFalse(chromereading.paired())
+
+    def test_another_extension_is_refused_listed_then_allowed(self):
+        other = "b" * 32
+        with self.local():
+            r = self.client.post("/api/chrome-reading/pair",
+                                 headers={"origin": f"chrome-extension://{other}"})
+            self.assertEqual(r.status_code, 403)
+            self.assertEqual(chromereading.status()["asked_by"]["extension_id"], other)
+            with mock.patch.object(settings, "save", side_effect=lambda u: self.values.update(u)):
+                self.assertEqual(self.client.post("/api/chrome-reading/allow",
+                                                  json={"extension_id": other}).status_code, 200)
+            r = self.client.post("/api/chrome-reading/pair",
+                                 headers={"origin": f"chrome-extension://{other}"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(chromereading.status()["asked_by"], {})
+
+    def test_allow_takes_only_an_extension_id(self):
+        r = self.client.post("/api/chrome-reading/allow", json={"extension_id": "not an id"})
+        self.assertEqual(r.status_code, 422)
+
+
 class SettingsTests(unittest.TestCase):
     def test_every_key_read_has_a_default(self):
         for key in ("chrome_reading_destination", "chrome_reading_subdir",
                     "chrome_reading_after_filed", "chrome_reading_min_words",
                     "chrome_reading_tags", "chrome_reading_interval_min",
-                    "chrome_reading_per_pass", "chrome_reading_keep_days"):
+                    "chrome_reading_per_pass", "chrome_reading_keep_days",
+                    "chrome_reading_extension_ids"):
             self.assertIn(key, settings.DEFAULTS)
 
 
