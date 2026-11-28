@@ -15650,6 +15650,28 @@ function dashJump(id) {
                                   behavior: REDUCED_MOTION ? "auto" : "smooth" });
 }
 
+// ---- Config > Chrome reading list ---------------------------------------
+// The extension in bridge/chrome-reading-list/ reads the Chrome reading
+// list and posts each page; server/chromereading.py saves it into a vault.
+// This card pairs the extension, shows what arrived, and holds the settings.
+function chromeReadingRow(st) {
+  const c = st?.counts || {};
+  const held = (c.thin || 0) + (c.given_up || 0);
+  return {
+    id: "chrome-reading", title: "Chrome reading list",
+    state: st?.last_check_in && !st?.error ? "done" : "optional",
+    // Only a problem that stops saving, and only once the extension is in use.
+    attention: st?.last_check_in ? st?.problem || "" : "",
+    pill: st?.last_check_in && st?.problem ? "" : st?.last_check_in ? "connected"
+      : st?.paired ? "paired" : "optional",
+    sub: st?.error ? "Status unavailable: " + st.error
+      : st?.last_check_in ? `${c.filed || 0} page${c.filed === 1 ? "" : "s"} saved to the vault, ${c.received || 0} waiting`
+        + (held ? `, ${held} need you` : "")
+      : "Optional · save the pages on your Chrome reading list into a vault",
+    render: (card) => cardChromeReading(card, st),
+  };
+}
+
 let setupFlow = null;            // the last /api/onboard/steps, for dashJump
 
 function renderSetup(flow, st) {
@@ -15845,28 +15867,8 @@ function dashRow(r, flow, st) {
 
 // ---- step cards --------------------------------------------------------
 
-// ---- Config > Chrome reading list ---------------------------------------
-// The extension in bridge/chrome-reading-list/ reads the Chrome reading
-// list and posts each page; server/chromereading.py saves it into a vault.
-// This card pairs the extension, shows what arrived, and holds the settings.
-function chromeReadingRow(st) {
-  const c = st?.counts || {};
-  const held = (c.thin || 0) + (c.given_up || 0);
-  return {
-    id: "chrome-reading", title: "Chrome reading list",
-    state: st?.last_check_in && !st?.error ? "done" : "optional",
-    // Only a problem that stops saving, and only once the extension is in use.
-    attention: st?.last_check_in ? st?.problem || "" : "",
-    pill: st?.last_check_in && st?.problem ? "" : st?.last_check_in ? "connected"
-      : st?.paired ? "paired" : "optional",
-    sub: st?.error ? "Status unavailable: " + st.error
-      : st?.last_check_in ? `${c.filed || 0} page${c.filed === 1 ? "" : "s"} saved to the vault, ${c.received || 0} waiting`
-        + (held ? `, ${held} need you` : "")
-      : "Optional · save the pages on your Chrome reading list into a vault",
-    render: (card) => cardChromeReading(card, st),
-  };
-}
-
+// The Chrome reading list card body (its row, chromeReadingRow, sits with
+// the dashboard code above, where the Config screen test loads it).
 function cardChromeReading(card, st) {
   card.appendChild(el("p", "hint",
     "A small Chrome extension reads the unread pages on your Chrome reading list a few at a time, "

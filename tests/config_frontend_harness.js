@@ -23,7 +23,7 @@ const context=vm.createContext({el:(...args)=>new Element(...args),$:id=>nodes[i
   api:async url=>url.endsWith('/qr')?{png:'data:image/png;base64,fixture'}:status,
   post:async(url,body)=>{posts.push({url,body});return {};},errText:e=>e.message,
   setTimeout:()=>{},startPoll:()=>({stop(){}}),stopWaPoll:()=>{},companionPollT:null,
-  cardDisk:()=>{},cardContacts:()=>{},cardDossiers:()=>{},cardBrain:()=>{},cardMail:()=>{},cardBanking:()=>{},
+  cardDisk:()=>{},cardContacts:()=>{},cardDossiers:()=>{},cardBrain:()=>{},cardMail:()=>{},cardBanking:()=>{},cardChromeReading:()=>{},
   backendBlock:()=>{},provCard:()=>{},cardNotifications:()=>{},cardUpdates:()=>{},openFirstrun:()=>{},
   connectionSection:(host,title,text,render)=>{const d=new Element('details','',title);d.appendChild(new Element('p','',text));render(d);host.appendChild(d);},
   loadCompanion:()=>Promise.resolve(),companionPairStart:()=>{},copyText:()=>{},toast:()=>{},
@@ -42,6 +42,7 @@ context.renderSetup(flow,state);
 const titles=byClass(nodes['#setup-body'],'setup-step-title').map(n=>n.textContent);
 assert(titles.includes('Advanced AI settings'));
 assert(titles.includes('Profiles'));
+assert(titles.includes('Chrome reading list'),'the Chrome reading list row is in Your data');
 assert(!titles.includes('Dossiers'));
 assert(!titles.includes('Storage & connections'));
 assert(!byClass(nodes['#setup-body'],'dash-group-title').some(n=>n.textContent==='Channels'));
