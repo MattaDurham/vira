@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Vira: Chrome reading list capture",
+  "version": "1.0.0",
+  "description": "Reads the pages on your Chrome reading list and sends each article to your own Vira, which saves it into your vault.",
+  "minimum_chrome_version": "120",
+  "permissions": ["readingList", "alarms", "scripting", "tabs", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Vira: Chrome reading list capture" },
+  "options_ui": { "page": "options.html", "open_in_tab": true }
+}

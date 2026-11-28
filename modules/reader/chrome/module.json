@@ -1,0 +1,26 @@
+{
+  "id": "reader/chrome",
+  "name": "Chrome reading list",
+  "summary": "The Chrome extension that sends Chrome reading list pages to Vira, and the filer that saves them into a vault.",
+  "owns": [
+    "server/chromereading.py",
+    "server/chromereadingroutes.py",
+    "bridge/chrome-reading-list/**",
+    "tests/test_chromereading.py",
+    "tests/chrome_reading_ext.js"
+  ],
+  "routes": [
+    "/api/chrome-reading"
+  ],
+  "stores": [
+    "data/chrome-reading/"
+  ],
+  "reads": [
+    "find/notes"
+  ],
+  "feeds": [
+    "find/notes",
+    "reader/rooms"
+  ],
+  "registry": []
+}

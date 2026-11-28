@@ -4,7 +4,7 @@
   "summary": "Receive-only WhatsApp through a linked-device sidecar process.",
   "owns": [
     "server/whatsapp.py",
-    "bridge/**",
+    "bridge/whatsapp/**",
     "scripts/whatsapp-sidecar.sh",
     "tests/whatsapp_sidecar_ownership.js",
     "tests/test_whatsapp.py"
