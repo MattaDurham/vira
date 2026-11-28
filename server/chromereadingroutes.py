@@ -67,6 +67,32 @@ def api_clip(body: ClipReq, request: Request,
         raise HTTPException(400, str(exc))
 
 
+@router.post("/pair")
+def api_pair(request: Request, origin: str | None = Header(default=None)):
+    # Loopback, and an Origin only a Chrome extension can carry; pair()
+    # checks it is this install's extension.
+    if not _loopback(request):
+        raise HTTPException(403, "the Chrome extension must call from this computer")
+    out = chromereading.pair(origin)
+    if "refused" in out:
+        raise HTTPException(403, out["refused"])
+    return out
+
+
+class AllowReq(BaseModel):
+    extension_id: str = Field(pattern=r"^[a-p]{32}$")
+
+
+@router.post("/allow")
+def api_allow(body: AllowReq):
+    """Config card: allow an extension that asked to pair from a folder Vira
+    did not expect (a copy elsewhere, or Windows)."""
+    from . import settings
+    ids = [i for i in (settings.get("chrome_reading_extension_ids") or []) if i != body.extension_id]
+    settings.save({"chrome_reading_extension_ids": ids + [body.extension_id]})
+    return {"allowed": body.extension_id}
+
+
 @router.get("/status")
 def api_status():
     return chromereading.status()

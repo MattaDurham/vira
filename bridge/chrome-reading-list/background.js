@@ -31,8 +31,27 @@ async function options() {
   return { base: (o.base || DEFAULT_BASE).replace(/\/+$/, ""), token: o.token || "" };
 }
 
-async function post(path, body) {
-  const { base, token } = await options();
+// Ask Vira for the pairing token. Vira answers only this extension (it
+// checks the Origin Chrome stamps on the call), only from this computer.
+async function pair() {
+  const { base } = await options();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(base + "/api/chrome-reading/pair", { method: "POST", signal: ctl.signal });
+    let body = {};
+    try { body = await res.json(); } catch (_) { /* not JSON */ }
+    if (!res.ok || !body.token) throw new Error("Vira did not pair: " + (body.detail || res.status));
+    await chrome.storage.local.set({ token: body.token });
+    return body.token;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function post(path, body, retried = false) {
+  let { base, token } = await options();
+  if (!token) token = await pair();
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
   try {
@@ -41,6 +60,11 @@ async function post(path, body) {
       headers: { "content-type": "application/json", "x-vira-token": token },
       body: JSON.stringify(body),
     });
+    if (res.status === 401 && !retried) {
+      // The token was replaced in Vira (a new one made on the Config card).
+      await chrome.storage.local.remove("token");
+      return post(path, body, true);
+    }
     if (!res.ok) {
       let detail = res.statusText;
       try { detail = (await res.json()).detail || detail; } catch (_) { /* not JSON */ }
@@ -102,8 +126,6 @@ async function pass(reason) {
   running = true;
   let report;
   try {
-    const { token } = await options();
-    if (!token) throw new Error("not paired: paste the token from Vira's Config > Chrome reading list");
     const out = await ViraQueue.runPass({ readingList: chrome.readingList, extract, post, store });
     report = out.report;
     const every = Math.max(5, out.config.interval_min | 0 || 30);

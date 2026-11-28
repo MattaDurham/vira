@@ -139,6 +139,8 @@
   "_chrome_reading_interval_min": "How often the extension looks at the Chrome reading list.",
   "chrome_reading_per_pass": 5,
   "_chrome_reading_per_pass": "Pages the extension opens and reads each time it checks, so a long backlog is worked through a few at a time.",
+  "chrome_reading_extension_ids": [],
+  "_chrome_reading_extension_ids": "Extension ids allowed to fetch the pairing token, besides the one loaded from this install's bridge/chrome-reading-list folder (whose id Vira works out itself). Added by the Allow button on the card.",
   "chrome_reading_keep_days": 14,
   "_chrome_reading_keep_days": "Vira keeps a received page's text this long after it is saved to the vault, then deletes that copy; the vault page is the record.",
   "_ai": "AI: Providers, models, and app-wide model defaults.",

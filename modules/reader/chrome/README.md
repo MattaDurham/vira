@@ -57,12 +57,14 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `bridge/chrome-reading-list/vendor/DEFUDDLE-LICENSE` |  |
 | `bridge/chrome-reading-list/vendor/defuddle.js` |  |
 
-### Routes (5)
+### Routes (7)
 
 Prefixes: `/api/chrome-reading`
 
 - `POST /api/chrome-reading/check` (server/chromereadingroutes.py)
 - `POST /api/chrome-reading/clip` (server/chromereadingroutes.py)
+- `POST /api/chrome-reading/pair` (server/chromereadingroutes.py)
+- `POST /api/chrome-reading/allow` (server/chromereadingroutes.py)
 - `GET /api/chrome-reading/status` (server/chromereadingroutes.py)
 - `POST /api/chrome-reading/token` (server/chromereadingroutes.py)
 - `POST /api/chrome-reading/file` (server/chromereadingroutes.py)

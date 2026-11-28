@@ -33,9 +33,10 @@ few words; held back and listed, never written, because a raw note cannot
 be rewritten), failed (extraction failed; retried on later days), given_up
 (failed on GIVE_UP_DAYS different days; listed, never dropped silently).
 
-Pairing: the extension sends a token in X-Vira-Token. It is made on the
-Config card and kept in the Keychain (settings.keychain_service), never in
-config. The routes also answer loopback callers only.
+Pairing: the extension sends a token in X-Vira-Token, kept in the Keychain
+(settings.keychain_service), never in config. The extension fetches it
+itself (pair(), below) or the owner pastes one made on the Config card. The
+routes also answer loopback callers only.
 
 CLI:  python -m server.chromereading file     save every received page
       python -m server.chromereading status   counts, as JSON
@@ -157,6 +158,67 @@ def token_ok(given):
 
 def paired():
     return bool(keystore.get(_token_service(), "extension", max_age=60))
+
+
+# ------------------------------------------------------------------ automatic pairing
+#
+# Pasting a token into the extension's options page is a step people skip
+# (the first install did: the extension loaded, never paired, and never
+# called). So the extension asks for the token itself, and Vira hands it
+# over only to a loopback call whose Origin is this install's own extension.
+# A web page cannot set Origin to chrome-extension://..., so a site the
+# owner visits cannot pair. Chrome names an unpacked extension after the
+# folder it was loaded from, so Vira can compute the id it expects; an
+# extension loaded from anywhere else is remembered as "asked" and allowed
+# from the Config card (chrome_reading_extension_ids).
+
+EXTENSION_DIR = ROOT / "bridge" / "chrome-reading-list"
+
+
+def unpacked_extension_id(path):
+    """The id Chrome gives an extension loaded unpacked from `path`: the
+    first 128 bits of SHA-256 over the absolute path, each hex digit
+    written as a letter a-p. (Chrome hashes the path's UTF-8 bytes on macOS
+    and Linux; on Windows it hashes the wide string, so Windows installs
+    allow their id from the Config card instead.)"""
+    digest = hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:32]
+    return "".join(chr(ord("a") + int(c, 16)) for c in digest)
+
+
+def allowed_extension_ids():
+    ids = {unpacked_extension_id(EXTENSION_DIR)}
+    ids.update(str(i).strip() for i in (_setting("chrome_reading_extension_ids") or [])
+               if str(i).strip())
+    return ids
+
+
+def _origin_id(origin):
+    m = re.fullmatch(r"chrome-extension://([a-p]{32})/?", str(origin or "").strip())
+    return m.group(1) if m else ""
+
+
+def pair(origin):
+    """The pairing token for this install's extension, made on first ask.
+    Returns {"token"} or {"refused", "extension_id"}; a refused extension id
+    is remembered so the Config card can offer to allow it."""
+    ext = _origin_id(origin)
+    if not ext:
+        return {"refused": "only the Vira Chrome extension can pair", "extension_id": ""}
+    if ext not in allowed_extension_ids():
+        def note(s):
+            s["asked_by"] = {"extension_id": ext, "at": _stamp()}
+        _mutate(note)
+        return {"refused": "this extension is not allowed yet: allow it on Vira's "
+                           "Config > Chrome reading list card", "extension_id": ext}
+    token = keystore.get(_token_service(), "extension", max_age=60)
+    if not token:
+        token = make_token()["token"]
+
+    def note(s):
+        s["paired_by"] = {"extension_id": ext, "at": _stamp()}
+        s.pop("asked_by", None)
+    _mutate(note)
+    return {"token": token}
 
 
 # ------------------------------------------------------------------ settings
@@ -411,7 +473,11 @@ def status():
                  "error": e.get("error", ""), "updated": e.get("updated", "")}
                 for e in clips if e.get("status") == kind][:LIST_CAP]
     _, folder, problem = _destination()
+    asked = state.get("asked_by") or {}
     return {"paired": paired(), "last_check_in": state.get("last_check_in", ""),
+            "expected_extension_id": unpacked_extension_id(EXTENSION_DIR),
+            "asked_by": asked if asked.get("extension_id") not in allowed_extension_ids() else {},
+            "paired_by": state.get("paired_by") or {},
             "last_filed": state.get("last_filed", ""), "counts": counts,
             "folder": folder or "", "problem": problem,
             "recent_filed": listed("filed"), "held_thin": listed("thin"),
