@@ -258,6 +258,11 @@ def _author_link(author, source_id=None):
     return f"[[{author}]]"
 
 
+# The Chrome reading list capture (server/chromereading.py) writes the same
+# raw shape and links authors the same way, so the two writers cannot drift.
+author_link = _author_link
+
+
 def raw_note(item, room_slug, author, published, description, body,
              body_label, source_id=None):
     today = date.today().isoformat()

@@ -111,6 +111,10 @@ app.include_router(workresults.router)
 # (server/history*.py, modules/fleet/history/README.md).
 from . import historyroutes  # noqa: E402 - beside the router it registers
 app.include_router(historyroutes.router)
+# Chrome reading list capture: the extension's check/clip and the Config
+# card (server/chromereading*.py, bridge/chrome-reading-list/).
+from . import chromereadingroutes  # noqa: E402 - beside the router it registers
+app.include_router(chromereadingroutes.router)
 
 
 def _work_filing_receipts():

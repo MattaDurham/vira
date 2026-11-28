@@ -9,6 +9,7 @@
   ],
   "submodules": [
     "queue",
-    "rooms"
+    "rooms",
+    "chrome"
   ]
 }

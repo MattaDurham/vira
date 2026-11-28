@@ -360,6 +360,47 @@ SCHEMA = [
       "Per-kind overrides for what the answering model may read: {kind: "
       "{read_enabled, model_exposure}}. Empty allows every approved source.",
       advanced=True),
+    # Chrome reading list capture (server/chromereading.py, the extension in
+    # bridge/chrome-reading-list/). Edited on its own Config card.
+    S("chrome_reading_destination", "brain", "str", "",
+      "Vault for Chrome reading list pages",
+      "Vault id the captured pages are written to. Empty uses the default "
+      "vault for saves.", control="chromereading"),
+    S("chrome_reading_subdir", "brain", "str", "",
+      "Folder for Chrome reading list pages",
+      "Vault-relative folder. Empty means raw/chrome-reading-list in the "
+      "primary vault, or <capture folder>/chrome-reading-list in any other.",
+      control="chromereading"),
+    S("chrome_reading_after_filed", "brain", "enum", "mark_read",
+      "After a page is saved",
+      "What the extension does to the Chrome entry once its page is in the "
+      "vault: mark_read, remove (deletes the entry from the Chrome reading "
+      "list) or leave.", choices=["mark_read", "remove", "leave"],
+      control="chromereading"),
+    S("chrome_reading_min_words", "brain", "int", 150,
+      "Shortest page saved (words)",
+      "A page with fewer words (usually a paywall or a sign-in wall) is held "
+      "back and listed instead of saved, because a raw page cannot be "
+      "rewritten later. 0 saves everything.", range=(0, 5000),
+      control="chromereading"),
+    S("chrome_reading_tags", "brain", "list", ["clippings"],
+      "Tags on saved pages",
+      "Frontmatter tags written on every captured page, as the Obsidian Web "
+      "Clipper does.", control="chromereading"),
+    S("chrome_reading_interval_min", "brain", "int", 30,
+      "Extension check interval (minutes)",
+      "How often the extension looks at the Chrome reading list.",
+      range=(5, 1440), control="chromereading"),
+    S("chrome_reading_per_pass", "brain", "int", 5,
+      "Pages per extension pass",
+      "Pages the extension opens and reads each time it checks, so a long "
+      "backlog is worked through a few at a time.", range=(1, 50),
+      control="chromereading"),
+    S("chrome_reading_keep_days", "brain", "int", 14,
+      "Days to keep received page text",
+      "Vira keeps a received page's text this long after it is saved to the "
+      "vault, then deletes that copy; the vault page is the record.",
+      range=(1, 365), control="chromereading"),
 
     # ----------------------------------------------------------------- ai
     S("ai_provider", "ai", "str", "anthropic", "Go-to provider",

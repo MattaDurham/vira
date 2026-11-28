@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vira: Chrome reading list capture</title>
+<style>
+  body { font: 15px/1.5 -apple-system, system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; color: #222; }
+  h1 { font-size: 20px; font-weight: 600; }
+  label { display: block; margin: 16px 0 4px; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; font: inherit; padding: 6px 8px; border: 1px solid #bbb; border-radius: 6px; }
+  button { font: inherit; padding: 6px 14px; margin: 16px 8px 0 0; border-radius: 6px; border: 1px solid #888; background: #f4f4f4; cursor: pointer; }
+  .hint { color: #666; font-size: 13px; }
+  pre { background: #f6f6f6; padding: 10px; border-radius: 6px; white-space: pre-wrap; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Vira: Chrome reading list capture</h1>
+<p class="hint">Reads the unread pages on your Chrome reading list a few at a time, in a minimized window of its own, and sends each article to your Vira. Vira saves it into your vault and then tells this extension to mark the entry read (or remove or leave it, as set in Vira). Nothing is sent anywhere else.</p>
+<label for="base">Vira address</label>
+<input id="base" placeholder="http://localhost:8377">
+<label for="token">Pairing token</label>
+<input id="token" type="password" autocomplete="off">
+<p class="hint">Make the token in Vira: Config &gt; Chrome reading list &gt; Make pairing token, then paste it here.</p>
+<button id="save">Save</button><button id="now">Check the reading list now</button>
+<p id="saved" class="hint" role="status"></p>
+<label>Last pass</label>
+<pre id="last">none yet</pre>
+<script src="options.js"></script>
+</body>
+</html>

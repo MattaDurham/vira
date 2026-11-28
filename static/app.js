@@ -15433,7 +15433,7 @@ async function loadSetup() {
 // sublines and the cards' first paint. Update is the un-fetched (local sha)
 // call; the slow network fetch only runs when the owner opens the card.
 async function loadSetupExtra() {
-  const [notify, companion, update, config, connections, banking, whatsapp, settings] = await Promise.all([
+  const [notify, companion, update, config, connections, banking, whatsapp, settings, chromeReading] = await Promise.all([
     api("/api/notify").then((r) => r.config).catch(() => null),
     api("/api/companion/status").catch(() => null),
     api("/api/update").catch(() => null),
@@ -15442,8 +15442,9 @@ async function loadSetupExtra() {
     api("/api/banking").catch((e) => ({ error: errText(e) })),
     api("/api/whatsapp/status").catch(() => null),
     api("/api/settings").catch(() => null),   // the one table, for the row sublines
+    api("/api/chrome-reading/status").catch((e) => ({ error: errText(e) })),
   ]);
-  return { notify, companion, update, config, connections, banking, whatsapp, settings };
+  return { notify, companion, update, config, connections, banking, whatsapp, settings, chromeReading };
 }
 
 function pollSetup() {
@@ -15720,6 +15721,7 @@ function renderSetup(flow, st) {
             : x.banking?.mercury?.configured ? "Mercury token configured"
             : "Optional · connect a read-only transaction feed for Subscriptions",
           render: cardBanking },
+        chromeReadingRow(x.chromeReading),
         manageRow("channels"), manageRow("whatsapp")] },
     // Settings grouped by what they are about, not by which module reads
     // them (the 2026-10-13 audit): the assistant's time zone is yours, its
@@ -15842,6 +15844,97 @@ function dashRow(r, flow, st) {
 }
 
 // ---- step cards --------------------------------------------------------
+
+// ---- Config > Chrome reading list ---------------------------------------
+// The extension in bridge/chrome-reading-list/ reads the Chrome reading
+// list and posts each page; server/chromereading.py saves it into a vault.
+// This card pairs the extension, shows what arrived, and holds the settings.
+function chromeReadingRow(st) {
+  const c = st?.counts || {};
+  const held = (c.thin || 0) + (c.given_up || 0);
+  return {
+    id: "chrome-reading", title: "Chrome reading list",
+    state: st?.last_check_in && !st?.error ? "done" : "optional",
+    // Only a problem that stops saving, and only once the extension is in use.
+    attention: st?.last_check_in ? st?.problem || "" : "",
+    pill: st?.last_check_in && st?.problem ? "" : st?.last_check_in ? "connected"
+      : st?.paired ? "paired" : "optional",
+    sub: st?.error ? "Status unavailable: " + st.error
+      : st?.last_check_in ? `${c.filed || 0} page${c.filed === 1 ? "" : "s"} saved to the vault, ${c.received || 0} waiting`
+        + (held ? `, ${held} need you` : "")
+      : "Optional · save the pages on your Chrome reading list into a vault",
+    render: (card) => cardChromeReading(card, st),
+  };
+}
+
+function cardChromeReading(card, st) {
+  card.appendChild(el("p", "hint",
+    "A small Chrome extension reads the unread pages on your Chrome reading list a few at a time, "
+    + "with your own sign-ins, and sends each article here. Vira saves it into your vault in the "
+    + "Obsidian Web Clipper's shape, then the extension marks the entry read."));
+  if (st?.error) { card.appendChild(el("p", "hint", "Status unavailable: " + st.error)); return; }
+  if (st?.problem) card.appendChild(el("p", "setup-warn", st.problem));
+  const c = st?.counts || {};
+  card.appendChild(el("p", st?.last_check_in ? "setup-ok" : "hint",
+    st?.last_check_in ? "Extension last checked in " + new Date(st.last_check_in).toLocaleString()
+      : st?.paired ? "Paired. The extension has not checked in yet."
+      : "Not paired yet."));
+  card.appendChild(el("p", "hint",
+    `${c.filed || 0} saved to ${st?.folder || "the vault"} · ${c.received || 0} waiting to be saved · `
+    + `${c.thin || 0} held back as too short · ${c.failed || 0} failed, will retry · ${c.given_up || 0} given up`));
+
+  const steps = el("ol", "hint");
+  ["Press Make pairing token below; it is copied for you.",
+   "In Chrome open chrome://extensions, turn on Developer mode, press Load unpacked and pick the "
+     + "bridge/chrome-reading-list folder inside Vira.",
+   "Click the extension's icon, paste the token, Save, then Check the reading list now."]
+    .forEach((t) => steps.appendChild(el("li", "", t)));
+  const how = el("details", "");
+  how.open = !st?.last_check_in;
+  how.appendChild(el("summary", "", "Set up the extension"));
+  how.appendChild(steps);
+  card.appendChild(how);
+
+  const row = el("div", "setup-row");
+  const pair = el("button", st?.paired ? "btn" : "btn primary", st?.paired ? "Make a new pairing token" : "Make pairing token");
+  pair.onclick = () => setupAct(pair, async () => {
+    const made = await post("/api/chrome-reading/token", {});
+    await copyText(made.token);
+    return made;
+  }, () => "Pairing token copied. Paste it into the extension's options." + (st?.paired ? " The old token no longer works." : ""));
+  const save = el("button", "btn", "Save waiting pages now");
+  save.disabled = !c.received;
+  save.onclick = () => setupAct(save, () => post("/api/chrome-reading/file", {}), (r) => r.line);
+  row.append(pair, save);
+  card.appendChild(row);
+
+  const list = (title, items, line) => {
+    if (!items?.length) return;
+    const d = el("details", "");
+    d.appendChild(el("summary", "", `${title} (${items.length}${items.length >= (st.list_cap || 50) ? "+" : ""})`));
+    const ul = el("ul", "hint");
+    items.forEach((it) => {
+      const li = el("li", "");
+      const a = el("a", "", it.title || it.url);
+      a.href = it.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      li.append(a, document.createTextNode(line(it)));
+      ul.appendChild(li);
+    });
+    d.appendChild(ul);
+    card.appendChild(d);
+  };
+  list("Held back as too short: clip these by hand", st?.held_thin, (it) => ` · ${it.words || 0} words`);
+  list("Given up after three failed days", st?.given_up, (it) => it.error ? " · " + it.error : "");
+  list("Failed, will retry on a later day", st?.failing, (it) => it.error ? " · " + it.error : "");
+  list("Recently saved", st?.recent_filed, (it) => it.path ? " · " + it.path : "");
+
+  const settingsBox = el("div", "");
+  card.appendChild(settingsBox);
+  window.ViraSettings?.form(settingsBox, { keys: [
+    "chrome_reading_destination", "chrome_reading_subdir", "chrome_reading_after_filed",
+    "chrome_reading_min_words", "chrome_reading_tags", "chrome_reading_interval_min",
+    "chrome_reading_per_pass", "chrome_reading_keep_days"] });
+}
 
 function cardBanking(card) {
   const state = setupExtra?.banking;
