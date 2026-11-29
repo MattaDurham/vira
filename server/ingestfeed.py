@@ -1,7 +1,8 @@
 """The Inflow — the nightly ingest, as one browsable shelf.
 
-Five routines feed this vault every night: x-bookmarks-poll, youtube-subs-poll,
-the Voice Memos export, plaud-ingest, and the Notes-app export. Each lands a
+Six routines feed this vault every night: x-bookmarks-poll, youtube-subs-poll,
+the Voice Memos export, plaud-ingest, the Notes-app export, and the Chrome
+reading list capture (added 2026-11-28). Each lands a
 raw capture in `raw/`, and the nightly `tcil-full-ingest` turns it into a
 `type: source-summary` note in `wiki/` — which is where the reading actually
 is: the takeaways, the extracted charts with their timestamps, the links back
@@ -68,6 +69,13 @@ SOURCES = [
      "paths": ("plaud",), "tags": ("plaud-transcript",), "hosts": ()},
     {"id": "notes", "label": "Notes", "on": True, "glyph": "note",
      "paths": ("/notes-app/",), "tags": ("notes-app",), "hosts": ()},
+    # The Chrome reading list capture (server/chromereading.py) writes raws
+    # under raw/chrome-reading-list/. Only the pointer identifies them: their
+    # tags (clippings, web-clip) are shared with hand-made Web Clipper saves,
+    # and a page from any host can be on the Chrome reading list.
+    {"id": "chrome-reading", "label": "Chrome reading list", "on": True,
+     "glyph": "read", "paths": ("/chrome-reading-list/",), "tags": (),
+     "hosts": ()},
     # Off by default. Real ingest, wrong scale for this shelf — see the module
     # docstring. The count is always reported so "off" never reads as "none".
     {"id": "instagram", "label": "Instagram", "on": False, "glyph": "image",
