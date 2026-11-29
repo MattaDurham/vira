@@ -30528,7 +30528,8 @@ function rdrWatchEditor(state) {
 
 const READER_CAPTURE_KINDS = {
   youtube: "YouTube", x: "X post", "voice-memo": "voice memo",
-  plaud: "Plaud recording", notes: "Notes capture", instagram: "Instagram",
+  plaud: "Plaud recording", notes: "Notes capture",
+  "chrome-reading": "Chrome reading list page", instagram: "Instagram",
   "reading-room": "reading-room item", other: "other capture",
 };
 Object.assign(READER_KIND, READER_CAPTURE_KINDS);
@@ -30537,7 +30538,7 @@ const READER_DOC_KINDS = ["walkthrough", "plan", "dossier", "retro", "brief"];
 // are, everything else takes an s.
 const READER_KIND_PLURAL = { youtube: "YouTube", instagram: "Instagram",
   walkthrough: "Session films", "reading-room": "Reading-room items",
-  other: "Other captures" };
+  "chrome-reading": "Chrome reading list pages", other: "Other captures" };
 function readerKindPlural(k) {
   if (READER_KIND_PLURAL[k]) return READER_KIND_PLURAL[k];
   const lab = READER_KIND[k] || k;

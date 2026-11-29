@@ -101,6 +101,15 @@ class Bucketing(Base):
                         'source_url: https://www.youtube.com/watch?v=z')
         self.assertEqual(self.only()["source"], "instagram")
 
+    def test_a_chrome_reading_list_page_has_its_own_group(self):
+        # Its tags are any Web Clipper save's and its host can be anything
+        # (here YouTube's): only the raw pointer says where it came from.
+        self.write("a", 'title: A\ntype: source-summary\n'
+                        'source: "[[raw/chrome-reading-list/2026-11-28-a-1234abcd.md]]"\n'
+                        'tags: [clippings, web-clip]\n'
+                        'source_url: https://www.youtube.com/watch?v=z')
+        self.assertEqual(self.only()["source"], "chrome-reading")
+
     def test_an_unknown_source_buckets_as_other(self):
         self.write("a", 'title: A\ntype: source-summary\n'
                         'source: "[[raw/chatgpt/c-1.md]]"')
@@ -345,10 +354,10 @@ class Table(unittest.TestCase):
             for key in ("id", "label", "on", "glyph", "paths", "tags", "hosts"):
                 self.assertIn(key, s, s.get("id"))
 
-    def test_the_five_named_routines_are_the_default(self):
+    def test_the_six_named_routines_are_the_default(self):
         self.assertEqual(
             set(ingestfeed.DEFAULT_ON),
-            {"youtube", "x", "voice-memo", "plaud", "notes"})
+            {"youtube", "x", "voice-memo", "plaud", "notes", "chrome-reading"})
 
 
 if __name__ == "__main__":
