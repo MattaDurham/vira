@@ -438,6 +438,7 @@ def _event_line(e):
                      " [appointment, not on a calendar yet]" if e.get("appointment_found")
                      else (" [appointment]" if e.get("appointment") else ""),
                      f" [leave by {e['leave_by_hm']}]" if e.get("leave_by_hm") else "",
+                     f" [{e['travel_flag']}]" if e.get("travel_flag") else "",
                      f" [appointment {e['appointment_status']}]" if e.get("appointment_status") else "",
                      " [CONFLICT]" if e.get("conflict") else ""])
     return f"  {when:<18} {e.get('title', '?')}"\

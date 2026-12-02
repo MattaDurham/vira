@@ -234,9 +234,24 @@ SCHEMA = [
       range=(5, 480)),
     S("appointment_travel_minutes", "calendar", "int", 30,
       "Travel buffer around an in-person appointment (minutes)",
-      "Shown in the brief as a leave-by time and kept free when Vira plans "
-      "work blocks. Video and phone visits get none. 0 turns it off.",
+      "Used only when no home address is set (or this is not a Mac): every "
+      "in-person appointment then gets this buffer as its leave-by time. "
+      "With a home address, Vira uses the real drive time instead. Video "
+      "and phone visits get none. 0 turns it off.",
       range=(0, 240)),
+    S("home_address", "calendar", "str", "", "Home address",
+      "Where drive times to appointments start. Vira asks Apple Maps on this "
+      "Mac for the drive to the place a message names; the address goes "
+      "nowhere else."),
+    S("places", "calendar", "list", [], "Named places",
+      "Places messages name without an address, one per entry as "
+      "\"name: address\", e.g. \"school: 1 Example Rd, Town, ST 00000\". "
+      "A message from a school platform or one that says \"school\" uses "
+      "the \"school\" entry for its drive time."),
+    S("appointment_far_minutes", "calendar", "int", 120,
+      "Longest drive that gets a leave-by time (minutes)",
+      "A place farther than this by car is flagged in the brief as a day of "
+      "travel instead of given a leave-by time.", range=(30, 1440)),
     S("family_calendars", "calendar", "list", [],
       "Family calendar names in the brief",
       "Calendar names as they appear in Calendar.app, tagged as family in the "

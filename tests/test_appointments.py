@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import appointments, brief
+from server import appointments, brief, traveltime
 from server import calendarplan as plans
 
 # Fixed local dates, clear of any daylight-saving change; the machine's own
@@ -58,7 +58,9 @@ class Fixture(unittest.TestCase):
                   mock.patch.object(appointments.settings, "raw", side_effect=lambda: dict(self.cfg)),
                   mock.patch.object(appointments.settings, "fixture_mode", return_value=False),
                   mock.patch.object(appointments.settings, "sandboxed", return_value=False),
-                  mock.patch.dict(appointments._last_refresh, {"at": 0.0, "status": None})):
+                  mock.patch.dict(appointments._last_refresh, {"at": 0.0, "status": None}),
+                  # No test reaches a real model; NameFromMessage patches its own answer.
+                  mock.patch("server.suggest.complete", side_effect=RuntimeError("no model in tests"))):
             p.start()
             self.addCleanup(p.stop)
 
@@ -340,6 +342,204 @@ class Promotion(Fixture):
                 mock.patch.object(plans, "_calendar_busy", return_value=[]):
             slot = plans._free_slot(_local(10, 23))
         self.assertEqual(slot[0], _local(10, 16))
+
+
+class ParseFixes(Fixture):
+    def test_newsletter_link_is_not_a_visit(self):
+        text = ("Live Piano This Thursday. Join us this Thursday, October 10, for live piano, "
+                "5:45-8:45 PM. Example Bistro VISIT OUR WEBSITE 1 Example St, Exampletown, MA 02446")
+        self.assertIsNone(appointments.parse(text, BASE.isoformat(), "Example Bistro"))
+
+    def test_bare_hour_opens_a_range(self):
+        p = appointments.parse("Reminder: Thursday, October 10th will be our class morning "
+                               "from 9-9:20am. We begin the visit at the main entrance.", BASE.isoformat())
+        self.assertEqual((p["start"], p["end"]), (_local(10, 9, 0), _local(10, 9, 20)))
+        p = appointments.parse("Your session is on 10/10 from 5-6pm.", BASE.isoformat())
+        self.assertEqual((p["start"], p["end"]), (_local(10, 17, 0), _local(10, 18, 0)))
+
+    def test_street_keeps_its_town(self):
+        p = appointments.parse("Your appointment is confirmed for 10/10 at 2 PM at "
+                               "12 Example Ave, Exampletown, MA 02446.", BASE.isoformat())
+        self.assertEqual(p["location"], "12 Example Ave, Exampletown, MA 02446")
+
+    def test_subject_names_what_it_is(self):
+        self.assertEqual(appointments.subject_what("Spring Concert Rehearsal Reminder"),
+                         "Spring Concert Rehearsal")
+        self.assertEqual(appointments.subject_what("Re: Spring Concert"), "Spring Concert")
+        self.assertEqual(appointments.subject_what("Your next visit is in 3 days"), "")
+        row = {"what": "Spring Concert Rehearsal", "org": "Jane Example via ParentSquare"}
+        self.assertEqual(appointments.title_for(row), "Spring Concert Rehearsal, Jane Example (ParentSquare)")
+
+
+def _raw(minutes, *candidates):
+    return {"minutes": minutes, "km": 1.0, "candidates": list(candidates)}
+
+
+def _cand(name, lat, lon, address=""):
+    return {"name": name, "lat": lat, "lon": lon, "address": address}
+
+
+class TravelJudge(Fixture):
+    def test_far_place_is_a_day_of_travel(self):
+        out = traveltime.judge(_raw(194, _cand("329 Example St", 42.3, -71.1,
+                                               "329 Example St, Springfield, MA 02446, United States")),
+                               "329 Example St, Springfield, MA 02446")
+        self.assertEqual(out["status"], "far")
+        self.assertEqual(out["flag"], "Springfield, MA? This needs a day of travel (3 h 14 min by car)")
+
+    def test_same_name_far_apart_is_ambiguous_unless_the_state_is_given(self):
+        raw = _raw(30, _cand("Main Street Diner", 41.0, -73.7), _cand("Main Street Diner", 42.3, -71.1))
+        self.assertEqual(traveltime.judge(raw, "Main Street Diner")["status"], "ambiguous")
+        self.assertEqual(traveltime.judge(raw, "Main Street Diner, Exampletown, NY")["status"], "ok")
+
+    def test_near_drive_and_nothing_found(self):
+        self.assertEqual(traveltime.judge(_raw(22.5, _cand("Clinic", 41.0, -73.7)), "Clinic")["minutes"], 22.5)
+        self.assertEqual(traveltime.judge(_raw(None), "Nowhere")["status"], "not_found")
+
+    def test_lookup_caches_answers_but_never_a_failure(self):
+        self.cfg["home_address"] = "1 Home St, Exampletown, NY"
+        with mock.patch.object(traveltime, "CACHE", self.dir / "tt.json"), \
+                mock.patch.object(traveltime, "_ask", side_effect=RuntimeError("offline")) as ask:
+            self.assertEqual(traveltime.lookup("Clinic")["status"], "failed")
+            self.assertEqual(traveltime.lookup("Clinic")["status"], "failed")
+            self.assertEqual(ask.call_count, 2)
+            ask.side_effect = None
+            ask.return_value = _raw(20, _cand("Clinic", 41.0, -73.7))
+            self.assertEqual(traveltime.lookup("Clinic")["status"], "ok")
+            self.assertEqual(traveltime.lookup("Clinic")["status"], "ok")
+            self.assertEqual(ask.call_count, 3)
+
+
+class DriveTime(Fixture):
+    """With a home address, each appointment gets the drive to its own place."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg["home_address"] = "1 Home St, Exampletown, NY"
+        for p in (mock.patch.object(appointments.settings, "IS_MAC", True),
+                  mock.patch.object(traveltime, "CACHE", self.dir / "tt.json")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.feed(_item("a1", SMS_1DAY))
+
+    def lookup(self, raw):
+        with mock.patch.object(traveltime, "_ask", return_value=raw) as ask:
+            appointments.fill_travel()
+        return ask
+
+    def test_real_drive_sets_the_leave_by_time(self):
+        ask = self.lookup(_raw(41, _cand("Example Medical Group", 41.0, -73.7)))
+        self.assertEqual(ask.call_args[0][1], "100 Example St, Suite 4")
+        rows = appointments.merge([], *DAY)
+        drive, appt = rows
+        self.assertEqual(appt["travel_minutes"], 45)       # 41 rounded up to five
+        self.assertEqual(appt["leave_by_hm"], "1:45 PM")
+        self.assertEqual(drive["title"], "Drive to Example Medical Group")
+
+    def test_far_place_gets_a_flag_and_no_leave_by_time(self):
+        self.lookup(_raw(200, _cand("100 Example St", 42.3, -71.1, "100 Example St, Springfield, MA")))
+        rows = appointments.merge([], *DAY)
+        self.assertEqual(len(rows), 1)                     # no travel row
+        self.assertEqual(rows[0]["leave_by_hm"], "")
+        self.assertTrue(rows[0]["travel_flag"].startswith("Springfield, MA? This needs a day of travel"))
+
+    def test_no_place_and_not_yet_looked_up_print_no_leave_by(self):
+        appt = appointments.upcoming()[0]
+        self.assertEqual((appt["travel_status"], appt["travel_minutes"]), ("pending", 0))
+        self.feed(_item("b1", "Reminder: your visit is on 10/10 at 9 AM.", handle="29901"))
+        other = [a for a in appointments.upcoming() if a["id"] != appt["id"]][0]
+        self.assertEqual((other["travel_status"], other["travel_minutes"]), ("no_place", 0))
+
+    def test_video_visit_has_no_drive(self):
+        self.feed(_item("v1", "Your video visit with Dr. Roe is on 10/10 at 9:00 AM.", handle="29902"))
+        video = [a for a in appointments.upcoming() if a["virtual"]][0]
+        self.assertEqual((video["travel_status"], video["travel_minutes"]), ("virtual", 0))
+
+    def test_school_platform_uses_the_school_place(self):
+        self.cfg["places"] = ["school: 5 School Rd, Exampletown, NY"]
+        self.feed(_item("s1", "Reminder: this Thursday, October 10th is our class morning from "
+                              "9-9:20am; we begin the visit at the main entrance.",
+                        sender="Jane Example via ParentSquare", handle="school@example.com",
+                        channel="email", subject="Class Morning Reminder"))
+        row = [a for a in appointments.upcoming() if "ParentSquare" in a["org"]][0]
+        self.assertEqual(row["where"], "5 School Rd, Exampletown, NY")
+        self.assertEqual(row["title"], "Class Morning, Jane Example (ParentSquare)")
+
+
+class NameFromMessage(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.cfg.update(assistant_kids_names="Ava, Ben", places=["school: 5 School Rd, Exampletown, NY"])
+        self.feed(_item("s1", "Reminder: Ava's parent-teacher conference with Ms. Example is on "
+                              "10/10 at 3:00 PM in room 12.", sender="Jane Example via ParentSquare",
+                        handle="school@example.com", channel="email", subject="Conference"),
+                  _item("n1", "Join us for our Tasting Night session on 10/10 at 6 PM! "
+                              "12 Example Ave, Exampletown, MA 02446", sender="Example Bistro",
+                        handle="news@example.com", channel="email", subject="Tasting Night"))
+        self.ids = {a["org"]: a["id"] for a in appointments.upcoming()}
+
+    def name(self, items):
+        import json
+        with mock.patch("server.suggest.complete", return_value=json.dumps({"items": items})), \
+                mock.patch.object(appointments.modelbudget, "context_chars", return_value=10**6), \
+                mock.patch("server.calendarplan.dismiss") as dismiss:
+            out = appointments.fill_names()
+        return out, dismiss
+
+    def test_named_from_the_body_and_grounded(self):
+        school, bistro = self.ids["Jane Example via ParentSquare"], self.ids["Example Bistro"]
+        out, _ = self.name([
+            {"id": school, "is_appointment": True, "for": "Ava", "what": "Conference with Ms. Example",
+             "place": "1 Invented Rd", "place_ref": "school", "virtual": False},
+            {"id": bistro, "is_appointment": False, "for": "Zed", "what": "Tasting night",
+             "place": "12 Example Ave, Exampletown, MA 02446", "place_ref": "", "virtual": False}])
+        self.assertEqual(out, "named 2 of 2")
+        rows = {a["id"]: a for a in appointments.upcoming(include_closed=True)}
+        self.assertEqual(rows[school]["title"], "Ava: Conference with Ms. Example, at school")
+        self.assertEqual(rows[school]["named"]["place"], "")       # not in the message: dropped
+        self.assertEqual(rows[school]["where"], "5 School Rd, Exampletown, NY")
+        self.assertIn("Appointment: Jane Example via ParentSquare", rows[school]["old_titles"])
+        self.assertEqual(rows[bistro]["status"], "ignored")
+        self.assertEqual(rows[bistro]["named"]["for"], "")          # not one of the children
+        # Named once: the next pass has nothing to do until a new message arrives.
+        self.assertEqual(appointments.fill_names(), "nothing to name")
+
+    def test_calendar_entry_under_the_old_name_shows_the_new_one(self):
+        school, bistro = self.ids["Jane Example via ParentSquare"], self.ids["Example Bistro"]
+        self.name([{"id": school, "is_appointment": True, "for": "Ava",
+                    "what": "Conference with Ms. Example", "place": "", "place_ref": "school"},
+                   {"id": bistro, "is_appointment": False, "what": "Tasting night"}])
+        old = _event("Appointment: Jane Example via ParentSquare", _local(10, 15), _local(10, 16))
+        ad = _event("Appointment: Example Bistro", _local(10, 18), _local(10, 19))
+        rows = appointments.merge([old, ad], *DAY)
+        by_start = {r["start"]: r for r in rows if not r.get("travel")}
+        self.assertEqual(by_start[old["start"]]["title"], "Ava: Conference with Ms. Example, at school")
+        self.assertEqual(by_start[ad["start"]]["appointment_status"], "not an appointment")
+
+    def test_model_down_keeps_the_rule_names(self):
+        self.assertTrue(appointments.fill_names().startswith("model unavailable"))
+        self.assertEqual(appointments.upcoming()[0]["status"], "upcoming")
+
+
+class RenameWrittenEntry(Promotion):
+    def test_entry_already_written_is_renamed_once(self):
+        self.tick()
+        appt_id = appointments.upcoming()[0]["id"]
+        with appointments.locked(appointments.STORE):
+            state = appointments._read()
+            state["appointments"][appt_id]["named"] = {
+                "fp": appointments._fingerprint(state["appointments"][appt_id]),
+                "title": "Dental cleaning, at Example Medical Group", "what": "Dental cleaning"}
+            appointments.jsonstore.write_atomic(appointments.STORE, state)
+        done = mock.Mock(returncode=0, stdout='{"uid": "evt-1"}', stderr="")
+        with mock.patch.object(plans.subprocess, "run", return_value=done) as run:
+            self.assertEqual(self.tick()["renamed"], 1)
+            self.assertEqual(self.tick()["renamed"], 0)
+        run.assert_called_once()
+        import json
+        payload = json.loads(run.call_args[0][0][-1])
+        self.assertEqual(payload["title"], "Dental cleaning, at Example Medical Group")
+        self.assertEqual(payload["marker"], "Vira personal event: " + plans.list_drafts(include_closed=True)[0]["id"])
 
 
 if __name__ == "__main__":

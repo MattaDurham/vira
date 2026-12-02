@@ -12,7 +12,7 @@ Calendar.app and they appear here automatically. Calendars named in the
 `family_calendars` config list get the family tag.
 
 Appointments that live only in a reminder text or mail (server/appointments.py)
-join Today and Tomorrow too, with their travel buffer, so a day with a
+join Today and Tomorrow too, with their drive time or travel buffer, so a day with a
 doctor's visit never reads as "nothing scheduled".
 """
 
@@ -688,7 +688,9 @@ NARRATIVE_PROMPT = """You are writing the TL;DR for {owner}'s daily brief.
 Below is today's brief data as JSON: calendar (their day and the family's;
 rows with "appointment" are appointments, "appointment_found" ones known only
 from a reminder text or mail and not yet on a calendar, "travel" rows are
-the time to get there, "leave_by_hm" when to set off),
+the time to get there, "leave_by_hm" when to set off, and "travel_flag" a
+place too far or unclear to give a leave-by time, which you mention instead
+of inventing one),
 iMessages waiting on a reply from them, recent inbound work/personal email,
 admin chores (things businesses and automated systems asked them to do,
 with due dates; these are errands, never people waiting on a reply),

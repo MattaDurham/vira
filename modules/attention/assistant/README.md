@@ -42,7 +42,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Attention / Now](../now/README.md), [Incoming / Feed](../../incoming/feed/README.md), [Attention / Brief](../brief/README.md)
 
-### Files (28)
+### Files (30)
 
 **Server**
 
@@ -56,6 +56,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `server/eventprep.py` | Event prep: one countdown checklist per upcoming dated event. |
 | `server/executive.py` | Standing assistant: commitments, quiet reminders, and visible coverage. |
 | `server/reminderstickies.py` | Desktop pins onto canonical reminders, never a second task store. |
+| `server/traveltime.py` | Drive times from home to a place a message names, from Apple Maps. |
 
 **Frontend**
 
@@ -87,6 +88,12 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/test_notify_assistant_budget.py` | Executive reminder deliveries cannot spend either legacy notify budget. |
 | `tests/test_reminderstickies.py` | Pins retain identity and geometry while canonical reminder state changes. |
 
+**Other**
+
+| File | What it is |
+|---|---|
+| `macos/traveltime/traveltime.swift` |  |
+
 ### Routes (15)
 
 Prefixes: `/api/assistant`, `/api/reminder-stickies`, `/api/brief/events`, `/assistant`, `/api/appointments`
@@ -107,7 +114,7 @@ Prefixes: `/api/assistant`, `/api/reminder-stickies`, `/api/brief/events`, `/ass
 - `PUT /api/reminder-stickies/{rid}` (server/reminderstickies.py)
 - `DELETE /api/reminder-stickies/{rid}` (server/reminderstickies.py)
 
-### Stores (5)
+### Stores (6)
 
 Instance state under git-ignored `data/`; never hand-edit (see `AGENTS.local.md`, section 5).
 
@@ -116,6 +123,7 @@ Instance state under git-ignored `data/`; never hand-edit (see `AGENTS.local.md`
 - `data/calendar-plan.json`
 - `data/event-prep.json`
 - `data/appointments.json`
+- `data/travel-times.json`
 
 ### System map
 
