@@ -14280,11 +14280,15 @@ function renderBrief(b) {
   }];
   const cal = b.calendar || {};
   // Appointments found in reminder texts and mail (server/appointments.py):
-  // a found row is not on any calendar yet; a travel row is the buffer
-  // before an in-person visit; a calendar event can carry a leave-by time
-  // or say its appointment was cancelled.
+  // a found row is not on any calendar yet; a travel row is the drive (or
+  // the flat buffer) before an in-person visit; a calendar event can carry
+  // a leave-by time, a flag that its place is far or unclear, or say its
+  // appointment was cancelled.
   const apptNote = (e) => [
-    e.leave_by_hm ? "Leave by " + e.leave_by_hm + " (" + e.travel_minutes + "-minute travel buffer)." : "",
+    e.leave_by_hm ? "Leave by " + e.leave_by_hm + " (" + e.travel_minutes
+      + (e.travel_status === "ok" ? "-minute drive from home"
+        + (e.travel_place ? " to " + e.travel_place : "") : "-minute travel buffer") + ")." : "",
+    e.leave_by_hm ? "" : (e.travel_note || ""),
     e.appointment_found ? "Found in a message from " + e.found_in
       + "; not on a calendar yet." + (e.end_stated ? "" : " The end time is your default appointment length.") : "",
     e.found_quote ? "“" + e.found_quote + "”" : "",
@@ -14292,12 +14296,13 @@ function renderBrief(b) {
   const evRow = (sec, e) => briefRow(sec, {
     time: e.all_day ? "all day" : e.start_hm,
     title: e.title,
-    sub: e.leave_by_hm ? "leave by " + e.leave_by_hm : null,
+    sub: e.leave_by_hm ? "leave by " + e.leave_by_hm : (e.travel_flag || null),
     tag: e.conflict ? "overlap" : (e.appointment_status ? e.appointment_status
+      : e.travel_flag ? "check place"
       : (e.travel ? "travel" : (e.appointment_found ? "from a text"
       : (e.appointment ? "appointment" : (e.remote ? "remote"
       : (e.family ? "family" : (e.work ? "work" : null))))))),
-    tagCls: e.conflict || e.appointment_status ? "conflict"
+    tagCls: e.conflict || e.appointment_status || e.travel_flag ? "conflict"
       : (e.travel ? "remote" : (e.appointment ? "owe" : (e.remote ? "remote"
       : (e.family ? "family" : "work")))),
     actions: e.travel ? [] : contextAction({

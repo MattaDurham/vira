@@ -10,6 +10,8 @@
     "server/reminderstickies.py",
     "server/calendarplan.py",
     "server/appointments.py",
+    "server/traveltime.py",
+    "macos/traveltime/traveltime.swift",
     "server/eventprep.py",
     "static/assistant.css",
     "static/assistant.js",
@@ -41,7 +43,8 @@
     "data/reminder-stickies.json",
     "data/calendar-plan.json",
     "data/event-prep.json",
-    "data/appointments.json"
+    "data/appointments.json",
+    "data/travel-times.json"
   ],
   "reads": [
     "incoming/feed",

@@ -836,13 +836,13 @@ def plan_coverage(gap_id, pickup, source, title, description):
     return _view(draft)
 
 
-def plan_appointment(appt):
-    """Stage one calendar entry for a ledger appointment (appointments.view).
+# What an appointment's calendar entry says; a change to any of them
+# re-stages a suggestion and renames an entry already written.
+_APPOINTMENT_FIELDS = ("start", "end", "title", "location", "description")
 
-    The id is the appointment's, so the 3-day, 1-day and same-day reminders
-    for one visit stage one entry. A suggested draft whose appointment moved
-    is re-staged; a closed or in-flight one is returned as it is.
-    """
+
+def plan_preview(appt):
+    """The validated calendar entry an appointment would make, unsaved."""
     sources = [s for s in appt.get("sources", []) if s.get("quote")]
     if not sources:
         raise ValueError("An appointment needs the message that states its time.")
@@ -851,12 +851,16 @@ def plan_appointment(appt):
     travel = appt.get("travel_minutes") or 0
     lines = ["Found in a message from " + (src.get("sender") or "a reminder service")
              + (f' ("{src["subject"]}")' if src.get("subject") else "") + "."]
-    if appt.get("location"):
-        lines.append("Where: " + appt["location"] + ".")
+    where = appt.get("where") or appt.get("location") or ""
+    if where:
+        lines.append("Where: " + where + ".")
     if travel:
         leave = _date(appt["start"]) - dt.timedelta(minutes=travel)
         lines.append(f"Leave by {settings.strf(leave.astimezone(), '%-I:%M %p')} "
-                     f"({travel}-minute travel buffer).")
+                     + (f"({travel}-minute drive from home)." if appt.get("travel_status") == "ok"
+                        else f"({travel}-minute travel buffer)."))
+    elif appt.get("travel_note"):
+        lines.append(appt["travel_note"])
     if not appt.get("end_stated"):
         lines.append("The message states no end time; the length is your default appointment length.")
     if len(sources) > 1 or len(appt.get("sources", [])) > 1:
@@ -865,16 +869,37 @@ def plan_appointment(appt):
     end = _date(appt["end"]).replace(second=0, microsecond=0)
     draft = _validate({"title": appt["title"], "quote": src["quote"], "time_quote": src["quote"],
                        "owner_only": True, "description": " ".join(lines), "attendees": [],
-                       "location": appt.get("location") or "",
+                       "location": appt.get("where") or appt.get("location") or "",
                        "start": start.isoformat(), "end": end.isoformat()},
                       {"id": src["key"], "channel": src.get("channel") or "message",
                        "when": src.get("when") or "", "text": full, "is_from_me": False})
-    draft_id = "cal_" + hashlib.sha256(json.dumps(["appointment", appt["id"]]).encode("utf-8")).hexdigest()[:24]
+    draft["travel_minutes"] = travel
+    return draft
+
+
+def appointment_draft_id(appt_id):
+    return "cal_" + hashlib.sha256(json.dumps(["appointment", appt_id]).encode("utf-8")).hexdigest()[:24]
+
+
+def plan_appointment(appt):
+    """Stage one calendar entry for a ledger appointment (appointments.view).
+
+    The id is the appointment's, so the 3-day, 1-day and same-day reminders
+    for one visit stage one entry. A suggested draft whose appointment moved
+    or was renamed is re-staged; a closed or in-flight one is returned as it
+    is (refresh_appointment_entry renames one already written).
+    """
+    draft = plan_preview(appt)
+    travel = draft["travel_minutes"]
+    draft_id = appointment_draft_id(appt["id"])
     with locked(STORE):
         state = _read()
         prior = state["drafts"].get(draft_id)
+        # A suggestion re-stages when anything it would write changed: the
+        # time, or the name, place and drive time the naming pass found.
         if prior and (prior.get("status") in CLOSED | {"creating", "uncertain"}
-                      or (prior.get("start"), prior.get("end")) == (draft["start"], draft["end"])):
+                      or [prior.get(k) for k in _APPOINTMENT_FIELDS]
+                      == [draft.get(k) for k in _APPOINTMENT_FIELDS]):
             return _view(prior)
         draft.update(id=draft_id, schedule_kind="appointment", time_chosen_by="source",
                      appointment_id=appt["id"], travel_minutes=travel,
@@ -1144,6 +1169,66 @@ def _calendar_create(draft, calendar_name, calendar_id=""):
     if not isinstance(out, dict) or not isinstance(out.get("uid"), str) or not out["uid"]:
         raise RuntimeError("Calendar.app did not return an event identifier; inspect the calendar.")
     return out
+
+
+_UPDATE_SCRIPT = _CALENDAR_ID_SCRIPT + r'''
+function run(argv) {
+  const p = JSON.parse(argv[0]);
+  const app = Application('com.apple.iCal');
+  const calendars = p.calendar_id ? app.calendars().filter(c => calendarId(c) === p.calendar_id)
+    : app.calendars.whose({name: p.calendar})();
+  if (calendars.length !== 1) return JSON.stringify({refused: 'The calendar this entry was written to is gone or no longer unique.'});
+  const found = calendars[0].events.whose({description: {_contains: p.marker}})();
+  if (found.length !== 1) return JSON.stringify({refused: 'Found ' + found.length + ' entries carrying this Vira marker; nothing was renamed.'});
+  const event = found[0];
+  event.summary = p.title;
+  event.location = p.location;
+  event.description = p.description + '\n\n' + p.marker;
+  return JSON.stringify({uid: event.uid()});
+}
+'''
+
+
+def refresh_appointment_entry(draft_id, appt):
+    """Rename a calendar entry Vira wrote for an appointment when the
+    appointment's name, place or drive time changed since.
+
+    Only the entry carrying this draft's Vira marker is touched, and only
+    its title, location and description: never its time, never an entry a
+    person made. Returns "renamed", "unchanged" or the reason it could not.
+    """
+    with locked(STORE):
+        draft = _read()["drafts"].get(draft_id)
+    if not draft or draft.get("status") != "created":
+        return "not on the calendar"
+    fresh = dict(plan_preview(appt), id=draft_id, schedule_kind="appointment")
+    if all(draft.get(k) == fresh.get(k) for k in ("title", "location", "description")):
+        return "unchanged"
+    payload = {"title": fresh["title"], "location": fresh.get("location") or "",
+               "description": _description(dict(draft, description=fresh["description"])),
+               "calendar": draft.get("event_calendar") or "",
+               # The stored id is the native one, or "name:<hash>" when the
+               # calendar had none; then the unique name finds it.
+               "calendar_id": "" if str(draft.get("event_calendar_id") or "").startswith("name:")
+               else draft.get("event_calendar_id") or "",
+               "marker": f'Vira personal event: {draft_id}'}
+    try:
+        result = subprocess.run(
+            ["osascript", "-l", "JavaScript", "-", json.dumps(payload, ensure_ascii=False)],
+            input=_UPDATE_SCRIPT, capture_output=True, text=True, encoding="utf-8", timeout=45)
+        out = json.loads(result.stdout) if not result.returncode else {}
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return f"rename failed: {exc}"
+    if result.returncode or not isinstance(out, dict) or out.get("refused") or not out.get("uid"):
+        return "rename refused: " + str((out or {}).get("refused") or result.stderr.strip()[-200:])
+    with locked(STORE):
+        state = _read()
+        row = state["drafts"].get(draft_id)
+        if row:
+            row.update(title=fresh["title"], location=fresh.get("location") or "",
+                       description=fresh["description"], updated_at=_stamp())
+            jsonstore.write_atomic(STORE, state, indent=2, ensure_ascii=False)
+    return "renamed"
 
 
 def create_owner_event(draft_id, automatic=True):
