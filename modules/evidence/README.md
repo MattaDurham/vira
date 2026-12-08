@@ -23,7 +23,7 @@ Pick the submodule below and open its README; each lists every file it owns, wha
 - [Change log](changelog/README.md) - Every shipped change, keyed by the day it actually happened. (3 files)
 - [Session retros](sessionretros/README.md) - A written retro for every agent session, rolled up by day and by week. (2 files)
 - [Sessions vault](sessionvault/README.md) - Every agent session kept whole, one folder per session by date: its files copied unchanged, its conversation, its retro. (2 files)
-- [Walkthroughs](walkthroughs/README.md) - The films of how each feature was built, and the anonymizer that lets them be public. (30 files)
+- [Walkthroughs](walkthroughs/README.md) - The films of how each feature was built, and the anonymizer that lets them be public. (32 files)
 
 ### Neighbours
 
@@ -35,6 +35,6 @@ Pick the submodule below and open its README; each lists every file it owns, wha
 
 Window: `evidence` (ids from `WINDOWS` in `static/app.js`).
 
-40 tracked files across 5 submodules. `python -m server.moduletree brief evidence` prints every submodule's page in one go.
+42 tracked files across 5 submodules. `python -m server.moduletree brief evidence` prints every submodule's page in one go.
 
 <!-- moduletree:end -->
