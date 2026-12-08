@@ -719,8 +719,17 @@ async def run_session(runner, binary, env):
             from .runner import RESULT_KEEP
             runner.state["result_text"] = result_text[:RESULT_KEEP]
             runner.flush_state()
-            reply = (await runner.await_reply()
-                     if runner.should_park(ok) else None)
+            # The merge card, the same as the SDK, CLI and Grok paths. Until
+            # 2026-12-08 this path parked without it: a branch session
+            # finished, no card went up, and after a typed "Merge" the agent
+            # handed the merge to Vira (as AGENTS.local.md tells a dispatched
+            # session to) while nothing on Vira's side was set to run it.
+            # offer_landing returning False means the owner's Merge or
+            # Discard is on file: finish, so the server's landing runs.
+            park = runner.should_park(ok)
+            if park:
+                park = await runner.offer_landing()
+            reply = await runner.await_reply() if park else None
             if reply is None:
                 break
             runner.finished_cleanly = False

@@ -364,3 +364,63 @@ class FileChangeGuardTests(unittest.TestCase):
             "item/fileChange/requestApproval", {"grantRoot": None}))
         self.assertEqual(dec, {"decision": "accept"})
         self.assertEqual(r.gates[-1][1]["file_path"], "/tmp/work")  # cwd
+
+
+class LandingCardTests(unittest.TestCase):
+    """The OpenAI path parks through the merge card like every other path.
+
+    Until 2026-12-08 run_session went straight to await_reply: a branch
+    session on the OpenAI model never got the card, and after a typed
+    "Merge" it handed the merge to Vira with nothing set to run it (PR 213
+    and a 12-02 commit sat outside main)."""
+
+    class _Session:
+        def __init__(self, runner, binary, env):
+            self.turns = []
+
+        async def start(self):
+            pass
+
+        async def run_turn(self, prompt):
+            self.turns.append(prompt)
+            return "Ready for Vira to merge", True
+
+        async def close(self):
+            pass
+
+    def _runner(self, offers):
+        r = FakeRunner(mode="bypassPermissions")
+        r.calls = []
+        offers = list(offers)
+
+        def should_park(ok):
+            return ok
+
+        async def offer_landing():
+            r.calls.append("offer")
+            return offers.pop(0)
+
+        async def await_reply():
+            r.calls.append("reply")
+            return None
+
+        r.should_park = should_park
+        r.offer_landing = offer_landing
+        r.await_reply = await_reply
+        return r
+
+    def test_a_finished_turn_offers_the_card_before_parking(self):
+        r = self._runner([True])
+        with mock.patch.object(codexapp, "CodexSession", self._Session):
+            asyncio.run(codexapp.run_session(r, "/codex", {}))
+        self.assertEqual(r.calls, ["offer", "reply"])
+
+    def test_a_merge_on_file_finishes_without_parking(self):
+        # offer_landing returns False once the owner's Merge is on file: the
+        # session must end so the server's merge can run.
+        r = self._runner([False])
+        with mock.patch.object(codexapp, "CodexSession", self._Session):
+            text, ok = asyncio.run(codexapp.run_session(r, "/codex", {}))
+        self.assertEqual(r.calls, ["offer"])
+        self.assertTrue(ok)
+        self.assertEqual(text, "Ready for Vira to merge")
