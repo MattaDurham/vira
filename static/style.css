@@ -65,7 +65,6 @@
   --term-dot: #4b463f;
   --radius: 13px;            /* engineered, not designed */
   --pad: 16px;
-  --screen-top-buffer: 0px;
   /* the phone's access bar: its height is a layout constant, because the
      column's bottom padding, the scroll fade and every full-height frame
      all have to clear it */
@@ -81,7 +80,9 @@
 /* Leave breathing room below the device safe area: Safari's top-edge
    treatment can soften controls placed directly against it. Include wide
    touch tablets even when they use the desktop layout or a trackpad. Keep
-   this inside sticky/fixed headers so it does not scroll away. */
+   this inside sticky/fixed headers so it does not scroll away. Declared
+   only here, not in the base :root above: a theme switch rewrites that
+   block from the theme's own token list, so each use falls back to 0px. */
 @media (max-width: 1099px), (any-pointer: coarse) {
   :root { --screen-top-buffer: 24px; }
 }
@@ -98,7 +99,7 @@ body {
 .topbar {
   position: sticky; top: 0; z-index: 30;
   display: flex; align-items: baseline; gap: 12px;
-  padding: calc(10px + env(safe-area-inset-top, 0px) + var(--screen-top-buffer)) var(--pad) 10px;
+  padding: calc(10px + env(safe-area-inset-top, 0px) + var(--screen-top-buffer, 0px)) var(--pad) 10px;
   background: var(--bg-topbar);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
@@ -437,7 +438,7 @@ h2 { font-size: 20px; font-weight: 500; letter-spacing: -0.01em; }
 .panel.open { transform: translateX(0); }
 .panel-head {
   display: flex; align-items: center; gap: 8px;
-  padding: calc(10px + env(safe-area-inset-top, 0px) + var(--screen-top-buffer)) 10px 10px;
+  padding: calc(10px + env(safe-area-inset-top, 0px) + var(--screen-top-buffer, 0px)) 10px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--bg-raised);
 }
@@ -2578,7 +2579,7 @@ html { scrollbar-width: thin; scrollbar-color: var(--line-warm) transparent; }
   position: fixed; inset: 0; z-index: 950; display: none;
   overflow-y: auto; background: var(--scrim);
   backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-  padding: calc(20px + env(safe-area-inset-top, 0px) + var(--screen-top-buffer)) 16px
+  padding: calc(20px + env(safe-area-inset-top, 0px) + var(--screen-top-buffer, 0px)) 16px
            calc(var(--mdock-h) + 28px);
 }
 .launchpad.open { display: block; animation: lp-in .18s ease; }
@@ -2836,7 +2837,7 @@ body.nd-drag { user-select: none; -webkit-user-select: none; }
 
 .nd-head {
   flex: none; display: flex; align-items: center; justify-content: space-between;
-  padding: calc(14px + env(safe-area-inset-top, 0px) + var(--screen-top-buffer)) 18px 12px;
+  padding: calc(14px + env(safe-area-inset-top, 0px) + var(--screen-top-buffer, 0px)) 18px 12px;
 }
 /* Edit: the way into the customize sheet without knowing the long-press */
 .nd-edit {
