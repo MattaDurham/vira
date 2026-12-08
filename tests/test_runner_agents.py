@@ -610,6 +610,53 @@ class SettlingAndStopping(AgentsCase):
         st = json.loads((r.dir / "state.json").read_text(encoding="utf-8"))
         self.assertEqual(st["status"], "done")
 
+    def test_an_agent_that_ends_mid_turn_still_gets_its_report_turn(self):
+        """2026-12-05, the TC-IL nightly ingest: the last helper finished
+        WHILE the main agent was still on a turn, the turn then ended
+        "Waiting on the last one", and with nothing running at that boundary
+        the routine run was finalized at once. The CLI's report turn, where
+        the index and log were to be written, never ran. Seen on 11-21,
+        11-22, 11-24 and 12-05."""
+        r = self.make_runner(meta={"routine_id": "r1"})
+
+        async def script(client):
+            await client._queried.wait()
+            for m in first_turn()[:-2]:
+                yield m
+            yield notified("task_A", "toolu_A")      # ends inside the turn
+            yield say("Waiting on the last one.")
+            yield result("Waiting on the last one.")
+            await asyncio.sleep(0.3)                 # the CLI's own pause
+            yield init()
+            yield say("Index and log written.")
+            yield result("Index and log written.")
+            await asyncio.Event().wait()
+
+        self.drive(r, script)
+        st = json.loads((r.dir / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(st["status"], "done")
+        self.assertEqual(st["result_text"], "Index and log written.")
+
+    def test_a_report_folded_into_the_turn_settles_after_the_grace(self):
+        """The same mid-turn ending when the CLI delivers the report inside
+        the turn and starts none: the run still finishes, after the grace."""
+        r = self.make_runner(meta={"routine_id": "r1"})
+
+        async def script(client):
+            await client._queried.wait()
+            for m in first_turn()[:-2]:
+                yield m
+            yield notified("task_A", "toolu_A")
+            yield say("All agents reported. Done.")
+            yield result("All agents reported. Done.")
+            await asyncio.Event().wait()
+
+        with mock.patch.object(runner_mod, "SETTLE_GRACE", 0.05):
+            self.drive(r, script)
+        st = json.loads((r.dir / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(st["status"], "done")
+        self.assertEqual(st["result_text"], "All agents reported. Done.")
+
     def test_stop_while_parked_on_agents_stops_them_and_keeps_the_session(self):
         r = self.make_runner()
         r.client = FakeClient(None)
