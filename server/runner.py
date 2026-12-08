@@ -570,6 +570,13 @@ class Runner:
         self.agents = {}
         self.tasks = {}
         self._settled_t = 0.0            # when the last background task ended
+        # A background task ended while a turn was still open, and the turn
+        # the CLI starts with its report has not begun yet. Nothing is
+        # running at the next boundary, but the session is not finished:
+        # on 2026-12-05 the TC-IL nightly ingest's last helper ended mid-turn,
+        # the turn ended "Waiting on the last one", and the routine run was
+        # finalized before the report turn that writes the index and log.
+        self._report_due = False
         self._reported = ""              # label of the agent that ended last
         # The task list (PLAN_STATUSES above), held across turns because
         # the CLI's own list is: Task-tool steps by the id the CLI gave
@@ -681,6 +688,7 @@ class Runner:
         under way and Vira cannot queue it, so taking a slot would only
         make the admission ledger claim a control it does not have."""
         self._open_turn_record(uuid.uuid4().hex, "running", "model", origin="cli")
+        self._report_due = False
         self.state["turn"] = int(self.state.get("turn") or 0) + 1
         # Named by whatever ended last, then cleared: a turn the CLI starts
         # for some other reason must not reuse an earlier agent's name.
@@ -1125,6 +1133,7 @@ class Runner:
                 return _CLI_TURN
             if (agents and not self.background_running()
                     and time.monotonic() - self._settled_t >= SETTLE_GRACE):
+                self._report_due = False
                 return _SETTLED
             left = deadline - time.monotonic()
             if left <= 0:
@@ -1811,6 +1820,8 @@ class Runner:
             self._reported = t.get("label") or ""
         if was_running and t.get("background") and not self.background_running():
             self._settled_t = time.monotonic()
+        if was_running and t.get("background") and self._turn_open:
+            self._report_due = True
 
     def background_running(self):
         """Whether background work is still out - each piece starts a turn
@@ -2384,7 +2395,12 @@ class Runner:
                             # for machine runs too, whose deliverable comes in
                             # the turn after the last report. A failed turn
                             # still finalizes at once (see above).
-                            if self.background_running() and (ok or self.interrupted):
+                            report_due = self._report_due and not self.background_running()
+                            if (self.background_running() or report_due) and (ok or self.interrupted):
+                                if report_due:
+                                    # the grace counts from this boundary,
+                                    # not from the task's end mid-turn
+                                    self._settled_t = time.monotonic()
                                 reply = await self.await_agents()
                                 if reply is _SETTLED:
                                     continue      # decide again, as a finished turn
