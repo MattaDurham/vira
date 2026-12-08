@@ -20,7 +20,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Attention / Brief](../../attention/brief/README.md)
 
-### Files (15)
+### Files (16)
 
 **Server**
 
@@ -47,6 +47,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/test_plan_output.py` | A plan is an OUTPUT SHAPE, not a permission mode. |
 | `tests/test_plans.py` | Saved plans — the vault home + registry for Plan-mode output. |
 | `tests/test_reader_explore.py` | Reader > Documents, Explore view (static/reader-explore.js). |
+| `tests/test_reader_explore_scroll.py` | Browser regression: Explore scrolls the visible document, not its wall. |
 | `tests/test_reader_one.py` | One Reader: the Inflow, Vira's documents and the reading rooms in one list. |
 | `tests/test_reader_shelves.py` | Reader > Documents, Shelves view (static/reader-shelves.js). |
 | `tests/test_reading.py` | Reading-room pages: what the Reader lists and what a room's tab shows. |

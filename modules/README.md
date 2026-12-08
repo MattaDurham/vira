@@ -70,7 +70,7 @@ branch; the suite and `check` say when it is whole.
 - [Library](library/README.md) - Browse a vault by subject and read it whole; the documents Vira serves itself.  
   Browse, Documents (13 files)
 - [Reader](reader/README.md) - Everything worth reading, wherever it lives, and the rooms that ingest it whole.  
-  Queue, Rooms, Chrome reading list (39 files)
+  Queue, Rooms, Chrome reading list (40 files)
 - [Research](research/README.md) - Claim-centred evidence over local, read-only research graphs.  
   Graphs, Topics (8 files)
 - [World](world/README.md) - The owner's world as a typed, temporal 3D graph: people, notes, concepts, time.  
@@ -78,7 +78,7 @@ branch; the suite and `check` say when it is whole.
 - [Image Atlas](imageatlas/README.md) - The vault's images as a navigable 3D galaxy, and the Genre Studio that composes new genres.  
   Galaxy, Genres (13 files)
 - [Evidence](evidence/README.md) - Vira's own build provenance: the ledger, the change log, and the walkthrough films.  
-  Ledger, Change log, Session retros, Sessions vault, Walkthroughs (37 files)
+  Ledger, Change log, Session retros, Sessions vault, Walkthroughs (40 files)
 - [Maps](maps/README.md) - The System Map (this registry, live) and layered diagrams any request can fill.  
   System, Diagrams (8 files)
 
@@ -109,6 +109,6 @@ branch; the suite and `check` say when it is whole.
 - [Money](money/README.md) - What the owner actually pays for, at what cadence, and the bank connection behind it.  
   Subscriptions, Banking (8 files)
 
-895 of 895 tracked files in scope are placed; 0 unplaced. `python -m server.moduletree check` lists any that are.
+899 of 899 tracked files in scope are placed; 0 unplaced. `python -m server.moduletree check` lists any that are.
 
 <!-- moduletree:end -->

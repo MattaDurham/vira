@@ -119,6 +119,11 @@
 
 /* ---------- the overlay ---------- */
 
+.rx-scroll-lock { overflow-y: hidden !important; }
+body.rx-root-lock {
+  position: fixed; top: var(--rx-scroll-top); left: 0; width: 100%;
+}
+
 .rx-ov {
   position: fixed; inset: 0;
   z-index: 790 !important;  /* over the receded windows, under a document opened from it (800) */
@@ -132,6 +137,8 @@
 }
 .rx-ov.open .rx-scrim { opacity: 1; }
 /* A document opened from the overlay sits on top; the overlay waits dimmed. */
+/* The shell raises focus panels only on desktop; mobile needs this too. */
+body.rx-open .panel.focus-lit { z-index: 800 !important; }
 body:has(.panel.focus-lit) .rx-ov .rx-card { filter: brightness(.55); }
 
 .rx-card {
@@ -168,6 +175,8 @@ body:has(.panel.focus-lit) .rx-ov .rx-card { filter: brightness(.55); }
 .rx-ibtn:hover { background: rgba(255, 255, 255, .1); }
 .rx-ibtn svg { width: 24px; height: 24px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
 .rx-pos { font-size: 12px; color: rgba(255, 255, 255, .7); }
+.rx-nav { display: flex; align-items: center; min-width: 0; }
+.rx-nav .rx-ibtn:disabled { opacity: .3; cursor: default; }
 
 .rx-stage {
   position: relative;
@@ -383,22 +392,17 @@ body:has(.panel.focus-lit) .rx-ov .rx-card { filter: brightness(.55); }
 .rx-tile.poster .rx-face { z-index: 1; background: none; }
 .rx-tile.poster::after { height: 55%; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .55)); }
 
-/* The overlay's live page: drawn at the card's width, input off, a tap
-   opens it in the Reader's viewer. The capture shows while it loads. */
-.rx-media.rx-live { align-items: stretch; background: #fff; cursor: pointer; }
+/* The live page receives native scrolling and link input. The capture
+   shows while it loads; Open still opens the larger Reader viewer. */
+.rx-media.rx-live { align-items: stretch; background: #fff; cursor: auto; }
 .rx-media.rx-live iframe {
   position: absolute; inset: 0; width: 100%; height: 100%;
   border: 0; background: #fff;
-  pointer-events: none;
   opacity: 0; transition: opacity .25s ease;
 }
 .rx-media.rx-live.loaded iframe { opacity: 1; }
 .rx-media.rx-live img.rx-ph {
   position: absolute; top: 56px; left: 0; width: 100%; height: auto; max-height: none;
-}
-.rx-hit {
-  position: absolute; inset: 0; z-index: 1;
-  background: none; border: 0; padding: 0; cursor: pointer;
 }
 
 /* A note's first page leads with its title, the way a carousel's first
