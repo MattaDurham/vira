@@ -19,7 +19,7 @@ Pick the submodule below and open its README; each lists every file it owns, wha
 
 ### Submodules
 
-- [Queue](queue/README.md) - The Reader's documents list, room page listing, and saved plans. (15 files)
+- [Queue](queue/README.md) - The Reader's documents list, room page listing, and saved plans. (16 files)
 - [Rooms](rooms/README.md) - Reading rooms, full ingest into the vault, and the nightly inflow shelf. (12 files)
 - [Chrome reading list](chrome/README.md) - The Chrome extension that sends Chrome reading list pages to Vira, and the filer that saves them into a vault. (12 files)
 
@@ -33,6 +33,6 @@ Pick the submodule below and open its README; each lists every file it owns, wha
 
 Window: `reader` (ids from `WINDOWS` in `static/app.js`).
 
-39 tracked files across 3 submodules. `python -m server.moduletree brief reader` prints every submodule's page in one go.
+40 tracked files across 3 submodules. `python -m server.moduletree brief reader` prints every submodule's page in one go.
 
 <!-- moduletree:end -->

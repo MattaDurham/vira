@@ -17,6 +17,7 @@
     "static/reader-explore.css",
     "static/reader-explore.js",
     "tests/test_reader_explore.py",
+    "tests/test_reader_explore_scroll.py",
     "tests/test_reader_one.py"
   ],
   "routes": [

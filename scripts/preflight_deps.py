@@ -42,6 +42,9 @@ OPTIONAL = {
     # unpinned until it has a public home; server/imageatlas.py is dormant
     # with the reason named when it is absent, tests skip)
     "chaska",
+    # Optional browser regression tests skip explicitly without Playwright
+    # or its browser binaries; the runtime does not import it.
+    "playwright",
 }
 
 

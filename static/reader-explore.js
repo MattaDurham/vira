@@ -13,8 +13,8 @@
 // Same data as the Grid: rdocMatches filters, rdocSortNew orders (strict
 // newest first, every kind mixed), pictures come from the item's thumb
 // (/api/reading/thumb/{id}) or its film poster. A document with no picture
-// gets a text tile. Opening a document goes through openReaderItem, the
-// Reader's own path.
+// gets a text tile. The Open action goes through openReaderItem, the
+// Reader's own path; live HTML can also be read directly in the overlay.
 //
 // Kept out of app.js on purpose: the view registers itself in RDOC_VIEWS,
 // which the List/Grid switch and renderReaderDocs both read (one line each
@@ -85,6 +85,8 @@
 
   function rxScrollParent(node) {
     for (let n = node; n && n !== document.body; n = n.parentElement) {
+      // A refresh while the overlay is open must keep the locked scroller.
+      if (n.classList.contains("rx-scroll-lock")) return n;
       const oy = getComputedStyle(n).overflowY;
       if (oy === "auto" || oy === "scroll") return n;
     }
@@ -260,6 +262,28 @@
     return rxWall ? rxWall.querySelector('.rx-tile[data-i="' + i + '"]') : null;
   }
 
+  // Lock the wall's actual scroller. On phones it is the document itself:
+  // fixing the body also stops Safari from panning it behind the overlay.
+  // Keep its offset so Back returns to exactly the same tile.
+  function rxLockScroll() {
+    const sc = rxScroller || document.documentElement;
+    const x = scrollX, y = scrollY;
+    const root = !rxScroller;
+    sc.classList.add("rx-scroll-lock");
+    if (root) {
+      document.body.style.setProperty("--rx-scroll-top", -y + "px");
+      document.body.classList.add("rx-root-lock");
+    }
+    return () => {
+      sc.classList.remove("rx-scroll-lock");
+      if (root) {
+        document.body.classList.remove("rx-root-lock");
+        document.body.style.removeProperty("--rx-scroll-top");
+        window.scrollTo(x, y);
+      }
+    };
+  }
+
   function rxOpen(i) {
     if (rxOv) { rxGo(i); return; }
     const ov = el("div", "rx-ov");
@@ -270,7 +294,8 @@
     ov.appendChild(scrim);
     const card = el("div", "rx-card");
     ov.appendChild(card);
-    // Desktop gets arrows beside the card; a phone swipes.
+    // Desktop gets arrows beside the card. Phones swipe non-live previews;
+    // live pages get top-bar buttons so their own gestures stay native.
     const prev = el("button", "rx-side prev");
     prev.innerHTML = rxSvg('<path d="M15 5l-7 7 7 7"/>');
     prev.setAttribute("aria-label", "Previous document");
@@ -282,7 +307,7 @@
     ov.appendChild(prev);
     ov.appendChild(next);
     document.body.appendChild(ov);
-    rxOv = { node: ov, card, i, prev, next, seq: 0 };
+    rxOv = { node: ov, card, i, prev, next, seq: 0, unlock: rxLockScroll() };
     document.addEventListener("keydown", rxKeys, true);
     document.body.classList.add("rx-open");
     // The focus stack owns dismissal, so Escape, the back chevron and a
@@ -300,6 +325,7 @@
     const st = rxOv;
     rxOv = null;
     if (!st) { ov.remove(); return; }
+    st.unlock();
     const tile = rxTileAt(st.i);
     ov.classList.remove("open");
     const done = () => ov.remove();
@@ -393,10 +419,25 @@
     const film = it.film || {};
     const live = rxLiveUrl(it);
     if (live) {
-      // The page itself, drawn at the card's width. It does not take
-      // pointer input (a swipe or the arrow keys must still move between
-      // documents); a tap opens it in the Reader's own viewer, scrollable.
+      // The visible page owns touch input, including its nested scrollers
+      // and links. A covering hit target sends vertical swipes to the wall.
+      // Use explicit navigation because frame gestures stay in the frame.
       card.classList.add("is-live");
+      const pos = top.querySelector(".rx-pos");
+      const nav = el("div", "rx-nav");
+      top.replaceChild(nav, pos);
+      for (const [delta, label, path] of [
+        [-1, "Previous document", '<path d="M15 5l-7 7 7 7"/>'],
+        [1, "Next document", '<path d="M9 5l7 7-7 7"/>'],
+      ]) {
+        const button = el("button", "rx-ibtn");
+        button.innerHTML = rxSvg(path);
+        button.setAttribute("aria-label", label);
+        button.disabled = i + delta < 0 || i + delta >= rxItems.length;
+        button.addEventListener("click", () => rxGo(i + delta));
+        if (delta === 1) nav.appendChild(pos);
+        nav.appendChild(button);
+      }
       const media = el("div", "rx-media rx-live");
       if (pic) {
         const img = el("img", "rx-ph");
@@ -406,15 +447,9 @@
       const fr = el("iframe");
       fr.src = live;
       fr.title = it.title || "Document";
-      fr.tabIndex = -1;
       fr.addEventListener("load", () => media.classList.add("loaded"));
       media.appendChild(fr);
-      const hit = el("button", "rx-hit");
-      hit.setAttribute("aria-label", "Open the document");
-      hit.addEventListener("click", () => openReaderItem(it));
-      media.appendChild(hit);
       stage.appendChild(media);
-      rxSwipe(stage, null);
     } else if (pic) {
       const media = el("div", "rx-media");
       const img = el("img");
