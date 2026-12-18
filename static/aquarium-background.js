@@ -4,7 +4,15 @@ import {skullStyle} from './aquarium-skull-style.js';
 export function create({node,specimens=false,styleHost,canInteract,onMessage,look='natural',habitat,motion=false}){
   const document=node.ownerDocument,window=document.defaultView,origin=window.location.origin;
   const page=specimens?'/aquarium-specimens.html':'/aquarium-benchmark.html';
-  const clearStyle=specimens&&styleHost?skullStyle(styleHost,undefined,true):null;
+  let clearStyle;
+  if(specimens&&styleHost){
+    const shortcut=document.createElement('div');
+    shortcut.id='midnight-koi-controls';
+    document.body.appendChild(shortcut);
+    const clearPicker=skullStyle(styleHost,undefined,'picker');
+    const clearShortcut=skullStyle(shortcut,undefined,'desktop');
+    clearStyle=()=>{clearPicker();clearShortcut();shortcut.remove();};
+  }
   const frame=document.createElement('iframe');
   frame.className='aquarium-background-frame';frame.title='Aquarium desktop background';
   frame.tabIndex=-1;frame.setAttribute('aria-hidden','true');frame.style.opacity='1';
@@ -47,7 +55,7 @@ export function create({node,specimens=false,styleHost,canInteract,onMessage,loo
   let currentHabitat=validHabitat(habitat)?habitat:undefined;
   const configure=()=>{if(!moving())clear();send('configure',{motion:moving(),look:currentLook,...(currentHabitat?{habitat:currentHabitat}:{})});};
   const point=event=>{
-    if(!canInteract?.(event.target)||event.target.closest?.('button,a,input,textarea,select,[contenteditable],#background-picker,.ctx-menu,.ctx-pop,#reminder-stickies'))return null;
+    if(!canInteract?.(event.target)||event.target.closest?.('button,a,input,textarea,select,[contenteditable],#background-picker,#midnight-koi-controls,.ctx-menu,.ctx-pop,#reminder-stickies'))return null;
     const bounds=frame.getBoundingClientRect();
     const x=(event.clientX-bounds.left)/bounds.width,y=(event.clientY-bounds.top)/bounds.height;
     return Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=1&&y>=0&&y<=1?{x,y}:null;

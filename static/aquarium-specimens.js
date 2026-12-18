@@ -6,7 +6,7 @@ import {createAquariumEmbed,createFrameCadence,backgroundPixelRatio} from './aqu
 import {skullStyle} from './aquarium-skull-style.js';
 import {specimen} from './aquarium-specimen-rig.js';
 import {createWaveField} from './aquarium-sunlight.js';
-import {waterOptics} from './aquarium-optics.js?v=93';
+import {waterOptics} from './aquarium-optics.js?v=94';
 
 const canvas=document.getElementById('aquarium'),loading=document.getElementById('loading');
 const embedded=window.parent!==window;
@@ -28,7 +28,7 @@ const anatomy=uniform(.5);
 const clearStyle=skullStyle(embedded?null:document.getElementById('skull-style'),value=>{
   anatomy.value=value;
   habitat.wire.value=.72-.45*value;
-  if(started&&!closed)frame(0);
+  if(started&&!closed&&(embedded?!embed.active:paused))frame(0);
 });
 function mineral(){
   const mat=material({side:T.DoubleSide});
@@ -282,7 +282,7 @@ function follow(index){
 }
 
 function tap(p){
-  if(embedded){alarm=1;optics?.tap(p);return;}
+  if(embedded){alarm=1;return;}
   let target=-1,best=.144;
   if(selected===-1){
     swimmers.forEach(({root,neck},i)=>{
@@ -293,7 +293,7 @@ function tap(p){
       }
     });
   }
-  if(target<0&&selected<0&&!paused){alarm=1;optics?.tap(p);}
+  if(target<0&&selected<0&&!paused){alarm=1;}
   follow(target);
 }
 
@@ -322,7 +322,7 @@ async function start(){
     const body=mineral(),actor=specimen(i,body,porcelain(body));
     scene.add(actor.root);swimmers.push(Object.assign(actor,{route:0,phase:i*2,lift:0,bias:0,offset:0,tilt:0,drift:0}));
   });
-  size();optics=waterOptics(renderer,scene,camera,waves,clock,habitat);
+  size();optics=waterOptics(renderer,scene,camera,waves,habitat);
   optics.resize();embed?.progress('compile',{engine});
   frame(0);await optics.prepare();if(closed)return;
   started=true;frame(0);canvas.dataset.ready='true';loading.hidden=true;

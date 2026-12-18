@@ -1,12 +1,12 @@
 /* Single-scattering water, integrated along the actual camera ray to scene
  * depth. The participating medium shares the aquarium's metre coordinates. */
-import {PostProcessing,Vector2,LinearMipmapLinearFilter,HalfFloatType} from './vendor/three.webgpu.js';
+import {PostProcessing,LinearMipmapLinearFilter,HalfFloatType} from './vendor/three.webgpu.js';
 import {waterAbsorption,waterScattering} from './aquarium-water.js?v=90';
 import {waterMin,waterMax} from './aquarium-space.js?v=90';
 import {Fn,Loop,pass,rtt,screenUV,uniform,
-  getViewPosition,vec2,vec3,vec4,float,min,max,exp,pow,select,sin,screenSize} from './vendor/three.tsl.js';
+  getViewPosition,vec2,vec3,vec4,float,min,max,exp,pow,select,screenSize} from './vendor/three.tsl.js';
 
-export function waterOptics(renderer,scene,camera,waves,clock,habitat){
+export function waterOptics(renderer,scene,camera,waves,habitat){
   const scenePass=pass(scene,camera);
   // Full-screen passes use their own orthographic camera. Bind the actual
   // aquarium camera explicitly, including its changing orbit and projection.
@@ -28,19 +28,7 @@ export function waterOptics(renderer,scene,camera,waves,clock,habitat){
     {position:vec3(1,1.60,-.8),radiance:vec3(2.5,3.6,4.0)},
   ];
   const inverseDirection=Fn(([direction])=>select(direction.greaterThanEqual(0),vec3(1),vec3(-1)).div(max(direction.abs(),vec3(.00001))));
-  const tap=uniform(new Vector2()),tapTime=uniform(-10);
   const output=Fn(()=>{
-    let color=image,glint=vec3(0);
-    if(waves){
-      // A tap disturbs just the glass-facing layer. Distances are measured
-      // in viewport heights so the ring stays circular after resizing.
-      const aspect=vec2(screenSize.x.div(screenSize.y),1);
-      const delta=screenUV.sub(tap).mul(aspect),radius=delta.length();
-      const age=clock.sub(tapTime),front=radius.sub(age.mul(.43));
-      const amplitude=sin(front.mul(145)).mul(exp(front.mul(front).mul(-280).sub(age.mul(1.9)))).mul(.007);
-      glint=vec3(.42,.86,.94).mul(amplitude.abs()).mul(1.9);
-      color=image.sample(screenUV.add(delta.div(max(radius,.001)).div(aspect).mul(amplitude)));
-    }
     const view=getViewPosition(screenUV,depth.r,projectionInverse);
     const destination=cameraFrame.mul(vec4(view,1)).xyz;
     const direction=destination.sub(origin).normalize();
@@ -88,14 +76,13 @@ export function waterOptics(renderer,scene,camera,waves,clock,habitat){
       const halo=near.mul(.063).add(far.mul(.095)).add(glow.sample(screenUV).level(4.8).rgb.mul(.064));
       integral.addAssign(halo.mul(habitat.wire));
     }
-    return vec4(color.rgb.add(integral).add(glint),color.a);
+    return vec4(image.rgb.add(integral),image.a);
   })();
   const processing=new PostProcessing(renderer,output);
   // r179's PostProcessing has no dispose method. Its quad material is owned
   // by this instance; the shared full-screen geometry belongs to Three.js.
   return {
     resize,
-    tap(point){tap.value.set(point.x,point.y);tapTime.value=clock.value;},
     prepare:()=>processing.renderAsync(),
     render:()=>processing.render(),
     dispose:()=>{glow?.renderTarget.dispose();glow?._quadMesh.material.dispose();scenePass.dispose();processing._quadMesh.material.dispose();},

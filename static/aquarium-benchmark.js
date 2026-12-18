@@ -16,7 +16,7 @@ import {createMedianController,createMedianFin,deformMedianFin} from './aquarium
 import {createFinNormalSmoother} from './aquarium-fin-normals.js?v=90';
 import {finRayContrast} from './aquarium-fin-detail.js?v=90';
 import {applySwimPose,createFacialRig} from './aquarium-rig.js?v=92';
-import {waterOptics} from './aquarium-optics.js?v=93';
+import {waterOptics} from './aquarium-optics.js?v=94';
 import {createContainment} from './aquarium-collision.js?v=90';
 import {createWaterInterface,waterExtinction} from './aquarium-water.js?v=90';
 import {waterMin,waterMax,tankCenterZ,tankDepth} from './aquarium-space.js?v=90';
@@ -90,7 +90,7 @@ const embed=background?createAquariumEmbed({
   onTap:point=>{
     if(!embed.active)return;
     const location=normalizedPoint(point);
-    allSwimmers(actor=>actor.flick(location));optics.tap(point);shoal.scatter(location);
+    allSwimmers(actor=>actor.flick(location));shoal.scatter(location);
   },
   onVisible:()=>renderStill(),
 }):null;
@@ -857,7 +857,7 @@ async function start(){
     configureBackground(embed.configuration);
     shoal.mesh.visible=!state.wireframe;
   }
-  optics=waterOptics(renderer,scene,camera,waves,clock,habitatView);
+  optics=waterOptics(renderer,scene,camera,waves,habitatView);
   startupProgress('compile');
   await renderer.compileAsync(scene,camera);if(disposed){cleanup();return;}
   startupProgress('optics');

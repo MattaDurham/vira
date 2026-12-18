@@ -11,7 +11,7 @@
     { id: "specimens", name: "Midnight koi", image: "aquarium-specimens.webp",
       detail: "Four swimming koi. Choose a skull style from wireframe to anatomy." },
     { id: "aquarium", name: "Aquarium", image: "aquarium.webp",
-      detail: "Koi and schooling minnows. Click to ripple the water." },
+      detail: "Koi and schooling minnows. Click to tap the glass." },
     { id: "koi", name: "Koi pond", image: "open-water-thumbnail.svg",
       detail: "Koi in dark, open water. Move closer; click for ripples." },
     { id: "redwoods", name: "Redwood grove", image: "redwoods.jpg",
@@ -124,7 +124,7 @@
     status();
     try {
       if(scene.id==="aquarium"||scene.id==="specimens"){
-        const factory=io.aquarium || (()=>import("./aquarium-background.js?v=6"));
+        const factory=io.aquarium || (()=>import("./aquarium-background.js?v=7"));
         const module=await factory();if(token!==generation)return;
         const engine=module.create({node,specimens:scene.id==="specimens",styleHost:panel.querySelector(".background-skull"),
           canInteract:io.canInteract,look:prefs.look,habitat:prefs.habitat,motion:moving(),

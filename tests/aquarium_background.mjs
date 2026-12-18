@@ -39,11 +39,42 @@ function environment({hidden=false}={}){
 
 const data=record=>record.data;
 {
-  const env=environment(),stop=env.start({motion:true,specimens:true}),[frame]=env.node.children;
+  const env=environment(),saved=new Map();
+  globalThis.window=env.window;globalThis.document=env.document;
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value),
+  }});
+  const control=()=>{
+    const root=new Target(),toggle={setAttribute(key,value){this[key]=value;}};
+    const parts={'.toggle':toggle,'.value':{},input:{},section:{classList:{toggle(){}}}};
+    root.querySelector=key=>parts[key];root.querySelectorAll=()=>[];
+    root.replaceChildren=()=>{root.cleared=true;};
+    return {shadowRoot:root,toggleAttribute(){},parts};
+  };
+  let shortcut;
+  env.document.body={appendChild:host=>{shortcut=Object.assign(host,control());}};
+  const picker=control(),stop=env.start({motion:true,specimens:true,styleHost:picker}),[frame]=env.node.children;
   assert.equal(frame.src,'/aquarium-specimens.html?background=1');
   stop.explore();
   assert.deepEqual(env.opened,[['/aquarium-specimens.html','_blank','noopener']]);
-  stop();assert.equal(env.node.children.length,0);
+  const toggle=shortcut.parts['.toggle'];
+  assert.equal(toggle['aria-expanded'],'false');
+  toggle.onclick();
+  assert.equal(toggle['aria-expanded'],'true');
+  shortcut.parts.input.oninput({target:{value:'37'}});
+  assert.equal(picker.parts.input.value,'37','both controls update without a storage event');
+  env.document.emit('pointerdown',env.event());
+  assert.equal(toggle['aria-expanded'],'false');
+  picker.parts.input.oninput({target:{value:'63'}});
+  assert.equal(shortcut.parts['.value'].textContent,'63%','closed shortcut shows current detail');
+  stop();
+  assert.equal(env.node.children.length,0);
+  assert.ok(shortcut.shadowRoot.cleared&&picker.shadowRoot.cleared);
+  assert.equal(env.document.count()+env.window.count(),0);
+  const again=env.start({specimens:true,styleHost:picker});
+  assert.equal(shortcut.parts.input.value,'63','detail survives switching backgrounds');
+  again();
+  delete globalThis.window;delete globalThis.document;delete globalThis.localStorage;
 }
 {
   const env=environment(),stop=env.start({motion:true}),[frame,cover]=env.node.children;
