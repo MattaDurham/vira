@@ -176,6 +176,9 @@ class Lands(unittest.TestCase):
         self.assertEqual(landgraph.overview()["storefronts"][slot],"astronomy")
         self.assertEqual(landgraph.discover(label="oceanography")["total"],5)
         self.assertNotIn("astronomy",landgraph._addresses([],[(0,"astronomy")]).values())
+        topics = [{"label":label} for label in
+                  ("web-clip","instagram_reel","botany","category/botany","lighting-design","metal sculpture")]
+        self.assertEqual(landgraph._addresses(topics,[(2,"web-clip")]),{0:"botany",1:"metal sculpture"})
         with mock.patch.object(vault,"source_specs",return_value=[]):
             self.assertFalse(landgraph.overview().get("storefronts"))
 

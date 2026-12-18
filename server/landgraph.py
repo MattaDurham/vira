@@ -299,17 +299,40 @@ def _themes(con, sources):
         ORDER BY total DESC,label""", list(sources))]
 
 
+def _subject(label):
+    """A capture format can be browsed as a tag without taking a whole room."""
+    name = re.split(r"[/\\]", label)[-1].strip().casefold()
+    words = " ".join(_WORDS.findall(name))
+    if not words or words in _TERMS or words.replace(" ","-") in ingestfeed.PLATFORM_TAGS:
+        return ""
+    if re.fullmatch(r"(?:(?:web|instagram|youtube|tiktok|social|facebook|x) )?"
+                    r"(?:clips?|reels?|shorts?|bookmarks?|posts?|videos?|links?|screenshots?|transcripts?)",
+                    words):
+        return ""
+    return words
+
+
 def _addresses(topics, previous):
     # Once assigned, keep the storefront while the collection exists. An
     # owner is free to have interests outside the built-in place vocabulary.
     names = {t["label"] for t in topics}
-    addresses = {k:name for k,name in previous if name in names and 0<=k<STOREFRONTS}
-    existing = set(addresses.values())
-    pool = iter(t["label"] for t in topics if t["label"] not in existing
-                and t["label"].replace("-"," ") not in _TERMS)
-    for i in range(STOREFRONTS):
-        if i not in addresses and (label := next(pool,None)):
-            addresses[i] = label
+    addresses, subjects = {}, set()
+    for k, name in sorted(previous, key=lambda r:r[0]):
+        subject = _subject(name)
+        if 0 <= k < STOREFRONTS and name in names and subject and subject not in subjects:
+            addresses[k] = name
+            subjects.add(subject)
+    slots = iter(i for i in range(STOREFRONTS) if i not in addresses)
+    for t in topics:
+        name = t["label"]
+        subject = _subject(name)
+        if not subject or subject in subjects:
+            continue
+        slot = next(slots,None)
+        if slot is None:
+            break
+        addresses[slot] = name
+        subjects.add(subject)
     return addresses
 
 

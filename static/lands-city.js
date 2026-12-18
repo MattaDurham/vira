@@ -10,7 +10,7 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
       city=d;
       for(const p of places)if(p.collection){
         p.label=d.storefronts?.[p.id]||"";
-        p.name=p.label?.replaceAll("-"," ")||"Collection "+(1+Number(p.id.slice(10)));
+        p.name=p.label.split("/").at(-1).replace(/[-_]/g," ")||"Collection "+(1+Number(p.id.slice(10)));
       }
       scene?.storefronts();return d;
     })
