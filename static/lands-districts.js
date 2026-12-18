@@ -3,6 +3,7 @@
 import * as T from "./vendor/three.module.js";
 import {places,streets,streetNames,buildingAt,roomAt} from "./lands-map.js";
 
+import {elevations} from "./lands-transit.js";
 const half=Math.PI/2, V=T.Vector3;
 export function districts(kit) {
   const {box,cyl,prop,glow,sign,shadow,lit,mat,rand,card,batch,scene}=kit;
@@ -22,6 +23,7 @@ export function districts(kit) {
           const x=j*10.8,p=buildingAt(j,z,dir),height=18+rand()*24;
           const north=z<0;
           box(north?dark:brick,x,4.4+height/2,Z(-5.41),10.794,height,10.8);
+          kit.roof(x,4.4+height,Z(-5.41));
           if(!p){
             box(north?iron:brick,x,2.23,Z(-5.37),10.81,4.52,10.4);
             for(const s of [-1,1]) {
@@ -89,6 +91,25 @@ export function districts(kit) {
     }
   }
 
+  // Peripheral blocks keep the city continuous from the air.
+  for(const s of [-1,1]){
+    for(let j=-8;j<=8;j++){
+      for(const k of [0,1,2,3]){
+        const h=16+rand()*33,z=4.5+s*(57+k*13),x=j*11.3;
+        box(k%2?dark:brick,x,h/2,z,11.18,h,10.77);
+        box(steel,x,h+.57,z,5.11,1.14,5.72);
+        for(let n=0;n<7;n++){
+          box(iron,x,3.13+n*2,z-s*5.46,9.96,1.16,.19);
+          box(lit(n%2?0x697d82:0x996147),x,3.13+n*2,z-s*5.59,8.6,.64,.02);
+        }
+      }
+      if(Math.abs(j)<5)for(const k of [0,1,2,3]){
+        const x=s*(49+k*13),z=4.5+j*11.3,h=14+rand()*32;
+        box(dark,x,h/2,z,10.72,h,11);
+        box(steel,x,h+.4,z,6,.8,8);
+      }
+    }
+  }
   for(const p of places) {
     if(p.id==="workshop")continue;
     const {x,z,side:d,id,color}=p,ry=d===1?0:Math.PI;
@@ -326,10 +347,28 @@ export function districts(kit) {
       const print=[X(local),rear?ht:ht+.024,Z(rear?-8.386:-2.715),ry,rear?0:-half+.49,
         rear?width:.62,rear?height:.438];
       const bounds=new T.Box3().setFromCenterAndSize(pos,new V(rear?width+1.25:3.56,2.81,rear?1.17:2.38));
-      stations.push({id:id+"-"+i,place:id,name:p.jobs[i],eye,pos,print,bounds,screen:rear});
+      let drawer;
+      if(!rear&&["archives","office","exchange","studio","architecture","gallery","travel"].includes(id)){
+        // A pull-out print tray attached to the front of the counter.
+        const part=new T.Group();detailed.add(part);drawer={part,direction:d};
+        B(walnut,local,.618,-2.865,1.39,.617,.341);
+        B(iron,local,.722,-2.681,1.287,.327,.035);
+        batch(part);
+        B(pine,local,.69,-2.89,1.161,.046,.65);
+        for(const a of [-1,1]){
+          B(pine,local+.58*a,.75,-2.89,.041,.17,.66);
+          B(brass,local+.16*a,.736,-2.478,.031,.036,.142);
+          B(white,local+a*.247,.722,-2.79,.42,.016,.31,.08*a);
+        }
+        B(oak,local,.731,-2.541,1.232,.277,.061);
+        B(brass,local,.736,-2.412,.378,.04,.04);
+        batch(detailed);
+      }
+      stations.push({id:id+"-"+i,place:id,name:p.jobs[i],eye,pos,print,bounds,screen:rear,drawer});
     }
     batch(null);
   }
+  elevations({...kit,lights});
   const player=new V();
   function update(pos,time){
     player.copy(pos);

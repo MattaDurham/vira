@@ -1,4 +1,5 @@
 /* City directory and journeys. A search is temporary. The street plan stays put. */
+import {levelNames} from "./lands-transit.js";
 import {places,byId,districts,streets,streetNames} from "./lands-map.js";
 
 export const json=(data,method="POST")=>({method,headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
@@ -15,6 +16,12 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
     if(id==="gallery")return {place:id,label:city.topics?.[0]?.label||""};
     return {place:id};
   }
+  function lifts(){
+    sheet("Service lift");
+    const group=el("div","land-actions");
+    for(const [i,name] of levelNames.entries())group.append(button(name,()=>{close();scene.lift(i);}));
+    panel.append(group,el("p","","Walk between the two lifts along the garden steps or through the passage below the city."));
+  }
   function map(initial){
     sheet("City map");
     const {state,current,entries,explore}=getState();
@@ -26,6 +33,19 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
     line.append(title);
     if(scene)line.append(button("Fly over city",()=>{close();scene.fly();}));
     panel.append(line,grid,stop);
+    if(scene){
+      const options=el("div","land-actions");
+      const weather=button(scene.settings.rain?"Rain on":"Rain off",()=>{
+        scene.weather(!scene.settings.rain,scene.settings.hour);
+        weather.textContent=scene.settings.rain?"Rain on":"Rain off";
+      });
+      const clock=el("input"),label=el("label","",scene.settings.hour+" h");
+      clock.type="range";clock.min=0;clock.max=23;clock.step=1;clock.value=scene.settings.hour;
+      clock.setAttribute("aria-label","Time of day");
+      clock.oninput=()=>{label.textContent=clock.value+" h";scene.weather(scene.settings.rain,clock.valueAsNumber);};
+      options.append(button("Drive",()=>{close();scene.drive();}),button("Service lift",lifts),weather,label,clock);
+      panel.append(options);
+    }
     function select(p){
       selected=p.id;
       for(const b of grid.querySelectorAll("button"))b.setAttribute("aria-pressed",b.dataset.place===p.id);
@@ -41,7 +61,11 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
       };
       if(p.id==="studio")actions.append(button("Open projects",openStudio,"land-primary"));
       else {
-        if(scene)actions.append(button("Walk there",()=>travel(false),"land-primary"),button("Drop in",()=>travel(true)));
+        if(scene)actions.append(button("Walk there",()=>travel(false),"land-primary"),button("Ride shuttle",()=>{
+          close();
+          if(explore||!counts.has(p.id))go(selection(p.id),true,true);
+          scene.drive(p.id);
+        }),button("Drop in",()=>travel(true)));
         actions.append(button("Browse saves",()=>go(selection(p.id),true,false,true)));
       }
       if(p.id==="gallery")topics(stop);
@@ -110,5 +134,5 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
     box.append(button("Follow shared ideas",()=>go({related:item.key,from:item.title})));
     panel.append(box);
   }
-  return {selection,map,topics,related,update};
+  return {selection,map,topics,related,update,lifts};
 }

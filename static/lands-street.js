@@ -107,7 +107,7 @@ export function street(scene,refresh) {
   }
   const shade=new T.MeshBasicMaterial({color:0,map:halo,transparent:true,opacity:.95,depthWrite:false});
   function shadow(x,y,z,w,d) { return card(shade,x,y+.004,z,w,d,0,-half); }
-  const props=[];
+  const props=[],objects=[];
   function prop(name,x,y,z,ry=0,scale=1,rx=0,rz=0) {
     props.push({name,x,y,z,ry,scale,rx,rz,parent:owner});
   }
@@ -127,6 +127,7 @@ export function street(scene,refresh) {
         c.castShadow=inside;c.receiveShadow=inside;
       });
       parent.add(holder);
+      if(y<1.7&&y>=0)objects.push({name,holder,x,z});
       const size=b.getSize(new V());
       if(y<1.1){
         const shade=shadow(x,y,z,size.x*2.2,size.z*2.4);
@@ -168,6 +169,22 @@ export function street(scene,refresh) {
   for(let i=0;i<4;i++)uv.setXY(i,uv.getX(i)*29,uv.getY(i)*2.6);
   road.receiveShadow=true;
   const wet=texture("wet",true);
+  function roof(x,y,z){
+    box(steel,x,y+.08,z,10.66,.14,10.4);
+    for(const s of [-1,1]){
+      box(iron,x+s*5.18,y+.28,z,.18,.47,10.46);
+      box(iron,x,y+.28,z+s*5.11,10.46,.47,.18);
+      box(dark,x+s*2.48,y+.691,z+.26,3.61,1.12,4.5);
+      for(const a of [-.78,1.32]){
+        cyl(steel,x+s*2.48,y+1.329,z+a,.95,.186);
+        cyl(iron,x+s*2.48,y+1.44,z+a,.834,.061);
+        cyl(trim,x+s*2.48,y+1.492,z+a,.16,.114);
+        for(let i=0;i<4;i++)box(steel,x+s*2.48,y+1.51,z+a,1.54,.025,.049,i*.785);
+      }
+      box(lit(s>0?0x448bba:0xac533a),x+s*2.54,y+.55,z+5,4.82,.05,.062);
+      for(const k of [0,1,2])cyl(iron,x,y+.34,z+s*(3.19+k*.32),.115,9.33,0,half);
+    }
+  }
   // The crossing is bounded by two masonry piers. Upper blocks continue
   // into the mist, with roofs and multiple independent window depths.
   const panes=[0x163040,0x121f2a,0x152431,0x091520,0x2c4b59,0x80b5be,0xffbd7c,0x97cacc,0x2e3e47];
@@ -187,6 +204,7 @@ export function street(scene,refresh) {
       const x=i*10.8,shop=!!buildingAt(i,0,side),height=22+rand()*25;
       const wall=i%3===0?brick:i%3===1?dark:cement;
       box(wall,x,4.45+height/2,Z(-5.35),10.79,height,10.5);
+      roof(x,4.45+height,Z(-5.35));
       if(!shop) {
         box(wall,x,2.22,Z(-5.4),10.8,4.54,10.36);
         for(const dx of [-2.57,2.57]) {
@@ -228,7 +246,8 @@ export function street(scene,refresh) {
       if(Math.abs(i)<2) {
         prop("exterior_aircon_unit",x-2,4.77,Z(.52),side===1?0:pi,.84);
         prop("exterior_aircon_unit",x+3.4,7.86,Z(.59),side===1?0:pi,.93);
-        if(!shop) {
+        roof(x,4.45+height,Z(-5.35));
+      if(!shop) {
           prop("utility_box_02",x+.1,.53,Z(.38),side===1?0:pi,.78);
           prop("metal_trash_can",x-2.35,0,Z(.58),side===1?0:pi);
           prop("trashbag",x-1.17,0,Z(.76),i,1.27);
@@ -529,7 +548,7 @@ export function street(scene,refresh) {
     box(j%2?pine:oak,-3.14,2.68+j*.047,-1.26,w+.19,.061,.106+j*.047);
   }
   batch(null);
-  const city=districts({scene,box,cyl,prop,glow,sign,shadow,lit,mat,rand,card,batch,
+  const city=districts({scene,roof,box,cyl,prop,glow,sign,shadow,lit,mat,rand,card,batch,
     cement,brick,dark,rust,glass,iron,steel,brass,trim,oak,pine,walnut,shutter,warm,black,blue});
   batch(null);
   const stations=[
@@ -548,7 +567,15 @@ export function street(scene,refresh) {
   });
   stations.push(...city.stations);
   const timer=installWork(scene,stations,monitor,refresh,texture("rough_wood"));
-  return {stations,road,wet,timer,glow,city};
+  function objectAt(s){
+    let pick,distance=1.48;
+    for(const item of objects){
+      const d=Math.hypot(item.x-s.pos.x,item.z-s.pos.z);
+      if(d<distance){pick=item;distance=d;}
+    }
+    return pick;
+  }
+  return {stations,road,wet,timer,glow,city,objectAt};
 }
 
 // Render a real local still or a printed excerpt at each occupied station.
@@ -583,7 +610,16 @@ function installWork(scene,stations,tv,refresh,grain) {
     dot.position.copy(id==="screen"?new V(-.957,1.14,-7.85):print.position);
     if(id!=="screen")dot.position.add(new V(-print.scale.x*.45,print.scale.y*.41,.008).applyQuaternion(print.quaternion));
     dot.visible=false;scene.add(dot);
+    const z0=print.position.z,z1=dot.position.z;
+    if(s.drawer)s.move=t=>{
+      const delta=s.drawer.direction*.52*t;
+      s.drawer.part.position.z=delta;
+      print.position.z=z0+delta;dot.position.z=z1+delta;
+    };
+    s.face=id==="screen"?tv:print;
     s.show=(item)=>{
+      if(s.drawer)s.move(0);
+      s.stopVideo?.();
       const face=id==="screen"?tv:print;
       dot.visible=!!item;print.visible=!!item&&id!=="screen";
       if(s.sample)scene.remove(s.sample);

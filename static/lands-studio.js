@@ -12,7 +12,6 @@ export function studios({api,el,button,panel,sheet,close,scene,detail,prepare,di
   const read=async selection=>{
     try {
       const item=await api("/api/lands/reference",json(selection));
-      if(selection.annotation&&!selection.frame&&!item.images.length)item.match=selection.annotation;
       return prepare(item,!!selection.frame||(!selection.frame&&item.kind==="note"));
     }catch{return null;}
   };
@@ -88,7 +87,7 @@ export function studios({api,el,button,panel,sheet,close,scene,detail,prepare,di
         drafts.delete(key);key=p.id=latest.id;p.version=latest.version;
         active=latest;
         if(changed)dirty();else status.textContent="Saved · version "+latest.version;
-        if(bar.isConnected)visit(latest);
+        if(bar.isConnected&&scene?.room()==="studio")visit(latest);
       }catch(error){
         let reason;try{reason=JSON.parse(error.message).detail;}catch{}
         status.textContent=typeof reason==="string"?reason:"Could not save. Check the part values and try again.";

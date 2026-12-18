@@ -10,6 +10,8 @@
     "static/lands-map.js",
     "static/lands-districts.js",
     "static/lands-city.js",
+    "static/lands-life.js",
+    "static/lands-transit.js",
     "static/lands-studio.js",
     "static/lands-design.js",
     "static/lands-art/districts.glb",

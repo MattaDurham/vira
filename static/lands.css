@@ -132,3 +132,11 @@ body.lands-window {margin:0;overflow:hidden;color:#e5eeeb;background:#091215;fon
   #lands-stage .land-search input[type=search] {width:100%}
   #lands-stage .land-search button,#lands-stage .land-search select {padding:6px}
 }
+.land-flight {position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#lands-stage .land-flight button {position:absolute;transform:translate(-50%,-50%);font-size:clamp(9px,1cqw,12px);
+  padding:5px;max-width:9.3cqw;background:#07131beb;color:#fff;border-color:var(--district);border-width:0 0 2px;
+  text-align:center;box-shadow:0 3px 16px #07131b88;pointer-events:auto;overflow-wrap:anywhere}
+#lands-stage .land-flight button:is(:hover,.found) {color:#172326;background:#ffc279}
+@container (max-width:650px){
+  #lands-stage .land-flight button {max-width:17cqw;font-size:10px}
+}

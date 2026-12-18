@@ -158,6 +158,28 @@ def concepts(text):
     return found
 
 
+def query_terms(query):
+    """Normalize a few conversational forms without inventing evidence."""
+    found = concepts(query)
+    lower = " ".join(_WORDS.findall(query.casefold()))
+    if re.search(r"\b(?:business (?:tips?|advice)|run(?:ning)? (?:a |my )?business)\b", lower):
+        found.update(_TERMS_FOR_BUSINESS)
+    if "plywood" in found and re.search(r"\b(?:curv\w*|bend\w*|bent|flex\w*)\b", lower):
+        found.update(("kerf","bent plywood"))
+    if "carpentry" in found or "woodworking" in found:
+        found.update(lands.CRAFT)
+    if "pricing" in found or re.search(r"\b(?:price|charge|quotes?|estimate)\b",lower):
+        found.update(("pricing","quotation","job costing","hourly rate","cost estimate","charge clients"))
+    if re.search(r"\b(?:photos?|videos?)\b",lower):
+        found.update(w.rstrip("s") for w in lower.split() if w.rstrip("s") in ("photo","video"))
+    return found
+
+
+_TERMS_FOR_BUSINESS = ("business advice", "entrepreneurship", "business strategy", "profit margin",
+                       "pricing", "cash flow", "finding clients", "negotiation", "lead generation",
+                       "marketing", "customer acquisition", "sales strategy", "customer retention")
+
+
 def _collect(evidence, text, lane, weight, chunk=None, frame=""):
     for term in concepts(text):
         for place, role in _TERMS[term]:
@@ -506,7 +528,8 @@ def _ranked(con, sources, place, terms, label, kind, related, year):
     # Keep all matches reachable. Title or visual evidence outranks a
     # passing reference. Shared concepts outrank isolated word overlap.
     rank = ("n.moment DESC" if place=="archives" and not terms else
-            "count(DISTINCT f.term) DESC,max(f.weight) DESC,n.moment DESC" if terms else
+            "max(f.weight) + min(count(DISTINCT f.term),4) * 1.35 DESC,"
+            "max(length(f.term)) DESC,n.moment DESC" if terms else
             "max(f.weight) DESC,min(count(DISTINCT f.term),4) DESC,n.moment DESC")
     return con.execute(f"""SELECT n.* FROM nodes n LEFT JOIN facts f ON f.node=n.id
         WHERE {' AND '.join(filters)} GROUP BY n.id ORDER BY {rank},n.id""", args).fetchall()
@@ -542,7 +565,7 @@ def discover(place="", query="", label="", related="", kind="all", page=0, year=
     """Browse a place or follow a path across it using indexed evidence."""
     if (place and place not in PLACES) or kind not in ("all", *lands.KINDS):
         raise ValueError("Invalid city selection")
-    terms = sorted(concepts(query))[:24]
+    terms = sorted(concepts(query) if key else query_terms(query))[:48]
     empty = dict(items=[], page=0, size=lands.PAGE, total=0, warnings=[], terms=terms)
     if not DB.exists():
         return empty
@@ -563,9 +586,11 @@ def discover(place="", query="", label="", related="", kind="all", page=0, year=
             terms = sorted(choices.intersection(terms) if terms else choices)[:24]
             if not terms:
                 return dict(empty, links=links)
-        if query and not terms:
+        if query and not terms and not (key and query in ("photo","video")):
             return empty
         if key:
+            if query in ("photo", "video"):
+                terms = [query]
             sid, rel = _identity(key, sources)
             row = con.execute("SELECT * FROM nodes WHERE src=? AND rel=?", (sid,rel)).fetchone()
             if not row or not any((not place or f["place"] == place) and

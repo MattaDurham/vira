@@ -5,7 +5,8 @@ import * as T from "./vendor/three.module.js";
 export function atmosphere(renderer,scene,set) {
   scene.background=new T.Color(0x274256);
   scene.fog=new T.FogExp2(0x345668,.044);
-  scene.add(new T.HemisphereLight(0x779bc9,0x987158,.77));
+  const fill=new T.HemisphereLight(0x779bc9,0x987158,.77);
+  scene.add(fill);
   const sky=new T.DirectionalLight(0x7abcdc,.72);
   sky.position.set(-6,14,2);scene.add(sky);
   const emitters=set.city.lights;
@@ -58,9 +59,9 @@ export function atmosphere(renderer,scene,set) {
   const mirror=new T.WebGLRenderTarget(620,380,{type:T.HalfFloatType});
   const reflected=new T.PerspectiveCamera(),aim=new T.Vector3();
   const old=road.material;
-  const clock={value:0};
+  const clock={value:0},water={value:1},sun={value:0};
   road.material=new T.ShaderMaterial({
-    uniforms:{asphalt:{value:old.map},grain:{value:old.normalMap},wet:{value:wet},reflection:{value:mirror.texture},time:clock},
+    uniforms:{asphalt:{value:old.map},grain:{value:old.normalMap},wet:{value:wet},reflection:{value:mirror.texture},time:clock,water,sun},
     vertexShader:`varying vec4 clip; varying vec3 world;
       void main(){
         world=(modelMatrix*vec4(position,1.)).xyz;
@@ -69,7 +70,7 @@ export function atmosphere(renderer,scene,set) {
       }`,
     fragmentShader:`varying vec4 clip;varying vec3 world;
       uniform sampler2D asphalt,grain,wet,reflection;
-      uniform float time;
+      uniform float time,water,sun;
       void main(){
         vec2 q=world.xz*.28,uv=.5+vec2(.5,-.5)*clip.xy/clip.w;
         float grit=texture2D(wet,q).r;
@@ -80,10 +81,14 @@ export function atmosphere(renderer,scene,set) {
         float f=pow(1.-normalize(cameraPosition-world).y,2.);
         uv.y+=(n.y+.44*(grit-.58))*(.2-.13*pool);
         uv.x+=n.x*.039;
-        uv.y+=.002*sin(q.y*270.+time*4.);
+        vec2 tile=world.xz*1.55;
+        vec2 cell=fract(tile)-.5;
+        float phase=fract(time*1.93+fract(sin(dot(floor(tile),vec2(12.93,41.64)))*4812.71));
+        float ring=(length(cell)-phase*.48);
+        uv+=water*(.002*sin(q.y*270.+time*4.)+normalize(cell+.0001)*.013*exp(-ring*ring*1610.)*(1.-phase)*pool);
         vec3 r=vec3(0.);
         for(int i=-3;i<=3;i++)r+=texture2D(reflection,uv+vec2(0.,float(i)*(.009-.006*pool))).rgb/7.;
-        vec3 light=base*vec3(.18,.28,.4)+min(r,vec3(3.))*(.13+.54*f)*(.29+.68*pool);
+        vec3 light=base*(vec3(.18,.28,.4)+vec3(.57,.53,.45)*sun)+min(r,vec3(3.))*(.13+.54*f)*(.29+.68*pool)*(.08+.92*water);
         gl_FragColor=vec4(mix(light,vec3(.037,.093,.14),smoothstep(9.,43.,a)),1.);
       }`
   });
@@ -144,7 +149,23 @@ export function atmosphere(renderer,scene,set) {
       #include <colorspace_fragment>
       gl_FragColor.rgb+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.545)-.5)*.014;
     }`,{raw:hdr.texture,bloom:blur.texture,depth:hdr.depthTexture,px:pixel});
-  return (camera,t,changed)=>{
+  const day=new T.Color(0xb3cbdb),night=new T.Color(0x274256),fog=new T.Color(0x345668);
+  const runoff=[];
+  for(let i=0;i<460;i++){
+    const a=Math.random()*50-25,b=Math.random()*4,c=i%2?1.051:7.95;
+    runoff.push(a,b,c,a,b-.068,c);
+  }
+  const edges=new T.BufferGeometry();
+  edges.setAttribute("position",new T.Float32BufferAttribute(runoff,3));
+  const drips=new T.LineSegments(edges,rain.material);scene.add(drips);
+  let lastMirror=0;
+  return (camera,t,changed,options={rain:true,hour:23})=>{
+    const daylight=T.MathUtils.smoothstep(-Math.cos(options.hour*Math.PI/12),-.32,.78);
+    sun.value=daylight;water.value=Number(options.rain);
+    scene.background.copy(night).lerp(day,daylight);
+    scene.fog.color.copy(fog).lerp(day,daylight);
+    sky.intensity=.72+daylight*1.85;sky.position.x=12*Math.sin(options.hour*Math.PI/12);
+    fill.intensity=.77+daylight*1.42;
     const {width:w,height:h}=renderer.domElement;
     const a=Math.ceil(w/4),b=Math.ceil(h/4);
     hdr.setSize(w,h);small.setSize(a,b);blur.setSize(a,b);pixel.set(1/w,1/h);
@@ -155,18 +176,25 @@ export function atmosphere(renderer,scene,set) {
       s.material.opacity=.17*Math.sin(Math.PI*age);s.scale.setScalar(.56+age*3.8);
     }
     const pos=camera.position;
-    const active=roomAt(pos.x,pos.z),lane=nearestStreet(pos.z);
+    const active=pos.y>0&&pos.y<4&&roomAt(pos.x,pos.z),lane=nearestStreet(pos.z);
+    const high=pos.y>47,below=pos.y<0;
+    rain.visible=options.rain&&!below&&!high;drips.visible=rain.visible&&pos.y<8;
+    drips.position.set(0,-(t*4.2%1),lane);
+    drips.material.opacity=.115;
+    rain.position.y+=pos.y>9?14:0;
+    for(const plume of steam)plume.visible=!below&&!high;
     rain.position.z=lane;rain.position.x=pos.x;
     set.city.update(pos,t);
     illuminate(pos);
-    scene.fog.density=active?.024:.046;
-    if(changed && (!active||camera.getWorldDirection(aim).z*active.side>-.78)) {
+    scene.fog.density=high?.009:active?.024:options.rain?.046:.029;
+    if(!below&&!high&&(changed||t-lastMirror>.14)&&(!active||camera.getWorldDirection(aim).z*active.side>-.78)) {
+      lastMirror=t;
       reflected.copy(camera);camera.getWorldDirection(aim).add(pos);
       reflected.position.y=-pos.y-.212;reflected.lookAt(aim.x,-aim.y-.212,aim.z);
       road.visible=rain.visible=false;
       mirror.setSize(Math.min(a*2,840),Math.min(b*2,520));
       renderer.setRenderTarget(mirror);renderer.render(scene,reflected);
-      road.visible=rain.visible=true;
+      road.visible=true;rain.visible=options.rain;
     }
     renderer.setRenderTarget(hdr);renderer.render(scene,camera);
     screen.material=soft;

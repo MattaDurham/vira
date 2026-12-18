@@ -85,6 +85,9 @@ class Selection(BaseModel):
     key: str = Field(min_length=3, max_length=4096)
     frame: str = Field(default="", max_length=4096)
     annotation: str = Field(default="", max_length=6000)
+    term: str = Field(default="", max_length=160)
+    place: str = Field(default="", max_length=32)
+    text_only: bool = False
     x: float = Field(default=0, ge=0, le=1)
     y: float = Field(default=0, ge=0, le=1)
     angle: float = Field(default=0, ge=-180, le=180)
@@ -140,7 +143,11 @@ def project(project_id: str):
 
 def _reference(selection):
     try:
-        item = landgraph.resolve(selection.key)
+        if selection.term and selection.place in landgraph.PLACES:
+            found = landgraph.discover(place=selection.place, query=selection.term, key=selection.key)
+            item = next(iter(found["items"]), None)
+        else:
+            item = landgraph.resolve(selection.key)
     except (ValueError, KeyError, OSError, OverflowError):
         return None
     if not item:
@@ -150,8 +157,10 @@ def _reference(selection):
         if not item["images"] or item["images"][0]["path"]!=selection.frame:
             return None
         item["images"][0]["matched"] = True
-    elif item["kind"]=="note":
+    elif item["kind"]=="note" or selection.text_only:
         item["images"] = []  # text reference, never silently substitute the first frame
+    if selection.text_only:
+        item["textOnly"] = True
     return item
 
 

@@ -1,5 +1,5 @@
 /* World > Lands. Library paths stay local, originals open only on request. */
-import {createScene, inspect} from "./lands-scene.js";
+import {createScene, inspect, examine} from "./lands-scene.js";
 import {study} from "./lands-models.js";
 
 import {byId} from "./lands-map.js";
@@ -65,7 +65,8 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   const nav=el("div","land-tools"),panel=el("div","land-panel");
   const message=el("div","land-message");message.setAttribute("role","status");
   const prompt=el("div","land-prompt"),inspectButton=button(""),demo=button(""),another=button("Next save");
-  prompt.append(inspectButton,demo,another);
+  const playLocal=button("Play here");
+  prompt.append(inspectButton,demo,another,playLocal);
   const help=el("div","land-help","WASD to walk   ·   Drag to look   ·   Click to explore");
   prompt.hidden=panel.hidden=true;
   const pinKey="vira-lands-destinations";
@@ -110,16 +111,19 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   try {
     scene=createScene(canvas,detail,(text,fn,spot)=>{
       inspectButton.textContent=text;prompt.hidden=!fn;inspectButton.onclick=fn;
-      demo.hidden=!spot?.sample;
+      demo.hidden=!spot?.sample&&!spot?.drawer;
+      playLocal.hidden=!(spot?.item?.kind==="video"&&spot.item.thumb);
+      playLocal.textContent=spot?.stopVideo?"Stop video":"Play here";
+      playLocal.onclick=()=>{scene.playHere(spot,media(spot.item));focus();};
       another.hidden=!(spot?.queue?.length>1);
       another.onclick=()=>reveal(spot,spot.queue[(spot.queue.indexOf(spot.item)+1)%spot.queue.length]);
-      const play=spot?.id==="cabinet"?"Fold down":spot?.id==="bend"?"Straighten":"Pull apart";
+      const play=spot?.drawer?"Open drawer":spot?.id==="cabinet"?"Fold down":spot?.id==="bend"?"Straighten":"Pull apart";
       demo.textContent=spot?.open?"Restore":play;
       demo.onclick=()=>{
         scene.manipulate(spot);focus();
         demo.textContent=spot.open?"Restore":play;
       };
-    },arrive);
+    },arrive,()=>guide.lifts());
     spots=scene.stations;
   } catch(e) {
     canvas.hidden=shuffle.hidden=sound.hidden=true;
@@ -182,6 +186,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   function list() {
     sheet(placeName(state));
     const actions=el("div","land-actions");
+    if(scene&&entries.length)actions.append(button("Surprise me",surprise));
     if(history.length)actions.append(button("Back",()=>go(history.pop(),false)));
     if(!workshop())actions.append(button("Workshop",()=>go(home)));
     else actions.append(button("All carpentry",()=>go({q:"carpentry"})));
@@ -245,11 +250,29 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
       try { cleanup=inspect(cv,st,slider); }
       catch { box.replaceChildren(el("p","","3D model unavailable.")); }
     }
+    if(!st&&scene&&spot){
+      const object=scene.objectAt(spot);
+      if(object){
+        const b=button("Examine "+object.name.replace(/_\d+$/,"").replaceAll("_"," "),()=>{
+          const box=el("div","land-model"),cv=el("canvas");
+          box.append(cv,el("small","","Object from the room · Drag to turn"));
+          main.prepend(box);b.remove();
+          try{cleanup=examine(cv,object);}catch{box.remove();}
+        });
+        side.append(b);
+      }
+    }
     main.append(side);
     const actions=el("div","land-actions");
     let selectedFrame="";
-    actions.append(button("Bring to studio",()=>studio.bring({key:item.key,frame:selectedFrame,annotation:item.thumb?"":item.match||""}),"land-primary"));
+    actions.append(button("Bring to studio",()=>studio.bring({key:item.key,frame:selectedFrame,annotation:"",term:item.reason||"",place:item.address||"",text_only:!item.thumb}),"land-primary"));
     if(item.reason)side.append(el("small","",byId[item.address]?.name+" · "+item.reason+" · "+item.lane));
+    if(mediaKind(item)&&item.kind==="video"&&!item.thumb){
+      actions.append(button("Watch full video",()=>{
+        const video=el("video");video.controls=true;video.playsInline=true;video.src=media(item);
+        side.prepend(video);video.play().catch(()=>{});
+      }));
+    }
     if(spot?.queue?.length>1){
       const group=spot.queue;
       const next=group[(group.indexOf(item)+1)%group.length];
@@ -304,7 +327,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   }
   function prepare(item,searching=true) {
     item.byline=kindName(item);
-    const textOnly=item.station==="desk"||["speech","message"].includes(item.lane)||(
+    const textOnly=item.textOnly||item.station==="desk"||["speech","message"].includes(item.lane)||(
       searching&&["note","video"].includes(item.kind)
       && !item.images?.[0]?.matched&&!item.visualMatch&&!["caption","ocr","collection"].includes(item.lane));
     item.thumb=textOnly?"":thumb(item);
@@ -448,5 +471,17 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   window.addEventListener("hashchange",()=>{
     if(/^#lands(?:\/|$)/i.test(location.hash)) go(destination(),false);
   });
-  go(destination(),false);
+  const first=destination();
+  const resume=scene&&!location.hash&&lsGet("vira-city-location",null);
+  const lastPlace=resume&&scene.restore(resume);
+  go(lastPlace&&lastPlace!=="studio"?guide.selection(lastPlace):first,false,true);
+  if(lastPlace==="studio")studio.visit();
+  if(scene){
+    const remember=()=>{
+      const pose=scene.pose();
+      if(pose)lsSet("vira-city-location",pose);
+    };
+    window.addEventListener("pagehide",remember);
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)remember();});
+  }
 }

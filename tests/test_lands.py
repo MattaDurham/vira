@@ -148,6 +148,12 @@ class Lands(unittest.TestCase):
         a, = landgraph.discover(place="office",kind="photo")["items"]
         self.assertEqual(a["lane"],"speech")
         self.assertNotIn("hinge",a["match"])
+        ref = landroutes.Selection(key=a["key"],term=a["reason"],place="office",
+                                   annotation="My own words",text_only=True)
+        restored = landroutes._reference(ref)
+        self.assertTrue(restored["textOnly"])
+        self.assertIn("Pricing",restored["match"])
+        self.assertNotIn("My own words",restored["match"])
         b, = landgraph.discover(query="How could I fit concealed hinges?",related=a["key"])["items"]
         self.assertEqual(b["title"], "Walnut drawer")
         self.assertEqual(landgraph.discover(place="archives",kind="photo")["items"][0]["key"],a["key"])
@@ -156,6 +162,17 @@ class Lands(unittest.TestCase):
             con.commit()
         self.assertEqual(landgraph.sync()["changed"],1)
         self.assertFalse(landgraph.discover(place="office",kind="photo")["items"])
+
+    def test_specific_evidence_beats_a_long_generic_list(self):
+        self.city_files()
+        self.note("wiki/roundup.md", "Crafts", "Cabinet, kerf, bent plywood.")
+        self.note("wiki/bend.md", "Making a curve", f"- ![[{self.a}]] **00:08 - Form** Bent plywood.")
+        self.note("wiki/rates.md", "Estimates", "Pricing work for a new client")
+        landgraph.sync()
+        hits = landgraph.discover(query="How can I make a curved plywood cabinet?")
+        self.assertEqual(hits["items"][0]["title"],"Making a curve")
+        self.assertTrue(hits["items"][0]["images"][0]["matched"])
+        self.assertIn("Estimates",[i["title"] for i in landgraph.discover(query="business tips")["items"]])
 
     def test_studio_retains_exact_frame_and_detects_concurrent_edits(self):
         from fastapi import HTTPException

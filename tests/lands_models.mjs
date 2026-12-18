@@ -53,3 +53,28 @@ const bounds=new Box3().setFromObject(sample);
 assert(bounds.getCenter(new Vector3()).length()<.001);
 assert(Math.abs(bounds.getSize(new Vector3()).length()-1)<.001);
 release(sample);
+
+import {circuit} from "../static/lands-life.js";
+import {taxiPath,roadClear,liftZ,elevation,upstairs} from "../static/lands-transit.js";
+for(const street of [-36,0,36]){
+  for(const dest of places){
+    const route=taxiPath({x:-18,z:street-4},dest);
+    for(let i=1;i<route.length;i++){
+      const [a,b]=route[i-1],[c,d]=route[i];
+      for(let j=0;j<=100;j++){
+        assert(roadClear(a+(c-a)*j/100,b+(d-b)*j/100),dest.id);
+      }
+    }
+    assert.deepEqual(route.at(-1),[dest.x,dest.street+4.5]);
+  }
+}
+const line=circuit(-27.2,.2);
+assert(line.getPointAt(0).distanceTo(line.getPointAt(1))<.01);
+for(let i=0;i<200;i++){
+  const p=line.getPointAt(i/200);
+  assert(!roomAt(p.x,p.z));
+}
+for(let x=-32;x<=32;x+=.1){
+  for(const level of [0,2])assert(upstairs(x,liftZ,level));
+  assert(Math.abs(elevation(x,2)-elevation(x+.1,2))<.05);
+}
