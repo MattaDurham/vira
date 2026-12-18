@@ -2,7 +2,10 @@
 
 Vira > [Modules](../../README.md) > [World](../README.md) > Lands
 
-Open World and choose Lands, or follow `#lands/walk/carpentry`. The street
+Open World and choose Lands, or follow `#lands/walk/carpentry`. Choose
+Index > Open in own window (`/lands.html`) to walk without loading the
+other desktop windows. This view resizes without the desktop layout reload
+and displays the original Markdown when reading a note. The street
 and workshop load from local assets. Only the places with something to
 explore draw on the connected library.
 
@@ -55,7 +58,7 @@ Each source is available at `https://polyhaven.com/a/<asset name>`.
 
 **Feeds:** no other module directly
 
-### Files (27)
+### Files (29)
 
 **Server**
 
@@ -89,7 +92,9 @@ Each source is available at `https://polyhaven.com/a/<asset name>`.
 | `static/lands-models.js` | Working timber studies for saved techniques. |
 | `static/lands-scene.js` |  |
 | `static/lands-street.js` | Dockside. One continuous set in metres. |
+| `static/lands-window.js` | The same Lands view without the desktop's other windows or layout reload. |
 | `static/lands.css` | Lands keeps controls at the edge of the street. |
+| `static/lands.html` | Lands · Vira |
 | `static/lands.js` | World > Lands. Library paths stay local, originals open only on request. |
 
 **Tests**

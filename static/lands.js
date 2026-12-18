@@ -154,6 +154,8 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
     else actions.append(button("All carpentry",()=>go({q:"carpentry"})));
     if(scene)actions.append(enter,button("Street",()=>{close();scene.reset();}),
       button("Fly along street",()=>{close();scene.fly();}));
+    if(!document.body.classList.contains("lands-window"))
+      actions.append(link("Open in own window","/lands.html"));
     actions.append(button("Saved places",savedList));
     if(state.q&&!workshop()&&!pins.some(p=>placeName(p)===placeName(state))){
       actions.append(button("Save place",()=>{pins.push({...state,page:0});lsSet(pinKey,pins);savedList();}));

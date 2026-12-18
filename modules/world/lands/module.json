@@ -5,6 +5,8 @@
   "owns": [
     "server/lands.py",
     "static/lands.js",
+    "static/lands.html",
+    "static/lands-window.js",
     "static/lands-art/*.webp",
     "static/lands.css",
     "static/lands-scene.js",

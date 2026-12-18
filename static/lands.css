@@ -84,3 +84,11 @@
   .land-help {font-size:0}
   .land-help:after {content:"Drag to look   ·   Tap to walk or inspect";font-size:13px}
 }
+
+body.lands-window {margin:0;overflow:hidden;color:#e5eeeb;background:#091215;font:15px/1.55 system-ui}
+.lands-window #lands-stage {height:100dvh;min-height:0}
+.lands-window dialog {color:inherit;background:#111d21;border:1px solid #547077;width:min(82vw,780px);padding:24px;max-height:80dvh;overflow-wrap:anywhere}
+.lands-window dialog::backdrop {background:#071014c9}
+.lands-window dialog form {position:sticky;top:0;float:right}
+.lands-window dialog button {cursor:pointer;background:#ffd297;color:#091215;padding:8px 16px;border:none}
+.lands-window article {white-space:pre-wrap}
