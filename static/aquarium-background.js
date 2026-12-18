@@ -1,7 +1,8 @@
 /* The aquarium runs in its own document; the desktop retains focus, gestures
  * and every window. This adapter owns only the frame and its message bridge. */
-export function create({node,canInteract,onMessage,look='natural',habitat,motion=false}){
+export function create({node,specimens=false,canInteract,onMessage,look='natural',habitat,motion=false}){
   const document=node.ownerDocument,window=document.defaultView,origin=window.location.origin;
+  const page=specimens?'/aquarium-specimens.html':'/aquarium-benchmark.html';
   const frame=document.createElement('iframe');
   frame.className='aquarium-background-frame';frame.title='Aquarium desktop background';
   frame.tabIndex=-1;frame.setAttribute('aria-hidden','true');frame.style.opacity='1';
@@ -96,13 +97,13 @@ export function create({node,canInteract,onMessage,look='natural',habitat,motion
   dispose.motion=enabled=>{if(closed||typeof enabled!=='boolean')return;requestedMotion=enabled;configure();};
   dispose.look=value=>{if(closed||!['natural','wireframe'].includes(value))return;currentLook=value;configure();};
   dispose.habitat=value=>{if(closed||!validHabitat(value))return;currentHabitat=value;configure();};
-  dispose.explore=()=>window.open('/aquarium-benchmark.html','_blank','noopener');
+  dispose.explore=()=>window.open(page,'_blank','noopener');
   dispose.message='Loading aquarium...';
   window.addEventListener('message',receive);window.addEventListener('blur',clear);
   document.addEventListener('visibilitychange',visibility);document.addEventListener('pointermove',pointer);
   document.addEventListener('pointerleave',clear);document.addEventListener('click',tap);
   frame.addEventListener('error',failedNavigation);
   deadline();
-  frame.src='/aquarium-benchmark.html?background=1';node.appendChild(frame);node.appendChild(cover);
+  frame.src=page+'?background=1';node.appendChild(frame);node.appendChild(cover);
   return dispose;
 }

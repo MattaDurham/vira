@@ -252,5 +252,16 @@ const frame = () => { clock += 40; const work = [...frames.values()]; frames.cle
   const settledStatus=panel().querySelector(".background-status").textContent;
   aquariumOptions.onMessage("stale renderer error");
   assert.equal(panel().querySelector(".background-status").textContent,settledStatus,"a retired child cannot overwrite the current scene status");
+  scene("specimens");await flush();
+  assert.equal(stored.scene,"specimens");
+  assert.equal(aquariumOptions.specimens,true);
+  assert.match(host().style.backgroundImage,/aquarium-specimens.webp/);
+  assert.equal(panel().querySelector(".background-look-setting").hidden,true);
+  assert.equal(panel().querySelector(".background-habitat-setting").hidden,true);
+  assert.equal(panel().querySelector(".background-explore").hidden,false);
+  assert.equal(panel().querySelector(".background-explore").textContent,"Open full screen");
+  motion.emit("click");assert.equal(aquariumEngine.moves.at(-1),false);
+  motion.emit("click");assert.equal(aquariumEngine.moves.at(-1),true);
+  scene("none");assert.equal(aquariumRetired,2);
   console.log("Scene races, cleanup, pause/resume, reduced motion, Aquarium persistence and live style continuity pass.");
 })().catch(error => { console.error(error); process.exitCode = 1; });

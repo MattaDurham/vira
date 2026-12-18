@@ -18,7 +18,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Core / Shell](../../core/shell/README.md)
 
-### Files (29)
+### Files (30)
 
 **Frontend**
 
@@ -26,6 +26,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 |---|---|
 | `static/backgrounds/aquarium-natural-deep.webp` |  |
 | `static/backgrounds/aquarium-natural-midnight.webp` |  |
+| `static/backgrounds/aquarium-specimens.webp` |  |
 | `static/backgrounds/aquarium-wireframe-deep.webp` |  |
 | `static/backgrounds/aquarium-wireframe-midnight.webp` |  |
 | `static/backgrounds/aquarium-wireframe-river.webp` |  |

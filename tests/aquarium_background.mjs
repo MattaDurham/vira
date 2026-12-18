@@ -39,6 +39,13 @@ function environment({hidden=false}={}){
 
 const data=record=>record.data;
 {
+  const env=environment(),stop=env.start({motion:true,specimens:true}),[frame]=env.node.children;
+  assert.equal(frame.src,'/aquarium-specimens.html?background=1');
+  stop.explore();
+  assert.deepEqual(env.opened,[['/aquarium-specimens.html','_blank','noopener']]);
+  stop();assert.equal(env.node.children.length,0);
+}
+{
   const env=environment(),stop=env.start({motion:true}),[frame,cover]=env.node.children;
   assert.equal(frame.src,'/aquarium-benchmark.html?background=1','the real aquarium loads only after this adapter is selected');
   assert.equal(frame.tabIndex,-1);assert.equal(frame.attributes['aria-hidden'],'true');

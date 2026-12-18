@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Midnight skeletons</title>
+<style>
+  :root{background:#010b14;color:#c4dbec;font:14px system-ui,sans-serif}
+  body{margin:0;overflow:hidden}
+  canvas{display:block;width:100vw;height:100vh;touch-action:none}
+  #loading{position:fixed;inset:0;display:grid;place-content:center;pointer-events:none}
+  #loading[hidden]{display:none}
+</style>
+<canvas aria-label="Four swimming skeletons. Click a fish or press 1 to 4 to follow. Drag to rotate and scroll to zoom. Click again to return. Space pauses motion." id="aquarium"></canvas>
+<div id="loading" role="status">Preparing the water…</div>
+<script type="module" src="aquarium-specimens.js"></script>
+</html>

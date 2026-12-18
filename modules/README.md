@@ -97,7 +97,7 @@ branch; the suite and `check` say when it is whole.
 - [Design](design/README.md) - The Design Studio hosted from the design-foundation repo, and the skins Vira can wear.  
   Studio, Skins (21 files)
 - [Aquarium](aquarium/README.md) - The desktop's living backgrounds: a metre-scaled koi pond with articulated fish, and photographic landscapes.  
-  Koi, Backgrounds (202 files)
+  Koi, Backgrounds (209 files)
 
 ### Rhythm
 
@@ -109,6 +109,6 @@ branch; the suite and `check` say when it is whole.
 - [Money](money/README.md) - What the owner actually pays for, at what cadence, and the bank connection behind it.  
   Subscriptions, Banking (8 files)
 
-958 of 958 tracked files in scope are placed; 0 unplaced. `python -m server.moduletree check` lists any that are.
+966 of 966 tracked files in scope are placed; 0 unplaced. `python -m server.moduletree check` lists any that are.
 
 <!-- moduletree:end -->

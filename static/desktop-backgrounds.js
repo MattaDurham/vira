@@ -8,6 +8,8 @@
   ];
   const habitats = new Set(["auto","river","deep","midnight"]);
   const SCENES = [
+    { id: "specimens", name: "Midnight skeletons", image: "aquarium-specimens.webp",
+      detail: "Four articulated fish skeletons in moonlit water." },
     { id: "aquarium", name: "Aquarium", image: "aquarium.webp",
       detail: "Koi and schooling minnows. Click to ripple the water." },
     { id: "koi", name: "Koi pond", image: "open-water-thumbnail.svg",
@@ -81,13 +83,14 @@
     habitat.value=prefs.habitat;habitat.disabled=!stop.habitat;
     panel.querySelector('[data-scene="aquarium"]').querySelector("img").src=asset(aquariumPoster());
     if(host&&prefs.scene==="aquarium")host.style.backgroundImage=`url("${asset(aquariumPoster())}")`;
-    const explore=panel.querySelector(".background-explore");explore.hidden=!fishScene;
-    explore.textContent=prefs.scene==="aquarium"?"Open aquarium study":"Look around";
+    const explore=panel.querySelector(".background-explore");explore.hidden=!fishScene&&prefs.scene!=="specimens";
+    explore.textContent=prefs.scene==="specimens"?"Open full screen":prefs.scene==="aquarium"?"Open aquarium study":"Look around";
     explore.disabled=!stop.explore;
     panel.querySelector('[data-scene="koi"]').querySelector("img").src = asset("open-water-thumbnail.svg");
     panel.querySelector(".background-status").textContent = message ||
       (reduced.matches ? "Still scene: your system prefers reduced motion."
         : prefs.paused ? "Motion paused. Your choice is saved."
+        : prefs.scene === "specimens" ? "Open full screen and click a fish to follow it. Press Space to pause."
         : prefs.scene === "aquarium" ? "Move over the open desktop to draw koi closer. Click to tap the glass."
         : prefs.scene === "koi" ? "Move over open water to draw koi closer. Click to make ripples."
         : "Your choice is saved. Motion rests when this tab is hidden.");
@@ -119,10 +122,10 @@
     message = "Loading " + scene.name.toLowerCase() + "...";
     status();
     try {
-      if(scene.id==="aquarium"){
-        const factory=io.aquarium || (()=>import("./aquarium-background.js?v=4"));
+      if(scene.id==="aquarium"||scene.id==="specimens"){
+        const factory=io.aquarium || (()=>import("./aquarium-background.js?v=5"));
         const module=await factory();if(token!==generation)return;
-        const engine=module.create({node,canInteract:io.canInteract,look:prefs.look,habitat:prefs.habitat,motion:moving(),
+        const engine=module.create({node,specimens:scene.id==="specimens",canInteract:io.canInteract,look:prefs.look,habitat:prefs.habitat,motion:moving(),
           onMessage:value=>{if(token===generation){message=value;status();}}});
         if(token!==generation){engine?.();return;}
         stop=engine;stop.look?.(prefs.look);stop.motion?.(moving());

@@ -20,7 +20,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Aquarium / Backgrounds](../backgrounds/README.md)
 
-### Files (173)
+### Files (179)
 
 **Frontend**
 
@@ -73,6 +73,11 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-shoal.js` | A small shoal behind the koi. |
 | `static/aquarium-source-steering.js` | SOURCE-INFORMED AUTHORED steering, not a force model. |
 | `static/aquarium-space.js` | Metre-scaled water volume shared by navigation, rendering and collision. |
+| `static/aquarium-specimen-bones.js` | The specimens use a thousand model units from snout to caudal tip. |
+| `static/aquarium-specimen-heads.js` | Four interpretive skull reconstructions from lateral specimen views. |
+| `static/aquarium-specimen-rig.js` | Individually articulated axial skeletons, median fins and paired fins. |
+| `static/aquarium-specimens.html` | Midnight skeletons |
+| `static/aquarium-specimens.js` | Midnight skeletons: four independent swimmers, with no skin assets. |
 | `static/aquarium-spine.js` |  |
 | `static/aquarium-study.js` |  |
 | `static/aquarium-sunlight.js` | One periodic wave field for the desktop water, refracted light and haze. |
@@ -153,6 +158,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/aquarium_source_forecast.mjs` | Public source-controller/navigation join, with a named one-tick intent freeze. |
 | `tests/aquarium_source_preparation.mjs` | The actual warm navigation head jet must not recruit the new body cue before finite fin tuck/history drain. |
 | `tests/aquarium_source_steering.mjs` | Actual shipped source data and controller: finite authored steering, no prescribed COM/path or fluid validation. |
+| `tests/aquarium_specimens.mjs` |  |
 | `tests/aquarium_study.mjs` |  |
 | `tests/aquarium_supports.mjs` |  |
 | `tests/aquarium_turn_bend.mjs` |  |

@@ -31,6 +31,8 @@ body.focus-mode #desktop-background { z-index: 700; }
 .background-choice[aria-pressed="true"] { border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent); }
 .background-choice img { display: block; width: 100%; aspect-ratio: 16/10; object-fit: cover; }
+.background-choice[data-scene="specimens"] { grid-column: 1 / -1; }
+.background-choice[data-scene="specimens"] img { aspect-ratio: 3.6; object-position: 50% 44%; }
 .background-choice strong { display: block; margin: 10px 10px 5px; font-size: 13px; font-weight: 500; }
 .background-choice span { display: block; margin: 0 10px; font-size: 11px;
   color: var(--text-dim); line-height: 1.5; }
