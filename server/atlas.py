@@ -900,7 +900,7 @@ def _freshness(graph):
     return out
 
 
-def compose(vault=False):
+def compose(vault=False, *, check_freshness=True):
     """The window payload: the cached view + build status, with the
     user-curated group overrides applied. `vault=True` merges the wiki
     overlay (server/atlasvault.py) BEFORE lenses run, so the companies
@@ -908,7 +908,9 @@ def compose(vault=False):
     CRM-only so every other consumer is untouched."""
     with _lock:
         graph = _read()
-    freshness = _freshness(graph)
+    # Detached Galaxy builds consume the materialized view. Only the
+    # server owns the refresh thread and the work it starts on completion.
+    freshness = _freshness(graph) if check_freshness else {}
     if not graph:
         return {"status": "empty", **freshness}
     # Circle names first, then the owner's group edits: apply_overrides

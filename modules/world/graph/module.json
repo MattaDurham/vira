@@ -4,6 +4,7 @@
   "summary": "The temporal World graph, its semantic 3D layout, subsets, and the WebGL renderer.",
   "owns": [
     "server/worldgraph.py",
+    "server/worldbuild.py",
     "server/worldlayout.py",
     "server/worldsubsets.py",
     "static/atlas.js",
@@ -21,6 +22,8 @@
     "/api/world"
   ],
   "stores": [
+    "data/world-cache.sqlite3",
+    "data/world-build.json",
     "data/world-graph.json",
     "data/world-layout.json"
   ],

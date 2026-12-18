@@ -217,6 +217,7 @@ async def _startup():
         skins.log.exception("skins: could not move the applied skin into data/")
     # Every instance runs the complete application lifecycle.
     loopwatch.watcher.start()
+    worldgraph.display.resume()
     instance.start_automation()
     _start_account_workers()
     # Jobs run as DETACHED runner processes that survive server restarts;
@@ -5741,8 +5742,8 @@ def api_world(at: str | None = None, axis: str = "valid",
 
 
 @app.get("/api/world/display")
-def api_world_display(request: Request, ticket: str = ""):
-    result = worldgraph.display.poll(ticket)
+def api_world_display(request: Request, ticket: str = "", refresh: bool = False):
+    result = worldgraph.display.poll(ticket, refresh=refresh)
     headers = {"Cache-Control": "no-store", "Vary": "Accept-Encoding"}
     if isinstance(result, dict):
         return JSONResponse(result, headers=headers)

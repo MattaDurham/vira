@@ -182,7 +182,7 @@ def _project(ids, matrix):
     return coords
 
 
-def positions(nodes, edges, page_to_node):
+def positions(nodes, edges, page_to_node, *, collect_vectors=None):
     """Return ``(node_id -> [x,y,z], layout metadata)`` for one graph."""
     specs = vault.source_specs()
     raw, dimensions, fingerprint = _raw_vectors(specs)
@@ -208,7 +208,7 @@ def positions(nodes, edges, page_to_node):
             digest.update(f"{a}\0{b}\0".encode("utf-8"))
     key = (fingerprint, digest.hexdigest())
     with _lock:
-        if _layout_cache["key"] == key:
+        if collect_vectors is None and _layout_cache["key"] == key:
             return (_layout_cache["positions"], _layout_cache["meta"])
 
     vectors = {}
@@ -216,6 +216,8 @@ def positions(nodes, edges, page_to_node):
         vector = _unit(np.mean(rows, axis=0)) if np is not None else None
         if vector is not None:
             vectors[node_id] = vector
+    if collect_vectors is not None:
+        collect_vectors.update(vectors)
     ids = sorted(vectors)
     out = {}
     if ids:
