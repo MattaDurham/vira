@@ -202,6 +202,10 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
       item.label=b;labels.append(b);
     }
     scene?.show(entries,s.home);
+    if(scene && s.walk && entries.length) {
+      scene.reset(true);
+      canvas.focus({preventScroll:true});
+    }
     back.hidden=!history.length;map.hidden=!!s.home;walk.hidden=!!s.home||!scene;
     if(!s.home) {
       h.append(el("strong","",placeName(s)));
@@ -247,7 +251,14 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
     const {q,kind,page,near}=state;
     const params=new URLSearchParams({q,kind,page,near,overview:!!state.home});
     try {
-      const data=await api("/api/lands?"+params,{signal:controller.signal});
+      // A restored desktop can be loading thousands of thumbnails at once.
+      const options={signal:controller.signal,priority:"high"};
+      const loadPage=()=>api("/api/lands?"+params,options);
+      const data=await loadPage().catch(error=>{
+        if(id!==token || !String(error).includes("no CPU slot")) throw error;
+        message.textContent="Library busy. Retrying…";
+        return loadPage();
+      });
       if(id===token) render(data);
     } catch(e) {
       if(id!==token) return;
@@ -276,5 +287,20 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
       else if(!state.home) go({home:true});
     }
   });
-  go({home:true},false);
+  // Direct entry survives a desktop/mobile layout reload. A normal search
+  // stays private and never writes the owner's query to browser history.
+  function destination() {
+    const match=location.hash.match(/^#lands\/walk\/([^/]+)$/i);
+    if(match) {
+      try {
+        const q=decodeURIComponent(match[1]).trim();
+        if(q && q.length<=input.maxLength) return {q,walk:true};
+      } catch { /* malformed fragment opens the map */ }
+    }
+    return {home:true};
+  }
+  window.addEventListener("hashchange",()=>{
+    if(/^#lands(?:\/|$)/i.test(location.hash)) go(destination(),false);
+  });
+  go(destination(),false);
 }

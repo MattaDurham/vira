@@ -2,7 +2,8 @@
 
 Vira > [Modules](../../README.md) > [World](../README.md) > Lands
 
-Open World and choose Lands, or follow `#lands`. Each saved search in this
+Open World and choose Lands, or follow `#lands`. A link such as
+`#lands/walk/carpentry` opens a search at street level. Each saved search in this
 browser adds a destination. The geography is disposable. The originals
 remain in the connected vaults and shared media.
 
