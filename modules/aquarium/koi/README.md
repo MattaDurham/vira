@@ -20,7 +20,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Aquarium / Backgrounds](../backgrounds/README.md)
 
-### Files (180)
+### Files (181)
 
 **Frontend**
 
@@ -71,7 +71,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-research.js` |  |
 | `static/aquarium-rig.js` |  |
 | `static/aquarium-shoal.js` | A small shoal behind the koi. |
-| `static/aquarium-skull-style.js` | A local preference shared by the preview, the background iframe and the * desktop picker. |
+| `static/aquarium-skull-style.js` | Local koi controls shared by the full-screen view, desktop menu, * background iframe and picker without rebuilding the rig. |
 | `static/aquarium-source-steering.js` | SOURCE-INFORMED AUTHORED steering, not a force model. |
 | `static/aquarium-space.js` | Metre-scaled water volume shared by navigation, rendering and collision. |
 | `static/aquarium-specimen-bones.js` | The specimens use a thousand model units from snout to caudal tip. |
@@ -83,6 +83,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-study.js` |  |
 | `static/aquarium-sunlight.js` | One periodic wave field for the desktop water, refracted light and haze. |
 | `static/aquarium-supports.js` |  |
+| `static/aquarium-swim.js` | Individual cruise, stroke and breathing rhythms for Midnight koi. |
 | `static/aquarium-turn.js` | Authored finite turn control. |
 | `static/aquarium-water-study-data.js` | Recorded experimental states only. |
 | `static/aquarium-water-study.css` |  |

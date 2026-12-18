@@ -4,6 +4,7 @@ import {attribute,positionGeometry,positionWorld,normalView,screenUV,screenSize,
   vec2,vec3,vec4,float,fwidth,fract,mix,exp,max,smoothstep,mx_noise_float,sin} from './vendor/three.tsl.js';
 import {createAquariumEmbed,createFrameCadence,backgroundPixelRatio} from './aquarium-embed.js?v=4';
 import {skullStyle} from './aquarium-skull-style.js';
+import {tracks,createSwim} from './aquarium-swim.js';
 import {specimen} from './aquarium-specimen-rig.js';
 import {createWaveField} from './aquarium-sunlight.js';
 import {waterOptics} from './aquarium-optics.js?v=94';
@@ -15,7 +16,7 @@ const params=new URLSearchParams(location.search);
 const clock=uniform(0),scene=new T.Scene(),camera=new T.PerspectiveCamera(26,1,.06,24);
 const waves=createWaveField(),cadence=createFrameCadence(60),swimmers=[];
 const habitat={wire:uniform(.53),scatter:uniform(.093)};
-let renderer,optics,paused=reduced.matches,started=false,closed=false,alarm=0,attention=null;
+let renderer,optics,paused=reduced.matches,started=false,closed=false,attention=null;
 let selected=-1,zoom=0,field=3.5,orbit=0,tilt=0,closeup=0;
 const view=new T.Vector3(0,.9,0),focus=view.clone(),projected=new T.Vector3();
 const materials=[],geometries=[];
@@ -24,14 +25,18 @@ function material(options){
   materials.push(mat);return mat;
 }
 
-const anatomy=uniform(.5);
-const clearStyle=skullStyle(embedded?null:document.getElementById('skull-style'),value=>{
+const anatomy=uniform(.5),opacity=uniform(1);
+let swimSpeed=1,targetSpeed=1;
+const controls=skullStyle(embedded?null:document.getElementById('skull-style'),(value,speed,transparency)=>{
+  targetSpeed=speed;
+  if(!started)swimSpeed=speed;
+  opacity.value=1-transparency;
   anatomy.value=value;
   habitat.wire.value=.72-.45*value;
   if(started&&!closed&&(embedded?!embed.active:paused))frame(0);
 });
 function mineral(){
-  const mat=material({side:T.DoubleSide});
+  const mat=material({side:T.DoubleSide,transparent:true,depthWrite:true});
   const angle=uniform(1);mat.facing=angle;mat.distanceFade=uniform(1);
   // Bound interpolated values on the slivers at fin tips before the glow pass.
   const m=attribute('mineral','vec3').clamp(vec3(0,.65,.09),vec3(2,1.2,1));
@@ -51,7 +56,7 @@ function mineral(){
   const haze=smoothstep(-1.3,.8,positionWorld.z);
   const attenuation=mix(vec3(.094,.291,.462),vec3(1.08,1.07,1.07),haze);
   mat.fragmentNode=vec4(lit.clamp(0,1.55).mul(attenuation).mul(mat.distanceFade).mul(waves.light(positionWorld).mul(.86).add(.135))
-    .add(vec3(.002,.026,.043).mul(haze.oneMinus())),1);
+    .add(vec3(.002,.026,.043).mul(haze.oneMinus())),opacity);
   return mat;
 }
 
@@ -91,7 +96,7 @@ function porcelain(body){
   const depth=mix(vec3(.12,.355,.52),vec3(1.06,1.11,1.12),haze);
   const alpha=mix(glow.mul(.86).add(.065),float(1),mass.pow(.69))
     .mul(front.mul(.79).add(.21));
-  mat.fragmentNode=vec4(lit.mul(depth).mul(body.distanceFade).mul(waves.light(positionWorld).mul(.55).add(.46)),alpha.clamp(0,1).mul(inner));
+  mat.fragmentNode=vec4(lit.mul(depth).mul(body.distanceFade).mul(waves.light(positionWorld).mul(.55).add(.46)),alpha.clamp(0,1).mul(inner).mul(opacity));
   return mat;
 }
 
@@ -134,33 +139,22 @@ function water(){
   },dispose:()=>particles.dispose()};
 }
 
-const tracks=[
-  // length, height, start phase, frequency, depth, turn radius, beat rate
-  [1.53,1.095,.43,.185,.12,.53,3.68],
-  [1.42,1.52,3.79,.209,-.16,.57,4.63],
-  [1.11,.628,-.671,.201,-.25,.52,4.11],
-  [.956,.238,2.41,.24,-.035,.44,5.21],
-];
-
 function swim(actor,i,dt){
-  const [length,y,start,rate,z,radius,stroke]=tracks[i],t=clock.value;
+  const {length,y,z,radius,skew}=tracks[i],motion=actor.motion;
   const scale=Math.min(1,field/2.49),size=length*scale;
   const run=field*.453-size*.215,depth=radius*scale;
   const dir=i===3?-1:1;
   // Travel faster along the short axis of each orbit. The neck follows
   // the tangent. March backwards along the curve in equal lengths to
   // recover the heading at each centrum, including across the +/-pi seam.
-  const speed=a=>Math.hypot(run*Math.cos(a),depth*Math.sin(a));
-  const heading=a=>Math.atan2(-dir*depth*Math.sin(a),run*Math.cos(a));
-  const angle=actor.route+start;
-  const impulse=Math.max(0,Math.sin(t*.94+i*1.7)+.32*Math.sin(t*1.62+i));
-  const work=.26+.69*impulse+alarm*.79;
-  const turn=depth/speed(angle);
-  actor.route+=dt*rate*(.77+.34*work)*Math.pow(run/speed(angle),.59);
-  actor.phase+=dt*stroke*(.68+work*.36+turn*.24);
-  const a=actor.route+start,yaw=heading(a);
-  const pitch=.102*Math.cos(.51*t+i*2.3)+.062*Math.cos(.82*t+1.1*i);
-  const power=.68*work+.055+.25*turn;
+  // Each path opens up at one end and tightens at the other. Use its
+  // actual depth derivative for both the arc length and the turn.
+  const dz=a=>dir*depth*(skew*Math.cos(2*a)-Math.sin(a));
+  const speed=a=>Math.hypot(run*Math.cos(a),dz(a));
+  const heading=a=>Math.atan2(dz(a),run*Math.cos(a));
+  const pace=speed(motion.angle);
+  motion.advance(dt,Math.min(1,depth/pace),Math.pow(run/pace,.59));
+  const {angle:a,phase,pitch,power,bob,roll,breathing}=motion,yaw=heading(a);
   const step=size*actor.spacing/1000;
   let previous=a;
   for(let j=0;j<actor.trail.length;j++){
@@ -169,15 +163,23 @@ function swim(actor,i,dt){
     previous-=step/speed(previous-.5*step/speed(previous));
   }
   actor.root.scale.setScalar(size/1000);
-  const bob=(i===0?.074:.049)*Math.sin(.51*t+i*2.3)+.019*Math.sin(.82*t+1.1*i);
-  const up=attention?(.5-attention.y)*.09:0;
-  const aim=attention?(.5-attention.x)*.14*scale:0;
-  actor.lift+=(up-actor.lift)*(1-Math.exp(-dt*1.6));
-  actor.bias+=(aim-actor.bias)*(1-Math.exp(-dt*.86));
-  actor.root.position.set(-run*Math.sin(a)+actor.bias,y+bob+actor.lift,z+dir*depth*Math.cos(a));
+  // Only neighbours investigate the cursor. Pulling every track toward
+  // the same point used to make all four swimmers slide together.
+  let up=0,aim=0;
+  if(attention&&selected<0){
+    projected.copy(actor.root.position).project(camera);
+    const dx=((projected.x+1)*.5-attention.x)*camera.aspect;
+    const dy=(1-projected.y)*.5-attention.y;
+    const interest=Math.exp(-8*(dx*dx+dy*dy));
+    up=dy*interest*.28;
+    aim=dx*interest*.4*scale;
+  }
+  actor.lift+=(up-actor.lift)*(1-Math.exp(-dt*(1.25+.29*i)));
+  actor.bias+=(aim-actor.bias)*(1-Math.exp(-dt*(.68+.15*i)));
+  actor.root.position.set(-run*Math.sin(a)+actor.bias,y+bob+actor.lift,z+dir*depth*Math.cos(a)*(1+skew*Math.sin(a)));
   const bank=actor.trail.at(-1);
-  actor.root.rotation.set(.21*bank+.062*Math.sin(.8*t+i),yaw+.032*power*Math.sin(actor.phase),-pitch,'YXZ');
-  actor.pose(actor.phase,power,bank,t);
+  actor.root.rotation.set(.21*bank+roll,yaw+.032*power*Math.sin(phase),-pitch,'YXZ');
+  actor.pose(phase,power,bank,breathing);
 }
 
 // Give crossing neighbours room. Use both the neck and the tail base
@@ -200,7 +202,7 @@ function separate(dt){
       }
     }
     const gap=Math.max(0,.56-Math.abs(a.root.position.y-b.root.position.y));
-    const offset=gap*.48*proximity*Math.sign(tracks[i][1]-tracks[i+1][1]);
+    const offset=gap*.48*proximity*Math.sign(tracks[i].y-tracks[i+1].y);
     a.clearance+=offset;b.clearance-=offset;
   }
   for(const fish of swimmers){
@@ -211,10 +213,13 @@ function separate(dt){
 
 let particles;
 function frame(dt){
-  clock.value+=dt;alarm*=Math.exp(-dt*1.7);
+  clock.value+=dt;
+  // Scale elapsed swim time only. Camera controls and water stay responsive.
+  swimSpeed+=(targetSpeed-swimSpeed)*(1-Math.exp(-dt*8));
+  const swimDt=dt*swimSpeed;
   field=2.23*camera.aspect;
-  swimmers.forEach((actor,i)=>swim(actor,i,dt));
-  separate(dt);
+  swimmers.forEach((actor,i)=>swim(actor,i,swimDt));
+  separate(swimDt);
   const t=clock.value;
   focus.set(.055*Math.sin(t*.16),.90+.024*Math.sin(t*.29),0);
   const blend=paused&&!embedded?1:1-Math.exp(-dt*4.8);
@@ -281,19 +286,33 @@ function follow(index){
   if(paused&&started)frame(0);
 }
 
+function startle(p){
+  for(const fish of swimmers){
+    projected.copy(fish.root.position).project(camera);
+    fish.motion.tap(Math.hypot(((projected.x+1)*.5-p.x)*camera.aspect,(1-projected.y)*.5-p.y));
+  }
+}
 function tap(p){
-  if(embedded){alarm=1;return;}
-  let target=-1,best=.144;
+  // Hit-test the posed spine, including the curved tail during a turn.
+  let target=-1,best=Infinity;
   if(selected===-1){
-    swimmers.forEach(({root,neck},i)=>{
-      for(let x=35;x<990;x+=60){
-        projected.set(x-neck,0,0).applyMatrix4(root.matrixWorld).project(camera);
+    swimmers.forEach(({mesh,neck,spine,tip,root},i)=>{
+      const test=radius=>{
+        projected.applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+        const depth=-projected.z;
+        projected.applyMatrix4(camera.projectionMatrix);
         const distance=Math.hypot(((projected.x+1)*.5-p.x)*camera.aspect,(1-projected.y)*.5-p.y);
-        if(distance<best){best=distance;target=i;}
+        const width=radius*root.scale.x*camera.projectionMatrix.elements[5]/(2*depth);
+        if(distance<Math.max(.024,width)&&distance<best){best=distance;target=i;}
+      };
+      for(let x=30;x<neck;x+=55){projected.set(x,0,0);test(107);}
+      for(const bone of spine){projected.copy(bone.position);test(125);}
+      for(let x=0;x<=200;x+=50){
+        projected.set(x,0,0).applyQuaternion(tip.quaternion).add(tip.position);test(90);
       }
     });
   }
-  if(target<0&&selected<0&&!paused){alarm=1;}
+  if(target<0&&selected<0&&!paused)startle(p);
   follow(target);
 }
 
@@ -301,7 +320,7 @@ const embed=embedded?createAquariumEmbed({onActivity:activity,onTap:tap,onPointe
   onVisible:()=>{if(started)frame(0);}}):null;
 function close(){
   if(closed)return;
-  closed=true;clearStyle();renderer?.setAnimationLoop(null);embed?.dispose();
+  closed=true;controls.dispose();renderer?.setAnimationLoop(null);embed?.dispose();
   particles?.dispose();optics?.dispose();waves.map.dispose();
   swimmers.forEach(s=>s.dispose());geometries.forEach(g=>g.dispose());
   materials.forEach(m=>m.dispose());renderer?.dispose();
@@ -320,7 +339,7 @@ async function start(){
   particles=water();
   tracks.forEach((_,i)=>{
     const body=mineral(),actor=specimen(i,body,porcelain(body));
-    scene.add(actor.root);swimmers.push(Object.assign(actor,{route:0,phase:i*2,lift:0,bias:0,offset:0,tilt:0,drift:0}));
+    scene.add(actor.root);swimmers.push(Object.assign(actor,{motion:createSwim(i),lift:0,bias:0,offset:0,tilt:0,drift:0}));
   });
   size();optics=waterOptics(renderer,scene,camera,waves,habitat);
   optics.resize();embed?.progress('compile',{engine});
@@ -330,8 +349,12 @@ async function start(){
 }
 if(!embedded){
   let drag;
+  canvas.addEventListener('contextmenu',e=>{
+    if(e.shiftKey)return;
+    e.preventDefault();drag=null;controls.toggle();
+  });
   canvas.addEventListener('pointerdown',e=>{
-    if(e.button!==0||!e.isPrimary||!started)return;
+    if(e.button!==0||e.ctrlKey||!e.isPrimary||!started)return;
     canvas.setPointerCapture(e.pointerId);
     drag={x:e.clientX,y:e.clientY,orbit,tilt,moved:false};
   });
@@ -358,6 +381,7 @@ if(!embedded){
     if(paused)frame(0);
   },{passive:false});
   window.addEventListener('keydown',e=>{
+    if(e.code==='KeyH'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.repeat){controls.toggle();return;}
     if(e.key==='Escape'&&started){follow(-1);return;}
     if(e.target===document.getElementById('skull-style')||!started||e.ctrlKey||e.metaKey||e.altKey)return;
     if(e.code==='Space'&&!e.repeat){e.preventDefault();paused=!paused;activity();}

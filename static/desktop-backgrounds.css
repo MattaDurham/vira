@@ -10,11 +10,9 @@
 #desktop-background::after { content: ""; position: absolute; inset: 0;
   background: #050b0a; opacity: var(--scene-dim, .2); }
 body.focus-mode #desktop-background { z-index: 700; }
-/* Keep the closed control on the desk, clear of the dock and behind windows. */
-#midnight-koi-controls { position: fixed; right: 18px; bottom: 96px; z-index: 2; }
-body.focus-mode #midnight-koi-controls { z-index: 701; }
-#midnight-koi-controls:focus-within, #midnight-koi-controls[data-open] { z-index: 901; }
-body:has(#background-picker:not([hidden])) #midnight-koi-controls { display: none; }
+.ctx-menu:has(#midnight-koi-controls) { max-height: calc(100vh - 18px); overflow-y: auto;
+  overscroll-behavior: contain; }
+#midnight-koi-controls { flex: none; margin-bottom: 4px; }
 .background-studio-door { display: flex; align-items: center; gap: 16px;
   margin: 12px 0; color: var(--text-dim); font-size: 13px; }
 .background-studio-door button { margin-left: auto; }

@@ -1,20 +1,26 @@
-/* A local preference shared by the preview, the background iframe and the
- * desktop picker. This never changes the swimming state or rebuilds a rig. */
+/* Local koi controls shared by the full-screen view, desktop menu,
+ * background iframe and picker without rebuilding the rig. */
 const key='vira-midnight-koi-detail';
+const settings={
+  detail:{key,min:0,max:100,initial:50},
+  transparency:{key:'vira-midnight-koi-transparency',min:0,max:90,initial:0},
+  speed:{key:'vira-midnight-koi-speed',min:10,max:150,initial:60},
+};
 // Storage events reach the other documents, but skip the one doing the write.
 const controls=new Set();
 const names=['Wireframe','Filigree','Pearl','Ivory','Anatomy'];
-function read(){
+function read({key,min,max,initial}){
   try{
     const raw=localStorage.getItem(key);
-    if(raw!==null&&/^\d+$/.test(raw)&&Number(raw)<=100)return Number(raw);
+    if(raw!==null&&/^\d+$/.test(raw)&&Number(raw)>=min&&Number(raw)<=max)return Number(raw);
   }catch{} // Storage can be unavailable in a private browser.
-  return 50;
+  return initial;
 }
 
 export function skullStyle(host,paint=()=>{},mode='screen'){
   const picker=mode==='picker',desktop=mode==='desktop';
-  let open=!desktop;
+  const values=Object.fromEntries(Object.entries(settings).map(([name,setting])=>[name,read(setting)]));
+  let open=true;
   if(mode==='screen'&&host){
     try{open=localStorage.getItem(key+'-open')!=='false';}catch{}
   }
@@ -42,14 +48,23 @@ export function skullStyle(host,paint=()=>{},mode='screen'){
       input::-webkit-slider-thumb{appearance:none;width:13px;height:13px;border-radius:50%;background:white;
         margin-top:-5px;box-shadow:0 0 0 2px #10404d,0 0 11px #97ffff9c}
       input::-moz-range-thumb{background:white;border-radius:50%;width:12px;height:12px}
+      .adjustments{display:grid;grid-template-columns:auto minmax(60px,1fr) 44px;
+        align-items:center;gap:10px 13px;padding:12px 6px 4px;margin-top:6px;border-top:1px solid #a4d5e823}
+      .adjustments label{color:#c0d5df;font-size:12px}
+      .adjustments input{width:100%;margin:0}
+      .adjustments input::-webkit-slider-runnable-track{background:#426274}
+      .adjustments input::-moz-range-track{background:#426274}
+      .adjustments span{color:var(--a);text-align:right;font-variant-numeric:tabular-nums}
       .compact{margin:0 0 14px;border-radius:10px}
       section.fold:not(.compact){width:max-content;padding:0;border-radius:20px;background:rgba(5,22,34,.76)}
       .fold .toggle{padding:10px 14px;border-radius:20px}
       .fold .arrow{transform:rotate(180deg)}
-      .fold input,.fold nav{display:none}
-    </style><section class="${picker?'compact':''}">
+      .fold input,.fold nav,.fold .adjustments{display:none}
+      @media (pointer:fine){.screen.fold{display:none}}
+      @media (max-height:460px){section.screen{max-height:calc(100dvh - 24px);overflow:auto}}
+    </style><section class="${picker?'compact':desktop?'desktop':'screen'}">
       ${picker?'<header>Skull detail<span class="value"></span></header>':`
-      <button class="toggle" type="button" aria-label="Skull detail" aria-controls="detail presets">
+      <button class="toggle" type="button" aria-label="Toggle koi controls" aria-controls="detail presets adjustments" title="${desktop?'Toggle koi controls':'Right-click the water or press H to toggle controls'}">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
           <path d="M1 5h3m4 0h7M1 11h7m4 0h3"/><circle cx="6" cy="5" r="2"/><circle cx="10" cy="11" r="2"/>
         </svg>
@@ -58,21 +73,30 @@ export function skullStyle(host,paint=()=>{},mode='screen'){
       </button>`}
       <input id="detail" type="range" aria-label="Skull detail" min="0" max="100" step="1">
       <nav id="presets" aria-label="Skull presets">${names.map(name=>'<button type="button">'+name+'</button>').join('')}</nav>
+      <div class="adjustments" id="adjustments">
+        <label for="transparency">Transparency</label>
+        <input type="range" id="transparency" min="0" max="90" step="1">
+        <span class="transparency"></span>
+        <label for="speed">Swim speed</label>
+        <input type="range" id="speed" min="10" max="150" step="5">
+        <span class="speed"></span>
+      </div>
     </section>`;
     if(!picker){
       expand(open);
       root.querySelector('.toggle').onclick=()=>expand(!open);
       root.addEventListener('keydown',escape);
     }
-    root.querySelector('input').oninput=e=>set(Number(e.target.value));
-    root.querySelectorAll('nav button').forEach((b,i)=>{b.onclick=()=>set(i*25);});
+    for(const name of Object.keys(settings)){
+      root.querySelector('#'+name).oninput=e=>set(name,Number(e.target.value));
+    }
+    root.querySelectorAll('nav button').forEach((b,i)=>{b.onclick=()=>set('detail',i*25);});
   }
   function expand(next){
     if(next!==open&&!desktop){
       try{localStorage.setItem(key+'-open',String(next));}catch{}
     }
     open=next;
-    host.toggleAttribute('data-open',open);
     root.querySelector('section').classList.toggle('fold',!open);
     root.querySelector('.toggle').setAttribute('aria-expanded',String(open));
   }
@@ -82,32 +106,40 @@ export function skullStyle(host,paint=()=>{},mode='screen'){
     expand(false);
     root.querySelector('.toggle').focus();
   }
-  function dismiss(event){
-    if(open&&event.target!==host)expand(false);
-  }
-  function update(value){
+  function update(name,next){
+    if(name)values[name]=next;
+    const {detail,speed,transparency}=values;
     if(root){
-      root.querySelector('input').value=String(value);
-      root.querySelector('.value').textContent=value+'%';
-      root.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i*25===value)));
+      for(const field of Object.keys(settings)){
+        root.querySelector('#'+field).value=String(values[field]);
+      }
+      root.querySelector('.value').textContent=detail+'%';
+      root.querySelector('.transparency').textContent=transparency+'%';
+      root.querySelector('.speed').textContent=(speed/100).toFixed(2)+'×';
+      root.querySelector('#speed').setAttribute('aria-valuetext',speed+'% of normal speed');
+      root.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i*25===detail)));
     }
-    paint(value/100);
+    paint(detail/100,speed/100,transparency/100);
   }
-  function set(next){
-    try{localStorage.setItem(key,String(next));}catch{}
-    for(const update of controls)update(next);
+  function set(name,next){
+    try{localStorage.setItem(settings[name].key,String(next));}catch{}
+    for(const update of controls)update(name,next);
   }
   function sync(event){
-    if(event.key===key||event.key===null)update(read());
+    for(const [name,setting] of Object.entries(settings)){
+      if(event.key===setting.key||event.key===null)update(name,read(setting));
+    }
   }
-  if(desktop)document.addEventListener('pointerdown',dismiss,true);
   controls.add(update);
   window.addEventListener('storage',sync);
-  update(read());
-  return ()=>{
-    controls.delete(update);
-    if(desktop)document.removeEventListener('pointerdown',dismiss,true);
-    window.removeEventListener('storage',sync);
-    if(root){root.removeEventListener('keydown',escape);root.replaceChildren();}
+  update();
+  return {
+    toggle:()=>expand(!open),
+    show:()=>expand(true),
+    dispose(){
+      controls.delete(update);
+      window.removeEventListener('storage',sync);
+      if(root){root.removeEventListener('keydown',escape);root.replaceChildren();}
+    },
   };
 }
