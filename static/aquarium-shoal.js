@@ -123,7 +123,7 @@ export function addShoal({scene,ownGeometry,ownMaterial,waves}){
   const material=ownMaterial(new THREE.MeshStandardNodeMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.34,metalness:.25}));
   const bend=sin(attribute('tailPhase','float').sub(positionLocal.x.mul(5.6)));
   material.positionNode=positionLocal.add(vec3(0,0,bend.mul(smoothstep(-.21,.59,positionLocal.x)).mul(.123)));
-  material.outputNode=vec4(output.rgb.mul(waves.light(positionWorld)).mul(vec3(.68,.96,1.04)),1);
+  material.outputNode=vec4(output.rgb.mul(waves.light(positionWorld)).mul(vec3(.38,.57,.69)),1);
   const mesh=new THREE.InstancedMesh(geometry,material,count),pose=new THREE.Object3D();
   mesh.frustumCulled=false;scene.add(mesh);
   function update(dt,time,koi){
@@ -133,7 +133,7 @@ export function addShoal({scene,ownGeometry,ownMaterial,waves}){
       pose.position.set(m.x,m.y,m.z);
       const {yaw,pitch}=m;
       pose.rotation.set(.13*Math.sin(m.phase*.5),yaw,-pitch,'YZX');
-      pose.scale.setScalar(m.length);pose.updateMatrix();mesh.setMatrixAt(i,pose.matrix);phases.setX(i,m.phase);
+      pose.scale.setScalar(m.length*.76);pose.updateMatrix();mesh.setMatrixAt(i,pose.matrix);phases.setX(i,m.phase);
     });
     phases.needsUpdate=mesh.instanceMatrix.needsUpdate=true;
   }

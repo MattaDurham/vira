@@ -20,7 +20,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Aquarium / Backgrounds](../backgrounds/README.md)
 
-### Files (165)
+### Files (169)
 
 **Frontend**
 
@@ -36,6 +36,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-benchmark.js` |  |
 | `static/aquarium-caudal.js` | Intrinsic caudal shape control, shared by the membrane and embedded rays. |
 | `static/aquarium-collision.js` |  |
+| `static/aquarium-cruise.js` | Cruising and banking for desktop koi with a travelling bend down the spine. |
 | `static/aquarium-embed.js` | Same-origin parent controls for the aquarium background. |
 | `static/aquarium-fin-clearance.js` | Authored paired-fin coordination for this rig's tightly curved turns. |
 | `static/aquarium-fin-detail.js` | Engineering contrast LOD for the complete geometric fin-ray set. |
@@ -44,8 +45,9 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-fins.js` | Paired-fin tissue and its embedded rays share this bind-space deformation. |
 | `static/aquarium-fish-instance.js` | Independent live koi built from a pristine, undeformed GLTF scene. |
 | `static/aquarium-footprint.js` |  |
-| `static/aquarium-garden.js` | Rooted ribbons and low rosettes at the edges of the desktop aquarium. |
 | `static/aquarium-gentle-study.js` |  |
+| `static/aquarium-habitat.js` | Riverbed, blue water and midnight backdrops with refracted light and rising bubbles. |
+| `static/aquarium-livery.js` | Pearl scales, translucent fins and a luminous view of the articulated koi. |
 | `static/aquarium-mass-placement.js` | Shape placement from fixed neutral-envelope mass regions. |
 | `static/aquarium-mechanics-study.js` | A finite mechanics experiment, not the aquarium navigation controller. |
 | `static/aquarium-mechanics.css` |  |
@@ -89,6 +91,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium/refined/koi-skin-roughness.png` |  |
 | `static/aquarium/refined/koi.glb` |  |
 | `static/aquarium/refined/manifest.json` |  |
+| `static/aquarium/refined/pearl-scales.webp` |  |
 | `static/aquarium/side-projection.png` |  |
 | `static/aquarium/skin-dermis-prompt.txt` |  |
 | `static/aquarium/skin-dermis.png` |  |
@@ -114,6 +117,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/aquarium_benchmark.mjs` |  |
 | `tests/aquarium_body_mass.mjs` |  |
 | `tests/aquarium_caudal.mjs` |  |
+| `tests/aquarium_cruise.mjs` |  |
 | `tests/aquarium_embed.mjs` |  |
 | `tests/aquarium_fin_clearance.mjs` |  |
 | `tests/aquarium_fin_detail.mjs` |  |

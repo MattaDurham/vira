@@ -16,3 +16,11 @@ class AquariumEmbedTest(unittest.TestCase):
             cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=child_timeout(30),
         )
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_desktop_cruise_at_different_display_cadences(self):
+        root = Path(__file__).resolve().parents[1]
+        run = subprocess.run(
+            [shutil.which("node"), str(root / "tests" / "aquarium_cruise.mjs")],
+            cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=child_timeout(30),
+        )
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

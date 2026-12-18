@@ -68,11 +68,12 @@ class Element extends Target {
   querySelector(s) { return this.querySelectorAll(s)[0]; }
   set innerHTML(html) {
     // Only the fixed picker skeleton needs parsing in this harness.
-    for (const cls of ["background-options", "background-simple", "background-motion", "background-explore", "background-look-setting", "background-status", "background-close"]) {
+    for (const cls of ["background-options", "background-simple", "background-motion", "background-explore", "background-look-setting", "background-habitat-setting", "background-status", "background-close"]) {
       const c = new Element(cls.includes("motion") || cls.includes("close") ? "button" : "div");
       c.className = cls; this.appendChild(c);
     }
     this.appendChild(new Element("input"));
+    const habitat=new Element("select");habitat.className="background-habitat-select";this.appendChild(habitat);
     const look=new Element("select");look.className="background-look-select";this.appendChild(look);
   }
   getContext(kind) { return kind === "2d" ? context : gpuEnabled ? gl : null; }
@@ -217,6 +218,7 @@ const frame = () => { clock += 40; const work = [...frames.values()]; frames.cle
     aquariumAllocations++;aquariumOptions=options;
     aquariumEngine=()=>{aquariumRetired++;};aquariumEngine.styles=[];aquariumEngine.moves=[];
     aquariumEngine.look=value=>aquariumEngine.styles.push(value);aquariumEngine.motion=value=>aquariumEngine.moves.push(value);
+    aquariumEngine.habitat=value=>{aquariumEngine.backdrop=value;};
     aquariumEngine.explore=()=>{aquariumEngine.explored=true;};aquariumEngine.message="Loading aquarium...";
     return aquariumEngine;
   }});
@@ -229,7 +231,15 @@ const frame = () => { clock += 40; const work = [...frames.values()]; frames.cle
   look.value="wireframe";look.emit("change");
   assert.equal(stored.scene,"aquarium","the aquarium look control retains its scene");
   assert.equal(stored.look,"wireframe");assert.equal(aquariumEngine.styles.at(-1),"wireframe");
-  assert.equal(aquariumAllocations,1,"changing aquarium style retains its simulation");
+  assert.equal(aquariumOptions.habitat,"auto");
+  assert.match(host().style.backgroundImage,/aquarium-wireframe-midnight.webp/);
+  const habitat=panel().querySelector(".background-habitat-select");
+  assert.equal(panel().querySelector(".background-habitat-setting").hidden,false);
+  habitat.value="deep";habitat.emit("change");
+  assert.match(host().style.backgroundImage,/aquarium-wireframe-deep.webp/);
+  assert.equal(stored.habitat,"deep");assert.equal(aquariumEngine.backdrop,"deep");
+  assert.equal(stored.look,"wireframe");
+  assert.equal(aquariumAllocations,1,"changing aquarium style or backdrop retains its simulation");
   motion.emit("click");assert.equal(aquariumEngine.moves.at(-1),false);
   motion.emit("click");assert.equal(aquariumEngine.moves.at(-1),true);
   reduced.matches=true;reduced.emit("change");assert.equal(aquariumEngine.moves.at(-1),false);

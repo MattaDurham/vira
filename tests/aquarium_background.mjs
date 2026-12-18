@@ -88,6 +88,9 @@ const data=record=>record.data;
   env.document.emit('click',env.event());env.document.emit('pointermove',env.event());
   assert.equal(env.sent.length,paused,'paused or system-reduced motion disables attention and taps');
   stop.look('invalid');stop.motion('true');assert.equal(env.sent.length,paused,'configuration fields remain bounded');
+  stop.habitat('river');
+  assert.deepEqual(data(env.sent.at(-1)),{type:'vira-aquarium',action:'configure',motion:false,look:'wireframe',habitat:'river'});
+  stop.habitat('invalid');assert.equal(env.sent.length,paused+1);
   stop.explore();assert.deepEqual(env.opened,[['/aquarium-benchmark.html','_blank','noopener']]);
   stop();stop();
   assert.equal(env.node.children.length,0);assert.equal(env.document.count(),0);assert.equal(env.window.count(),0);assert.equal(frame.count(),0);
@@ -173,5 +176,14 @@ const data=record=>record.data;
   env.message(frame,{...progress,stage:'optics'});env.advance(1);
   assert.equal(env.node.children.length,0,'repeated progress cannot extend the visible budget');
   assert.match(env.messages.at(-1),/did not finish loading.*preparing water light; WebGL 2/,'timeout identifies the actual last startup stage');
+}
+{
+  const env=environment(),stop=env.start(),frame=env.node.children[0];
+  stop.look('wireframe');stop.habitat('deep');
+  env.message(frame,{type:'vira-aquarium',action:'progress',stage:'data',engine:'unknown',hidden:false});
+  assert.deepEqual(data(env.sent.at(-1)),{type:'vira-aquarium',action:'configure',motion:false,look:'wireframe',habitat:'deep'});
+  const count=env.sent.length;
+  env.document.emit('click',env.event());assert.equal(env.sent.length,count);
+  stop();
 }
 console.log('Aquarium background readiness, input, visible-time startup budget, stale deadlines, progress and cleanup pass.');

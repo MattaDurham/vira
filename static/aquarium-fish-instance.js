@@ -20,7 +20,7 @@ const mutableGeometry=name=>/^(Caudal|Pectoral|Pelvic|Dorsal|Anal)_/.test(name)|
  * materialFor may return shared, caller-owned materials. Materials and textures
  * are never disposed here; ownedGeometries and ownedSkeletons belong solely to
  * this instance. Immutable body/scale meshes retain their original geometry. */
-export function createKoiInstance(sourceAsset,{scale=1,initialPose={},random=Math.random,materialFor,turnControllerFactory,massProfile,background=false}={}){
+export function createKoiInstance(sourceAsset,{scale=1,initialPose={},random=Math.random,swimmerFactory=createSwimmer,materialFor,turnControllerFactory,massProfile,background=false}={}){
   if(!sourceAsset?.isObject3D)throw new Error('A pristine koi GLTF scene is required');
   if(!Number.isFinite(scale)||scale<=0)throw new Error('Koi scale must be positive and finite');
   const sourceScale=sourceAsset.scale;
@@ -100,7 +100,7 @@ export function createKoiInstance(sourceAsset,{scale=1,initialPose={},random=Mat
   }
   joints.sort((a,b)=>a.name.localeCompare(b.name));
   const rest=joints.map(bone=>bone.quaternion.clone()),facialRig=createFacialRig(asset);
-  const swimmer=createSwimmer(random,{turnControllerFactory,home:background?initialPose:null}),fish=swimmer.fish;
+  const swimmer=swimmerFactory(random,{turnControllerFactory,home:background?initialPose:null}),fish=swimmer.fish;
   const placement=massProfile?createMassPlacement({...createAxialFrame(asset),profile:massProfile}):null;
   const pairedControllers=Object.fromEntries(['pectoral','pelvic'].map(kind=>[kind,
     Object.fromEntries([-1,1].map(side=>[side,createFinController(side,kind==='pectoral')]))]));

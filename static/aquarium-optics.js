@@ -1,17 +1,25 @@
 /* Single-scattering water, integrated along the actual camera ray to scene
  * depth. The participating medium shares the aquarium's metre coordinates. */
-import {PostProcessing,Vector2} from './vendor/three.webgpu.js';
+import {PostProcessing,Vector2,LinearMipmapLinearFilter,HalfFloatType} from './vendor/three.webgpu.js';
 import {waterAbsorption,waterScattering} from './aquarium-water.js?v=90';
 import {waterMin,waterMax} from './aquarium-space.js?v=90';
-import {Fn,Loop,pass,screenUV,uniform,
+import {Fn,Loop,pass,rtt,screenUV,uniform,
   getViewPosition,vec2,vec3,vec4,float,min,max,exp,pow,select,sin,screenSize} from './vendor/three.tsl.js';
 
-export function waterOptics(renderer,scene,camera,waves,clock){
+export function waterOptics(renderer,scene,camera,waves,clock,habitat){
   const scenePass=pass(scene,camera);
   // Full-screen passes use their own orthographic camera. Bind the actual
   // aquarium camera explicitly, including its changing orbit and projection.
   const origin=uniform(camera.position),cameraFrame=uniform(camera.matrixWorld),projectionInverse=uniform(camera.projectionMatrixInverse);
   const image=scenePass.getTextureNode('output'),depth=scenePass.getTextureNode('depth');
+  // WebGPU multisampled attachments cannot carry mip levels. Downsample
+  // the resolved frame separately so fine bones still get silhouette AA.
+  const glow=waves?rtt(image,1,1,{type:HalfFloatType,depthBuffer:false,
+    generateMipmaps:true,minFilter:LinearMipmapLinearFilter}):null;
+  function resize(){
+    glow?.setSize(Math.max(1,Math.floor(renderer.domElement.width/2)),Math.max(1,Math.floor(renderer.domElement.height/2)));
+  }
+  resize();
   const absorption=vec3(...waterAbsorption),scattering=vec3(...waterScattering);
   const extinction=absorption.add(scattering);
   const boxMin=vec3(...waterMin),boxMax=vec3(...waterMax);
@@ -68,15 +76,28 @@ export function waterOptics(renderer,scene,camera,waves,clock){
         integral.addAssign(scattering.mul(incoming).mul(phase).mul(outgoing).mul(step));
       }
     });
+    if(waves){
+      integral.mulAssign(habitat.scatter);
+      // Two scales of optical scatter from the luminous mesh. Filter
+      // before thresholding to avoid copying individual lines into the halo.
+      const near=glow.sample(screenUV).level(1.5).rgb;
+      const far=vec3(0).toVar();
+      for(const [x,y] of [[-10,-10],[10,-10],[-10,10],[10,10]]){
+        far.addAssign(glow.sample(screenUV.add(vec2(x,y).div(screenSize))).level(3.45).rgb.mul(.25));
+      }
+      const halo=near.mul(.21).add(far.mul(.39)).add(glow.sample(screenUV).level(4.8).rgb.mul(.25));
+      integral.addAssign(halo.mul(habitat.wire));
+    }
     return vec4(color.rgb.add(integral).add(glint),color.a);
   })();
   const processing=new PostProcessing(renderer,output);
   // r179's PostProcessing has no dispose method. Its quad material is owned
   // by this instance; the shared full-screen geometry belongs to Three.js.
   return {
+    resize,
     tap(point){tap.value.set(point.x,point.y);tapTime.value=clock.value;},
     prepare:()=>processing.renderAsync(),
     render:()=>processing.render(),
-    dispose:()=>{scenePass.dispose();processing._quadMesh.material.dispose();},
+    dispose:()=>{glow?.renderTarget.dispose();glow?._quadMesh.material.dispose();scenePass.dispose();processing._quadMesh.material.dispose();},
   };
 }

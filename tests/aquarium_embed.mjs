@@ -234,3 +234,16 @@ for(let tick=1;tick<=1800;tick++){
 assert.ok(school.members.every(m=>m.alarm===0),'tap responses settle');
 
 console.log(JSON.stringify({messaging:true,progress:true,visibilityStill:true,earlyHTMLReporter:true,activity:true,terminalErrors:true,cleanup:true,cadence,pixelBudget:true,waves:true,shoal:true}));
+
+{
+  const f=fixture();
+  f.send('configure',{motion:false,look:'wireframe',habitat:'midnight'});
+  f.embed.ready();
+  assert.equal(f.calls.configure[0].habitat,'midnight');
+  f.send('configure',{motion:false,look:'wireframe',habitat:'deep'});
+  assert.equal(f.calls.configure.at(-1).habitat,'deep');
+  f.send('configure',{motion:true,look:'natural',habitat:'unknown'});
+  assert.equal(f.calls.configure.length,2);
+  assert.equal(f.embed.active,false,'changing the backdrop cannot resume a paused simulation');
+  f.embed.dispose();
+}
