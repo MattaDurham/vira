@@ -60,6 +60,11 @@ export function skullStyle(host,paint=()=>{},mode='screen'){
       .fold .toggle{padding:10px 14px;border-radius:20px}
       .fold .arrow{transform:rotate(180deg)}
       .fold input,.fold nav,.fold .adjustments{display:none}
+      :host([data-touch]) .compact{margin:0;border-radius:19px;background:#061a28eb}
+      :host([data-touch]) button{min-height:40px}
+      :host([data-touch]) input{height:38px}
+      :host([data-touch]) input::-webkit-slider-thumb{width:21px;height:21px;margin-top:-9px}
+      :host([data-touch]) .adjustments{row-gap:4px;padding-top:7px}
       @media (pointer:fine){.screen.fold{display:none}}
       @media (max-height:460px){section.screen{max-height:calc(100dvh - 24px);overflow:auto}}
     </style><section class="${picker?'compact':desktop?'desktop':'screen'}">

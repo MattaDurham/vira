@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#031422">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Midnight koi</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#020712;color:#d9f5ff;font:14px system-ui,sans-serif;
+    -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+  canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:manipulation;
+    background:radial-gradient(ellipse 76% 74% at 40% 4%,#10425b 0%,#052233 47%,transparent 95%),
+      linear-gradient(#041521,#020916 76%,#020611)}
+  nav{position:fixed;top:calc(env(safe-area-inset-top) + 14px);left:calc(env(safe-area-inset-left) + 16px);
+    right:calc(env(safe-area-inset-right) + 16px);display:flex;align-items:center;gap:8px;
+    transition:opacity .42s}
+  button,a{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#071b298c;
+    border:1px solid #d1f8ff38;color:inherit;cursor:pointer;touch-action:manipulation;padding:0}
+  button[aria-pressed=true],button[aria-expanded=true]{background:#c5f5fb;color:#052734}
+  svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  #label{margin:0 auto 0 3px;font-size:14px;font-weight:500;letter-spacing:.02em;text-shadow:0 2px 8px #00141b}
+  #options{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 16px);
+    right:calc(env(safe-area-inset-right) + 16px);width:min(372px,100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    max-height:calc(100% - 88px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;border-radius:19px}
+  #hint{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 24px);width:100%;text-align:center;
+    color:#b2d8e5;font-size:13px;letter-spacing:.025em;transition:opacity .42s;pointer-events:none}
+  [hidden]{display:none!important}
+  .quiet nav:not(:focus-within),.quiet #hint{opacity:0;pointer-events:none}
+  @media(max-width:350px){nav{gap:4px}#label{font-size:12px}}
+  @media(prefers-reduced-motion:reduce){nav,#hint{transition:none}}
+</style>
+</head>
+<body>
+<canvas aria-label="Four swimming koi skeletons. Tap a fish to follow it or tap the water for controls."></canvas>
+<nav aria-label="Aquarium">
+  <a href="/" aria-label="Back to Vira" id="exit"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
+  <span id="label">Midnight koi</span>
+  <button id="awake" aria-label="Keep screen awake" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg></button>
+  <button id="play" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></svg></button>
+  <button id="adjust" aria-label="Koi controls" aria-controls="options" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg></button>
+</nav>
+<div id="options" data-touch hidden></div>
+<div id="hint" role="status">Tap a koi to follow</div>
+<script type="module" src="./aquarium-mobile.js"></script>
+</body>
+</html>
