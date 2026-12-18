@@ -25035,6 +25035,7 @@ function showContextMenu(x, y, items, cls = "") {
   const menu = el("div", "ctx-menu");
   if (cls) menu.classList.add(cls);
   items.filter(Boolean).forEach((it) => {
+    if (it.control) { menu.appendChild(it.control); return; }
     if (it.sep) { menu.appendChild(el("div", "ctx-sep")); return; }
     if (it.head) {
       const h = el("div", "ctx-head", it.head);
@@ -26195,7 +26196,7 @@ function storyToLibrary(s, docs) {
 // menu. Window title bars keep their own double-click behavior.
 document.addEventListener("dblclick", (e) => {
   if (e.defaultPrevented || e.button !== 0 || editing
-      || !isDesktopOpenSpace(e.target)) return;
+      || !isDesktopOpenSpace(e.target) || e.target.closest(".ctx-menu, .ctx-pop")) return;
   e.preventDefault();
   closeCtxPops();
   closeAllModules();
@@ -26229,6 +26230,8 @@ document.addEventListener("contextmenu", (e) => {
   // clearing the desk, without going up to the topbar.
   if (isDesktopOpenSpace(t)) {
     if (editing) { showContextMenu(e.clientX, e.clientY, editMenuItems()); return; }
+    const control = window.ViraBackgrounds?.contextControls?.();
+    if (control) items.push({ control });
     items.push({ label: layoutMode === "stage"
                    ? "Close all modules  ·  send them home"
                    : "Close all modules",

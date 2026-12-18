@@ -224,5 +224,5 @@ export function specimen(type,material,headMaterial){
       }
     }
   }
-  return {root,mesh,skullMesh,pose,trail,spacing:dx,neck,tip:joints[fan],dispose(){cranium.dispose();geometry.dispose();skeleton.dispose();root.removeFromParent();}};
+  return {root,mesh,skullMesh,pose,trail,spine:axial.map(j=>joints[j]),spacing:dx,neck,tip:joints[fan],dispose(){cranium.dispose();geometry.dispose();skeleton.dispose();root.removeFromParent();}};
 }

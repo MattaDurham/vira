@@ -4,14 +4,20 @@ import {skullStyle} from './aquarium-skull-style.js';
 export function create({node,specimens=false,styleHost,canInteract,onMessage,look='natural',habitat,motion=false}){
   const document=node.ownerDocument,window=document.defaultView,origin=window.location.origin;
   const page=specimens?'/aquarium-specimens.html':'/aquarium-benchmark.html';
-  let clearStyle;
+  let clearStyle,contextControls,dismissing=false;
   if(specimens&&styleHost){
     const shortcut=document.createElement('div');
     shortcut.id='midnight-koi-controls';
-    document.body.appendChild(shortcut);
-    const clearPicker=skullStyle(styleHost,undefined,'picker');
-    const clearShortcut=skullStyle(shortcut,undefined,'desktop');
-    clearStyle=()=>{clearPicker();clearShortcut();shortcut.remove();};
+    const picker=skullStyle(styleHost,undefined,'picker');
+    const menu=skullStyle(shortcut,undefined,'desktop');
+    contextControls=()=>{menu.show();return shortcut;};
+    // A click outside the menu dismisses it without releasing the camera.
+    const beforeDismiss=()=>{dismissing=shortcut.isConnected;};
+    document.addEventListener('pointerdown',beforeDismiss,true);
+    clearStyle=()=>{
+      document.removeEventListener('pointerdown',beforeDismiss,true);
+      picker.dispose();menu.dispose();shortcut.remove();
+    };
   }
   const frame=document.createElement('iframe');
   frame.className='aquarium-background-frame';frame.title='Aquarium desktop background';
@@ -65,7 +71,7 @@ export function create({node,specimens=false,styleHost,canInteract,onMessage,loo
     if(position){send('pointer',position);attention=true;}else clear();
   };
   const tap=event=>{
-    if(!ready||!moving()||event.button!==0||event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    if(dismissing||!ready||!moving()||event.button!==0||event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
     const position=point(event);if(position)send('tap',position);
     // Keep the desktop click and double-click gestures intact.
   };
@@ -104,6 +110,7 @@ export function create({node,specimens=false,styleHost,canInteract,onMessage,loo
     document.removeEventListener('pointerleave',clear);document.removeEventListener('click',tap);
     frame.removeEventListener('error',failedNavigation);frame.remove();cover.remove();
   };
+  dispose.contextControls=()=>!closed&&contextControls?.();
   dispose.motion=enabled=>{if(closed||typeof enabled!=='boolean')return;requestedMotion=enabled;configure();};
   dispose.look=value=>{if(closed||!['natural','wireframe'].includes(value))return;currentLook=value;configure();};
   dispose.habitat=value=>{if(closed||!validHabitat(value))return;currentHabitat=value;configure();};

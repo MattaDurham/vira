@@ -91,7 +91,7 @@
     panel.querySelector(".background-status").textContent = message ||
       (reduced.matches ? "Still scene: your system prefers reduced motion."
         : prefs.paused ? "Motion paused. Your choice is saved."
-        : prefs.scene === "specimens" ? "Open full screen and click a fish to follow it. Press Space to pause."
+        : prefs.scene === "specimens" ? "Click a koi to follow it. Click again to return. Right-click for sliders or press H in full screen."
         : prefs.scene === "aquarium" ? "Move over the open desktop to draw koi closer. Click to tap the glass."
         : prefs.scene === "koi" ? "Move over open water to draw koi closer. Click to make ripples."
         : "Your choice is saved. Motion rests when this tab is hidden.");
@@ -124,7 +124,7 @@
     status();
     try {
       if(scene.id==="aquarium"||scene.id==="specimens"){
-        const factory=io.aquarium || (()=>import("./aquarium-background.js?v=7"));
+        const factory=io.aquarium || (()=>import("./aquarium-background.js?v=8"));
         const module=await factory();if(token!==generation)return;
         const engine=module.create({node,specimens:scene.id==="specimens",styleHost:panel.querySelector(".background-skull"),
           canInteract:io.canInteract,look:prefs.look,habitat:prefs.habitat,motion:moving(),
@@ -752,6 +752,7 @@
     else apply();
   }
   window.ViraBackgrounds = {
+    contextControls:()=>stop.contextControls?.(),
     init(options) {
       if (initialized) return;
       initialized = true; io = options; prefs = normalize(io.read(KEY, {}));
