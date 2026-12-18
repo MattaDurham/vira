@@ -1,12 +1,12 @@
 /* Single-scattering water, integrated along the actual camera ray to scene
  * depth. The participating medium shares the aquarium's metre coordinates. */
-import {PostProcessing} from './vendor/three.webgpu.js';
+import {PostProcessing,Vector2} from './vendor/three.webgpu.js';
 import {waterAbsorption,waterScattering} from './aquarium-water.js?v=90';
 import {waterMin,waterMax} from './aquarium-space.js?v=90';
 import {Fn,Loop,pass,screenUV,uniform,
-  getViewPosition,vec3,vec4,float,min,max,exp,pow,select} from './vendor/three.tsl.js';
+  getViewPosition,vec2,vec3,vec4,float,min,max,exp,pow,select,sin,screenSize} from './vendor/three.tsl.js';
 
-export function waterOptics(renderer,scene,camera){
+export function waterOptics(renderer,scene,camera,waves,clock){
   const scenePass=pass(scene,camera);
   // Full-screen passes use their own orthographic camera. Bind the actual
   // aquarium camera explicitly, including its changing orbit and projection.
@@ -20,7 +20,19 @@ export function waterOptics(renderer,scene,camera){
     {position:vec3(1,1.60,-.8),radiance:vec3(2.5,3.6,4.0)},
   ];
   const inverseDirection=Fn(([direction])=>select(direction.greaterThanEqual(0),vec3(1),vec3(-1)).div(max(direction.abs(),vec3(.00001))));
+  const tap=uniform(new Vector2()),tapTime=uniform(-10);
   const output=Fn(()=>{
+    let color=image,glint=vec3(0);
+    if(waves){
+      // A tap disturbs just the glass-facing layer. Distances are measured
+      // in viewport heights so the ring stays circular after resizing.
+      const aspect=vec2(screenSize.x.div(screenSize.y),1);
+      const delta=screenUV.sub(tap).mul(aspect),radius=delta.length();
+      const age=clock.sub(tapTime),front=radius.sub(age.mul(.43));
+      const amplitude=sin(front.mul(145)).mul(exp(front.mul(front).mul(-280).sub(age.mul(1.9)))).mul(.007);
+      glint=vec3(.42,.86,.94).mul(amplitude.abs()).mul(1.9);
+      color=image.sample(screenUV.add(delta.div(max(radius,.001)).div(aspect).mul(amplitude)));
+    }
     const view=getViewPosition(screenUV,depth.r,projectionInverse);
     const destination=cameraFrame.mul(vec4(view,1)).xyz;
     const direction=destination.sub(origin).normalize();
@@ -29,11 +41,19 @@ export function waterOptics(renderer,scene,camera){
     const entry=min(t0,t1),exit=max(t0,t1);
     const begin=max(max(entry.x,entry.y),max(entry.z,0));
     const finish=min(min(exit.x,exit.y),min(exit.z,destination.sub(origin).length()));
-    const length=max(finish.sub(begin),0),step=length.div(12);
+    const length=max(finish.sub(begin),0);
+    const samples=waves?8:12,step=length.div(samples);
     const integral=vec3(0).toVar();
-    Loop(12,({i})=>{
+    Loop(samples,({i})=>{
       const travelled=float(i).add(.5).mul(step);
       const sample=origin.add(direction.mul(begin.add(travelled)));
+      if(waves){
+        // Integrate refracted sunlight up to the visible geometry, so
+        // nearer fish occlude the shafts and distant ones recede into haze.
+        const incoming=waves.shaft(sample).mul(.28).add(vec3(.001,.004,.010));
+        integral.addAssign(incoming.mul(exp(extinction.mul(travelled).negate())).mul(step));
+        return;
+      }
       for(const light of lights){
         const towards=light.position.sub(sample),distance=towards.length(),incident=towards.div(distance);
         const lightInverse=inverseDirection(incident);
@@ -48,10 +68,15 @@ export function waterOptics(renderer,scene,camera){
         integral.addAssign(scattering.mul(incoming).mul(phase).mul(outgoing).mul(step));
       }
     });
-    return vec4(image.rgb.add(integral),image.a);
+    return vec4(color.rgb.add(integral).add(glint),color.a);
   })();
   const processing=new PostProcessing(renderer,output);
   // r179's PostProcessing has no dispose method. Its quad material is owned
   // by this instance; the shared full-screen geometry belongs to Three.js.
-  return {prepare:()=>processing.renderAsync(),render:()=>processing.render(),dispose:()=>{scenePass.dispose();processing._quadMesh.material.dispose();}};
+  return {
+    tap(point){tap.value.set(point.x,point.y);tapTime.value=clock.value;},
+    prepare:()=>processing.renderAsync(),
+    render:()=>processing.render(),
+    dispose:()=>{scenePass.dispose();processing._quadMesh.material.dispose();},
+  };
 }

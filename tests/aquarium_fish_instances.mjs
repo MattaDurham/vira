@@ -179,6 +179,23 @@ export async function assertFishInstances(create=createKoiInstance){
     assert.ok(first.distanceTo(second)<1e-8,'the mass-reaction correction uses the final physical scale, including the source root');
   }
   scaledA.dispose();scaledB.dispose();
+
+  // The desktop can hide ray tubes without freezing the fin membranes.
+  // Re-enabling them at a paused pose must restore the fully posed geometry.
+  const desktop=create(source,{scale:.4,background:true,initialPose:{...initialPose,phase:.3},random:createStudyRandom(71)});
+  desktop.setRayVisibility(false);
+  const versions=desktop.finSupports.map(mesh=>mesh.geometry.attributes.position.version);
+  const membrane=desktop.medianFins[0].membrane.geometry.attributes.position,previousVersion=membrane.version;
+  desktop.step(.17);
+  assert.ok(membrane.version>previousVersion);
+  assert.deepEqual(desktop.finSupports.map(mesh=>mesh.geometry.attributes.position.version),versions);
+  desktop.setInspection(true);desktop.setRayVisibility(true);desktop.pose();desktop.updateVisual();
+  assert.ok(desktop.finSupports.every((mesh,i)=>mesh.geometry.attributes.position.version>versions[i]));
+  assertPairedJoin(desktop);
+  desktop.fish.x=2;desktop.pose();desktop.updateVisual();
+  assert.ok(desktop.contain(),'the conservative envelope still invokes posed collision near a pane');
+  assert.ok(desktop.containment.measure().max.x<=waterMax[0]-.0069);
+  desktop.dispose();
   const reference=createSwimmer(createStudyRandom(731)),expectedFin=createFinController(1,true);
   Object.assign(reference.fish,initialPose,{bodyScale:.42});expectedFin.sample(reference.fish,1);
   const goal={x:.85,y:1.16,z:-.1};a.swimmer.navigate(goal);reference.navigate(goal);

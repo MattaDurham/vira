@@ -21,7 +21,7 @@ function environment({hidden=false}={}){
     if(run)for(const [id,at] of [...due])if(at<=now){const fn=timers.get(id);timers.delete(id);due.delete(id);fn?.();}
   };
   window.open=(...args)=>opened.push(args);document.defaultView=window;document.hidden=hidden;
-  const node={ownerDocument:document,children:[],style:{backgroundImage:'url("/aquarium/reference.webp")'},appendChild(frame){this.children.push(frame);frame.parent=this;}};
+  const node={ownerDocument:document,children:[],style:{backgroundImage:'url("/backgrounds/aquarium.webp")'},appendChild(frame){this.children.push(frame);frame.parent=this;}};
   const desktop={closest:()=>null},control={closest:()=>control};
   document.createElement=tag=>{
     assert.ok(tag==='iframe'||tag==='div');
@@ -92,7 +92,7 @@ const data=record=>record.data;
   stop();stop();
   assert.equal(env.node.children.length,0);assert.equal(env.document.count(),0);assert.equal(env.window.count(),0);assert.equal(frame.count(),0);
   assert.equal(env.timers.size,0,'disposal retires every timer and listener');
-  assert.equal(env.node.style.backgroundImage,'url("/aquarium/reference.webp")','the desktop static poster remains available after disposal');
+  assert.equal(env.node.style.backgroundImage,'url("/backgrounds/aquarium.webp")','the desktop static poster remains available after disposal');
   const retired=env.sent.length;env.message(frame,{type:'vira-aquarium',action:'ready'});stop.motion(true);stop.look('natural');
   assert.equal(env.sent.length,retired,'a removed frame cannot rejoin through a stale message');
 }

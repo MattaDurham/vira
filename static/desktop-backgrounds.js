@@ -7,8 +7,8 @@
     { id:"courtyard", name:"Open water", image:"open-water.svg" },
   ];
   const SCENES = [
-    { id: "aquarium", name: "Aquarium", image: "/aquarium/reference.webp",
-      detail: "Koi behind the glass. Move closer; click to tap the water." },
+    { id: "aquarium", name: "Aquarium", image: "aquarium.webp",
+      detail: "Koi and schooling minnows. Click to ripple the water." },
     { id: "koi", name: "Koi pond", image: "open-water-thumbnail.svg",
       detail: "Koi in dark, open water. Move closer; click for ripples." },
     { id: "redwoods", name: "Redwood grove", image: "redwoods.jpg",

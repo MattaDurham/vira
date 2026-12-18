@@ -20,7 +20,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Aquarium / Backgrounds](../backgrounds/README.md)
 
-### Files (162)
+### Files (165)
 
 **Frontend**
 
@@ -44,6 +44,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-fins.js` | Paired-fin tissue and its embedded rays share this bind-space deformation. |
 | `static/aquarium-fish-instance.js` | Independent live koi built from a pristine, undeformed GLTF scene. |
 | `static/aquarium-footprint.js` |  |
+| `static/aquarium-garden.js` | Rooted ribbons and low rosettes at the edges of the desktop aquarium. |
 | `static/aquarium-gentle-study.js` |  |
 | `static/aquarium-mass-placement.js` | Shape placement from fixed neutral-envelope mass regions. |
 | `static/aquarium-mechanics-study.js` | A finite mechanics experiment, not the aquarium navigation controller. |
@@ -64,10 +65,12 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-research-trace.js` | A short history of the authored axial orientation field, not measured kinematics, EMG, or the shape of a reconstructed biological centerline. |
 | `static/aquarium-research.js` |  |
 | `static/aquarium-rig.js` |  |
+| `static/aquarium-shoal.js` | A small shoal behind the koi. |
 | `static/aquarium-source-steering.js` | SOURCE-INFORMED AUTHORED steering, not a force model. |
 | `static/aquarium-space.js` | Metre-scaled water volume shared by navigation, rendering and collision. |
 | `static/aquarium-spine.js` |  |
 | `static/aquarium-study.js` |  |
+| `static/aquarium-sunlight.js` | One periodic wave field for the desktop water, refracted light and haze. |
 | `static/aquarium-supports.js` |  |
 | `static/aquarium-turn.js` | Authored finite turn control. |
 | `static/aquarium-water-study-data.js` | Recorded experimental states only. |

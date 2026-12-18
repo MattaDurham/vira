@@ -1,7 +1,7 @@
 /* A moving planar water interface, with dielectric reflection and TIR. */
 import * as THREE from './vendor/three.webgpu.js';
 import {texture,screenUV,vec2,vec3,vec4,cameraPosition,positionWorld,normalWorld,
-  abs,min,max,step,select,exp} from './vendor/three.tsl.js';
+  abs,min,max,step,select,exp,smoothstep,positionLocal} from './vendor/three.tsl.js';
 import {waterMin,waterMax} from './aquarium-space.js?v=90';
 
 export const waterAbsorption=Object.freeze([.26,.085,.065]);
@@ -51,25 +51,28 @@ export function updateReflectionCamera(source,mirror,height=waterMax[1]){
   return mirror;
 }
 
-export function createWaterInterface(scene,camera){
+export function createWaterInterface(scene,camera,waves){
   // Reflections use quarter the native dimensions. The fish itself remains native
   // resolution; this bounds the cost of the second animated scene render.
   const target=new THREE.RenderTarget(1,1,{type:THREE.HalfFloatType});
   const mirror=camera.clone();mirror.layers.set(1);
   const dimensions=new THREE.Vector2();
   const frustum=new THREE.Frustum(),viewProjection=new THREE.Matrix4();
-  const surfaceBounds=new THREE.Box3(new THREE.Vector3(waterMin[0],waterMax[1]-.003,waterMin[2]),
-    new THREE.Vector3(waterMax[0],waterMax[1]+.003,waterMax[2]));
+  const crest=waves?.028:.003;
+  const surfaceBounds=new THREE.Box3(new THREE.Vector3(waterMin[0],waterMax[1]-crest,waterMin[2]),
+    new THREE.Vector3(waterMax[0],waterMax[1]+crest,waterMax[2]));
   const previousEye=new THREE.Vector3(),previousProjection=new THREE.Matrix4();
   let refresh=0;
   let shadows;
   const lookup=new THREE.DataTexture(fresnelTable(),1024,1,THREE.RGBAFormat);
   lookup.minFilter=lookup.magFilter=THREE.LinearFilter;lookup.needsUpdate=true;
   const ray=positionWorld.sub(cameraPosition);
-  const cosine=abs(normalWorld.dot(ray.normalize()));
+  const slope=waves?.sample(positionWorld.xz).rg.sub(.5);
+  const normal=waves?vec3(slope.x.mul(-.64),1,slope.y.mul(-.64)).normalize():normalWorld;
+  const cosine=abs(normal.dot(ray.normalize()));
   const f=texture(lookup,vec2(cosine,.5));
   const reflectance=select(cameraPosition.y.lessThan(waterMax[1]),f.g,f.r);
-  const reflected=texture(target.texture,screenUV.flipX().add(normalWorld.xz.mul(.035)));
+  const reflected=texture(target.texture,screenUV.flipX().add(normal.xz.mul(waves?.54:.035)));
   // Extinction on the observer-to-interface leg. The mirrored scene's tissue
   // shaders handle its interface-to-fish leg; volume scattering is added later.
   const safeRay=max(abs(ray),vec3(.000001)).mul(step(vec3(0),ray).mul(2).sub(1));
@@ -84,6 +87,19 @@ export function createWaterInterface(scene,camera){
   // Normal alpha blending applies R to the reflected radiance and 1-R to the
   // already-rendered underwater scene, including its transparent membranes.
   material.fragmentNode=vec4(reflected.rgb.mul(attenuation),reflectance);
+  if(waves){
+    // Rotating the plane about X maps its local Y axis to negative Z.
+    const xz=vec2(positionLocal.x,positionLocal.y.negate().add((waterMin[2]+waterMax[2])*.5));
+    material.positionNode=positionLocal.add(vec3(0,0,waves.sample(xz).a.sub(.5).mul(.055)));
+    // Grazing facets pick up the light above the far bank. Keep the animated
+    // scene mirror underneath this broad reflected skylight.
+    const ripple=waves.sample(positionWorld.zx.mul(2.7)).rg.sub(.5);
+    const glint=smoothstep(.21,.46,slope.y.add(ripple.x.mul(.48)).add(slope.x.mul(.26)));
+    const sun=exp(positionWorld.x.sub(.38).abs().pow(2).mul(-2.2));
+    const sky=vec3(.17,.68,.72).mul(sun.add(.22)).mul(glint.mul(2.2).add(.09)
+      .add(ripple.y.mul(.14)).add(slope.y.mul(.24)));
+    material.fragmentNode=vec4(reflected.rgb.mul(attenuation).add(sky),reflectance);
+  }
   function update(renderer){
     if(!renderer)return;
     camera.updateMatrixWorld();
@@ -92,8 +108,8 @@ export function createWaterInterface(scene,camera){
     if(!frustum.intersectsBox(surfaceBounds))return;
     // The small, water-distorted mirror refreshes every third live frame;
     // swimming and surface normals still update on every main-view frame.
-    // Camera changes bypass this cadence so orbiting never shows a stale view.
-    if(++refresh%3!==1&&previousEye.distanceToSquared(camera.position)<1e-6&&previousProjection.equals(camera.projectionMatrix))return;
+    // Allow up to 15 mm of desktop drift between mirror updates.
+    if(++refresh%3!==1&&previousEye.distanceToSquared(camera.position)<(waves?.000225:1e-6)&&previousProjection.equals(camera.projectionMatrix))return;
     previousEye.copy(camera.position);previousProjection.copy(camera.projectionMatrix);
     renderer.getDrawingBufferSize(dimensions);
     target.setSize(Math.ceil(dimensions.x*.25),Math.ceil(dimensions.y*.25));
