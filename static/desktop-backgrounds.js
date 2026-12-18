@@ -6,9 +6,12 @@
     { id:"garden", name:"Open water", image:"open-water.svg" },
     { id:"courtyard", name:"Open water", image:"open-water.svg" },
   ];
+  const habitats = new Set(["auto","river","deep","midnight"]);
   const SCENES = [
-    { id: "aquarium", name: "Aquarium", image: "/aquarium/reference.webp",
-      detail: "Koi behind the glass. Move closer; click to tap the water." },
+    { id: "specimens", name: "Midnight koi", image: "aquarium-specimens.webp",
+      detail: "Four swimming koi. Choose a skull style from wireframe to anatomy." },
+    { id: "aquarium", name: "Aquarium", image: "aquarium.webp",
+      detail: "Koi and schooling minnows. Click to tap the glass." },
     { id: "koi", name: "Koi pond", image: "open-water-thumbnail.svg",
       detail: "Koi in dark, open water. Move closer; click for ripples." },
     { id: "redwoods", name: "Redwood grove", image: "redwoods.jpg",
@@ -39,12 +42,17 @@
     return { scene: ids.has(p.scene) ? p.scene : "constellation",
       pond: PONDS.some(s => s.id === p.pond) ? p.pond : "garden",
       look:p.look==="wireframe"?"wireframe":"natural",
+      habitat:habitats.has(p.habitat)?p.habitat:"auto",
       paused: p.paused === true,
       dim: typeof p.dim === "number" && Number.isFinite(p.dim)
         ? Math.max(0, Math.min(.65, p.dim)) : .2 };
   }
   const moving = () => !prefs.paused && !reduced.matches;
   const pondSetting = () => PONDS.find(p => p.id === prefs.pond);
+  function aquariumPoster(){
+    const backdrop=prefs.habitat==="auto"?(prefs.look==="wireframe"?"midnight":"river"):prefs.habitat;
+    return prefs.look==="natural"&&backdrop==="river"?"aquarium.webp":`aquarium-${prefs.look}-${backdrop}.webp`;
+  }
   function save() { io.write(KEY, prefs); }
   function select(scene) {
     if (!ids.has(scene)) return;
@@ -64,16 +72,26 @@
     panel.querySelector("input").disabled = !SCENES.some(s => s.id === prefs.scene);
     const fishScene=prefs.scene==="koi"||prefs.scene==="aquarium";
     panel.querySelector(".background-look-setting").hidden=!fishScene;
-    panel.querySelector(".background-look-select").value=prefs.look;
-    panel.querySelector(".background-look-select").disabled=fishScene && !stop.look;
-    const studioLook=document.getElementById("design-pond-look");if(studioLook){studioLook.value=prefs.look;studioLook.disabled=fishScene && !stop.look;}
-    const explore=panel.querySelector(".background-explore");explore.hidden=!fishScene;
-    explore.textContent=prefs.scene==="aquarium"?"Open aquarium study":"Look around";
+    panel.querySelector(".background-skull").hidden=prefs.scene!=="specimens";
+    for(const field of [panel.querySelector(".background-look-select"),document.getElementById("design-pond-look")]){
+      if(!field)continue;
+      const option=field.querySelector?.('option[value="wireframe"]');
+      if(option)option.textContent=prefs.scene==="aquarium"?"Cyberpunk X-ray":"Cyberpunk wireframe";
+      field.value=prefs.look;field.disabled=fishScene && !stop.look;
+    }
+    panel.querySelector(".background-habitat-setting").hidden=prefs.scene!=="aquarium";
+    const habitat=panel.querySelector(".background-habitat-select");
+    habitat.value=prefs.habitat;habitat.disabled=!stop.habitat;
+    panel.querySelector('[data-scene="aquarium"]').querySelector("img").src=asset(aquariumPoster());
+    if(host&&prefs.scene==="aquarium")host.style.backgroundImage=`url("${asset(aquariumPoster())}")`;
+    const explore=panel.querySelector(".background-explore");explore.hidden=!fishScene&&prefs.scene!=="specimens";
+    explore.textContent=prefs.scene==="specimens"?"Open full screen":prefs.scene==="aquarium"?"Open aquarium study":"Look around";
     explore.disabled=!stop.explore;
     panel.querySelector('[data-scene="koi"]').querySelector("img").src = asset("open-water-thumbnail.svg");
     panel.querySelector(".background-status").textContent = message ||
       (reduced.matches ? "Still scene: your system prefers reduced motion."
         : prefs.paused ? "Motion paused. Your choice is saved."
+        : prefs.scene === "specimens" ? "Open full screen and click a fish to follow it. Press Space to pause."
         : prefs.scene === "aquarium" ? "Move over the open desktop to draw koi closer. Click to tap the glass."
         : prefs.scene === "koi" ? "Move over open water to draw koi closer. Click to make ripples."
         : "Your choice is saved. Motion rests when this tab is hidden.");
@@ -99,16 +117,17 @@
     node.setAttribute("aria-hidden", "true");
     node.style.setProperty("--scene-dim", prefs.dim);
     // A static plate is also the fallback if WebGL is unavailable or lost.
-    node.style.backgroundImage = `url("${asset(scene.image)}")`;
+    node.style.backgroundImage = `url("${asset(scene.id==="aquarium"?aquariumPoster():scene.image)}")`;
     document.body.prepend(node);
     host = node;
     message = "Loading " + scene.name.toLowerCase() + "...";
     status();
     try {
-      if(scene.id==="aquarium"){
-        const factory=io.aquarium || (()=>import("./aquarium-background.js?v=3"));
+      if(scene.id==="aquarium"||scene.id==="specimens"){
+        const factory=io.aquarium || (()=>import("./aquarium-background.js?v=7"));
         const module=await factory();if(token!==generation)return;
-        const engine=module.create({node,canInteract:io.canInteract,look:prefs.look,motion:moving(),
+        const engine=module.create({node,specimens:scene.id==="specimens",styleHost:panel.querySelector(".background-skull"),
+          canInteract:io.canInteract,look:prefs.look,habitat:prefs.habitat,motion:moving(),
           onMessage:value=>{if(token===generation){message=value;status();}}});
         if(token!==generation){engine?.();return;}
         stop=engine;stop.look?.(prefs.look);stop.motion?.(moving());
@@ -648,12 +667,18 @@
       <h2 id="background-title">A different kind of desktop</h2>
       <p>Living backgrounds. Choose one to see it on your desk.</p></div>
       <button class="background-close" aria-label="Close background picker">&times;</button></div>
+      <div class="background-skull" hidden></div>
       <div class="background-options"></div><div class="background-simple"></div>
       <div class="background-controls"><button class="background-motion">Pause motion</button>
       <button class="background-explore" hidden>Look around</button>
       <label>Dim <input aria-label="Background dimming" type="range" min="0" max="65" step="1"></label></div>
       <label class="background-look-setting" hidden>Fish look <select class="background-look-select" aria-label="Fish look">
         <option value="natural">Natural 3D</option><option value="wireframe">Cyberpunk wireframe</option></select></label>
+      <label class="background-look-setting background-habitat-setting" hidden>Backdrop
+        <select class="background-habitat-select" aria-label="Aquarium backdrop">
+          <option value="auto">Match fish look</option><option value="river">Mossy riverbed</option>
+          <option value="deep">Deep blue</option><option value="midnight">Midnight</option>
+        </select></label>
       <p class="background-status" role="status"></p>`;
     for (const s of SCENES) {
       const b = document.createElement("button");
@@ -675,6 +700,10 @@
       prefs.paused = !prefs.paused; save(); motionChange();
     });
     panel.querySelector(".background-explore").addEventListener("click",()=>{panel.hidden=true;trigger.setAttribute("aria-expanded","false");stop.explore?.();});
+    panel.querySelector(".background-habitat-select").addEventListener("change",e=>{
+      if(prefs.scene!=="aquarium"||!habitats.has(e.target.value))return;
+      prefs.habitat=e.target.value;save();stop.habitat?.(prefs.habitat);status();
+    });
     panel.querySelector(".background-look-select").addEventListener("change",e=>setLook(e.target.value));
     document.getElementById("design-pond-look")?.addEventListener("change",e=>setLook(e.target.value));
     const range = panel.querySelector("input"); range.value = Math.round(prefs.dim * 100);

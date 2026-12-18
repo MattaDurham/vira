@@ -21,7 +21,7 @@ function environment({hidden=false}={}){
     if(run)for(const [id,at] of [...due])if(at<=now){const fn=timers.get(id);timers.delete(id);due.delete(id);fn?.();}
   };
   window.open=(...args)=>opened.push(args);document.defaultView=window;document.hidden=hidden;
-  const node={ownerDocument:document,children:[],style:{backgroundImage:'url("/aquarium/reference.webp")'},appendChild(frame){this.children.push(frame);frame.parent=this;}};
+  const node={ownerDocument:document,children:[],style:{backgroundImage:'url("/backgrounds/aquarium.webp")'},appendChild(frame){this.children.push(frame);frame.parent=this;}};
   const desktop={closest:()=>null},control={closest:()=>control};
   document.createElement=tag=>{
     assert.ok(tag==='iframe'||tag==='div');
@@ -38,6 +38,44 @@ function environment({hidden=false}={}){
 }
 
 const data=record=>record.data;
+{
+  const env=environment(),saved=new Map();
+  globalThis.window=env.window;globalThis.document=env.document;
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value),
+  }});
+  const control=()=>{
+    const root=new Target(),toggle={setAttribute(key,value){this[key]=value;}};
+    const parts={'.toggle':toggle,'.value':{},input:{},section:{classList:{toggle(){}}}};
+    root.querySelector=key=>parts[key];root.querySelectorAll=()=>[];
+    root.replaceChildren=()=>{root.cleared=true;};
+    return {shadowRoot:root,toggleAttribute(){},parts};
+  };
+  let shortcut;
+  env.document.body={appendChild:host=>{shortcut=Object.assign(host,control());}};
+  const picker=control(),stop=env.start({motion:true,specimens:true,styleHost:picker}),[frame]=env.node.children;
+  assert.equal(frame.src,'/aquarium-specimens.html?background=1');
+  stop.explore();
+  assert.deepEqual(env.opened,[['/aquarium-specimens.html','_blank','noopener']]);
+  const toggle=shortcut.parts['.toggle'];
+  assert.equal(toggle['aria-expanded'],'false');
+  toggle.onclick();
+  assert.equal(toggle['aria-expanded'],'true');
+  shortcut.parts.input.oninput({target:{value:'37'}});
+  assert.equal(picker.parts.input.value,'37','both controls update without a storage event');
+  env.document.emit('pointerdown',env.event());
+  assert.equal(toggle['aria-expanded'],'false');
+  picker.parts.input.oninput({target:{value:'63'}});
+  assert.equal(shortcut.parts['.value'].textContent,'63%','closed shortcut shows current detail');
+  stop();
+  assert.equal(env.node.children.length,0);
+  assert.ok(shortcut.shadowRoot.cleared&&picker.shadowRoot.cleared);
+  assert.equal(env.document.count()+env.window.count(),0);
+  const again=env.start({specimens:true,styleHost:picker});
+  assert.equal(shortcut.parts.input.value,'63','detail survives switching backgrounds');
+  again();
+  delete globalThis.window;delete globalThis.document;delete globalThis.localStorage;
+}
 {
   const env=environment(),stop=env.start({motion:true}),[frame,cover]=env.node.children;
   assert.equal(frame.src,'/aquarium-benchmark.html?background=1','the real aquarium loads only after this adapter is selected');
@@ -88,11 +126,14 @@ const data=record=>record.data;
   env.document.emit('click',env.event());env.document.emit('pointermove',env.event());
   assert.equal(env.sent.length,paused,'paused or system-reduced motion disables attention and taps');
   stop.look('invalid');stop.motion('true');assert.equal(env.sent.length,paused,'configuration fields remain bounded');
+  stop.habitat('river');
+  assert.deepEqual(data(env.sent.at(-1)),{type:'vira-aquarium',action:'configure',motion:false,look:'wireframe',habitat:'river'});
+  stop.habitat('invalid');assert.equal(env.sent.length,paused+1);
   stop.explore();assert.deepEqual(env.opened,[['/aquarium-benchmark.html','_blank','noopener']]);
   stop();stop();
   assert.equal(env.node.children.length,0);assert.equal(env.document.count(),0);assert.equal(env.window.count(),0);assert.equal(frame.count(),0);
   assert.equal(env.timers.size,0,'disposal retires every timer and listener');
-  assert.equal(env.node.style.backgroundImage,'url("/aquarium/reference.webp")','the desktop static poster remains available after disposal');
+  assert.equal(env.node.style.backgroundImage,'url("/backgrounds/aquarium.webp")','the desktop static poster remains available after disposal');
   const retired=env.sent.length;env.message(frame,{type:'vira-aquarium',action:'ready'});stop.motion(true);stop.look('natural');
   assert.equal(env.sent.length,retired,'a removed frame cannot rejoin through a stale message');
 }
@@ -173,5 +214,14 @@ const data=record=>record.data;
   env.message(frame,{...progress,stage:'optics'});env.advance(1);
   assert.equal(env.node.children.length,0,'repeated progress cannot extend the visible budget');
   assert.match(env.messages.at(-1),/did not finish loading.*preparing water light; WebGL 2/,'timeout identifies the actual last startup stage');
+}
+{
+  const env=environment(),stop=env.start(),frame=env.node.children[0];
+  stop.look('wireframe');stop.habitat('deep');
+  env.message(frame,{type:'vira-aquarium',action:'progress',stage:'data',engine:'unknown',hidden:false});
+  assert.deepEqual(data(env.sent.at(-1)),{type:'vira-aquarium',action:'configure',motion:false,look:'wireframe',habitat:'deep'});
+  const count=env.sent.length;
+  env.document.emit('click',env.event());assert.equal(env.sent.length,count);
+  stop();
 }
 console.log('Aquarium background readiness, input, visible-time startup budget, stale deadlines, progress and cleanup pass.');

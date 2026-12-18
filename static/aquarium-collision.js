@@ -40,7 +40,12 @@ export function createContainment(asset){
     }
     return bounds;
   }
-  function correction(){
+  function correction(envelope){
+    // A conservative footprint wholly inside the panes needs no individual
+    // vertex tests. Near any pane, retain the exact posed probe correction.
+    if(envelope&&envelope.min.x>=tankMin.x+.007&&envelope.max.x<=tankMax.x-.007&&
+       envelope.min.y>=tankMin.y+.007&&envelope.max.y<=tankMax.y-.007&&
+       envelope.min.z>=tankMin.z+.007&&envelope.max.z<=tankMax.z-.007)return {x:0,y:0,z:0};
     measure();const result={x:0,y:0,z:0},margin=.007;
     for(const axis of ['x','y','z']){
       if(bounds.min[axis]<tankMin[axis]+margin)result[axis]=tankMin[axis]+margin-bounds.min[axis];

@@ -191,7 +191,7 @@ export function createFinTaskController(){
   }};
 }
 
-export function createSwimmer(random=Math.random,{bodyScale=1,id,finTaskFactory=createFinTaskController,turnControllerFactory=createTurnController}={}){
+export function createSwimmer(random=Math.random,{bodyScale=1,id,home=null,finTaskFactory=createFinTaskController,turnControllerFactory=createTurnController}={}){
   const fish={};let neighbors=[],forecastBounds=null;
   const ownScale=Number.isFinite(bodyScale)?clamp(bodyScale,.15,1.5):1;
   const finTasks=finTaskFactory(),finYaw=createFinYawController();
@@ -210,7 +210,7 @@ export function createSwimmer(random=Math.random,{bodyScale=1,id,finTaskFactory=
       // posterior activation has had time to propel the new course.
       gait='stroke';gaitTime=duration(.8,1.5);
     }
-    if(next==='inspect')depth=duration(.52,.66);
+    if(next==='inspect')depth=home?Math.max(.5,(home.y??fish.y)-.19):duration(.52,.66);
     decisions++;
   }
   function reset(){
@@ -226,6 +226,12 @@ export function createSwimmer(random=Math.random,{bodyScale=1,id,finTaskFactory=
     intent='cruise';intentTime=9;heading=fish.yaw;depth=fish.y;depthTime=18;
     cursor=goal=null;neighbors=[];cursorAge=attention=escapeTime=wallTime=0;
     gait='stroke';gaitTime=1.15;turnTime=0;turnCooldown=0;turnSign=1;
+    // Desktop companions begin on their own course. Keep their preferred
+    // depth and stagger the first coast so the whole tank never starts in sync.
+    if(home){
+      heading=home.yaw??fish.yaw;depth=home.y??fish.y;
+      intentTime=duration(6,13);gaitTime=duration(.55,1.65);depthTime=duration(8,17);
+    }
     decisions=contacts=0;
   }
   reset();
@@ -322,11 +328,12 @@ export function createSwimmer(random=Math.random,{bodyScale=1,id,finTaskFactory=
     if(depthTime<=0){
       // Long-lived depth preference. Normal cruising is mostly level; occasional
       // excursions have a reason and finish before another depth is selected.
-      if(intent==='cruise')depth=duration(.61,1.07);
+      if(intent==='cruise')depth=home?clamp((home.y??fish.y)+duration(-.17,.17),.5,1.25):duration(.61,1.07);
       depthTime=duration(16,28);
     }
     attention=approach(attention,cursor&&cursorAge>.28&&cursorAge<6.5?1:0,1.3,dt);
     let wantedYaw=heading,wantedPitch=0,desiredSpeed=intent==='hover'?0:intent==='inspect'?.065:.20;
+    if(home&&intent==='cruise')desiredSpeed*=1.12+.18*Math.sin(fish.age*.59+(home.phase??0));
     let range=Infinity,arrive=false;
     let target=goal;
     const curious=attention>.12&&intent!=='escape'&&intent!=='navigate';
@@ -369,7 +376,8 @@ export function createSwimmer(random=Math.random,{bodyScale=1,id,finTaskFactory=
     }
     // The centre of the longer tail half is behind the rig origin. Keeping that
     // occupied centre in the return lane gives both ends room during a turn.
-    const laneZ=tankCenterZ+.065*Math.sin(wantedYaw);
+    const laneZ=tankCenterZ+.065*Math.sin(wantedYaw)+(home&&!avoiding?
+      .36*((home.z??tankCenterZ)-tankCenterZ)+.15*Math.sin(fish.age*.24+(home.phase??0)):0);
     if(!target||avoiding){
       const d=directionOf(wantedYaw,0);
       wantedYaw=Math.atan2(d.z+clamp((laneZ-fish.z)*1.6,-.55,.55),-d.x);
@@ -421,7 +429,7 @@ export function createSwimmer(random=Math.random,{bodyScale=1,id,finTaskFactory=
     }
     gaitTime-=dt;
     if(gaitTime<=0){
-      if(gait==='stroke'){gait='coast';gaitTime=duration(.9,2.2);}
+      if(gait==='stroke'){gait='coast';gaitTime=home?duration(.65,1.6):duration(.9,2.2);}
       else {gait='stroke';gaitTime=desiredSpeed>.1?duration(.8,1.5):duration(.35,.65);}
     }
     const active=(intent!=='hover'||curious)&&!arrive&&(gait==='stroke'||escapeTime>0);

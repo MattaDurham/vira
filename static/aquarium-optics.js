@@ -1,17 +1,25 @@
 /* Single-scattering water, integrated along the actual camera ray to scene
  * depth. The participating medium shares the aquarium's metre coordinates. */
-import {PostProcessing} from './vendor/three.webgpu.js';
+import {PostProcessing,LinearMipmapLinearFilter,HalfFloatType} from './vendor/three.webgpu.js';
 import {waterAbsorption,waterScattering} from './aquarium-water.js?v=90';
 import {waterMin,waterMax} from './aquarium-space.js?v=90';
-import {Fn,Loop,pass,screenUV,uniform,
-  getViewPosition,vec3,vec4,float,min,max,exp,pow,select} from './vendor/three.tsl.js';
+import {Fn,Loop,pass,rtt,screenUV,uniform,
+  getViewPosition,vec2,vec3,vec4,float,min,max,exp,pow,select,screenSize} from './vendor/three.tsl.js';
 
-export function waterOptics(renderer,scene,camera){
+export function waterOptics(renderer,scene,camera,waves,habitat){
   const scenePass=pass(scene,camera);
   // Full-screen passes use their own orthographic camera. Bind the actual
   // aquarium camera explicitly, including its changing orbit and projection.
   const origin=uniform(camera.position),cameraFrame=uniform(camera.matrixWorld),projectionInverse=uniform(camera.projectionMatrixInverse);
   const image=scenePass.getTextureNode('output'),depth=scenePass.getTextureNode('depth');
+  // WebGPU multisampled attachments cannot carry mip levels. Downsample
+  // the resolved frame separately so fine bones still get silhouette AA.
+  const glow=waves?rtt(image,1,1,{type:HalfFloatType,depthBuffer:false,
+    generateMipmaps:true,minFilter:LinearMipmapLinearFilter}):null;
+  function resize(){
+    glow?.setSize(Math.max(1,Math.floor(renderer.domElement.width/2)),Math.max(1,Math.floor(renderer.domElement.height/2)));
+  }
+  resize();
   const absorption=vec3(...waterAbsorption),scattering=vec3(...waterScattering);
   const extinction=absorption.add(scattering);
   const boxMin=vec3(...waterMin),boxMax=vec3(...waterMax);
@@ -29,11 +37,19 @@ export function waterOptics(renderer,scene,camera){
     const entry=min(t0,t1),exit=max(t0,t1);
     const begin=max(max(entry.x,entry.y),max(entry.z,0));
     const finish=min(min(exit.x,exit.y),min(exit.z,destination.sub(origin).length()));
-    const length=max(finish.sub(begin),0),step=length.div(12);
+    const length=max(finish.sub(begin),0);
+    const samples=waves?8:12,step=length.div(samples);
     const integral=vec3(0).toVar();
-    Loop(12,({i})=>{
+    Loop(samples,({i})=>{
       const travelled=float(i).add(.5).mul(step);
       const sample=origin.add(direction.mul(begin.add(travelled)));
+      if(waves){
+        // Integrate refracted sunlight up to the visible geometry, so
+        // nearer fish occlude the shafts and distant ones recede into haze.
+        const incoming=waves.shaft(sample).mul(.28).add(vec3(.001,.004,.010));
+        integral.addAssign(incoming.mul(exp(extinction.mul(travelled).negate())).mul(step));
+        return;
+      }
       for(const light of lights){
         const towards=light.position.sub(sample),distance=towards.length(),incident=towards.div(distance);
         const lightInverse=inverseDirection(incident);
@@ -48,10 +64,27 @@ export function waterOptics(renderer,scene,camera){
         integral.addAssign(scattering.mul(incoming).mul(phase).mul(outgoing).mul(step));
       }
     });
+    if(waves){
+      integral.mulAssign(habitat.scatter);
+      // Two scales of optical scatter from the luminous mesh. Filter
+      // before thresholding to avoid copying individual lines into the halo.
+      const near=glow.sample(screenUV).level(1.5).rgb;
+      const far=vec3(0).toVar();
+      for(const [x,y] of [[-10,-10],[10,-10],[-10,10],[10,10]]){
+        far.addAssign(glow.sample(screenUV.add(vec2(x,y).div(screenSize))).level(3.45).rgb.mul(.25));
+      }
+      const halo=near.mul(.063).add(far.mul(.095)).add(glow.sample(screenUV).level(4.8).rgb.mul(.064));
+      integral.addAssign(halo.mul(habitat.wire));
+    }
     return vec4(image.rgb.add(integral),image.a);
   })();
   const processing=new PostProcessing(renderer,output);
   // r179's PostProcessing has no dispose method. Its quad material is owned
   // by this instance; the shared full-screen geometry belongs to Three.js.
-  return {prepare:()=>processing.renderAsync(),render:()=>processing.render(),dispose:()=>{scenePass.dispose();processing._quadMesh.material.dispose();}};
+  return {
+    resize,
+    prepare:()=>processing.renderAsync(),
+    render:()=>processing.render(),
+    dispose:()=>{glow?.renderTarget.dispose();glow?._quadMesh.material.dispose();scenePass.dispose();processing._quadMesh.material.dispose();},
+  };
 }

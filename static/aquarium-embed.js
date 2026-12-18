@@ -41,8 +41,10 @@ export function createAquariumEmbed({host=window,onConfigure=()=>{},onPointer=()
       // Parent packets describe the complete preference state. Partial or
       // malformed packets must not accidentally resume a paused background.
       if(typeof data.motion!=='boolean'||!looks.has(data.look))return;
-      if(data.motion===configuration.motion&&data.look===configuration.look)return;
+      if(data.habitat!==undefined&&!['auto','river','deep','midnight'].includes(data.habitat))return;
+      if(data.motion===configuration.motion&&data.look===configuration.look&&data.habitat===configuration.habitat)return;
       configuration={motion:data.motion,look:data.look};
+      if(data.habitat!==undefined)configuration.habitat=data.habitat;
       if(isReady&&!configure())return;
       activity();return;
     }

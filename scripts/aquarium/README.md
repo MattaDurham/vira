@@ -8,6 +8,17 @@ study retains its camera, research and mechanics inspection tools. Selecting
 Aquarium uses the existing `vira-background` preference; no extra account,
 service or rendering dependency is needed.
 
+The natural desktop view adds a school of 14 small fish, drifting plants,
+rising bubbles and a camera that moves slowly across the glass. In portrait
+it follows the Kohaku. The school responds to taps and steers clear of
+the koi. A periodic height field drives the rippled mirror, the moving shafts
+of light and a map of light focused on a reference plane. These are real-time
+approximations. The background draws one shadow map, uses the membrane
+texture for fine fin rays and checks individual collision probes only when
+a conservative body envelope approaches a pane. Wireframe restores the
+individual rays and isolates the articulated koi. The separate study keeps
+its original lighting, camera controls and three-fish view.
+
 The refined rigged koi has an independently authored top profile and continuous
 opaque surface maps. The original model remains available with `?model=original`
 for its matching Blender Cycles reference and recorded mechanics comparisons.

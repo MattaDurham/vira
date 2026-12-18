@@ -7,10 +7,11 @@ import {applySwimPose,createFacialRig} from './aquarium-rig.js?v=92';
 import {createContainment} from './aquarium-collision.js?v=90';
 import {createFinFrame,createFinController,bindFinGeometry,deformFinGeometry} from './aquarium-fins.js?v=90';
 import {createCaudalFrame,createCaudalController,bindCaudalGeometry,deformCaudalGeometry} from './aquarium-caudal.js?v=90';
-import {createMedianController,createMedianFin,deformMedianFin} from './aquarium-median.js?v=95';
+import {createMedianController,createMedianFin,deformMedianFin} from './aquarium-median.js?v=96';
 import {createFinNormalSmoother} from './aquarium-fin-normals.js?v=90';
 import {createSupportArticulation} from './aquarium-supports.js?v=90';
-import {createManeuverFootprint} from './aquarium-footprint.js?v=92';
+import {createManeuverFootprint} from './aquarium-footprint.js?v=93';
+import {bindInsertion} from './aquarium-conformation.js';
 import {createAxialFrame} from './aquarium-axial-frame.js?v=90';
 import {createMassPlacement} from './aquarium-mass-placement.js?v=92';
 
@@ -20,9 +21,10 @@ const mutableGeometry=name=>/^(Caudal|Pectoral|Pelvic|Dorsal|Anal)_/.test(name)|
  * materialFor may return shared, caller-owned materials. Materials and textures
  * are never disposed here; ownedGeometries and ownedSkeletons belong solely to
  * this instance. Immutable body/scale meshes retain their original geometry. */
-export function createKoiInstance(sourceAsset,{scale=1,initialPose={},random=Math.random,materialFor,turnControllerFactory,massProfile}={}){
+export function createKoiInstance(sourceAsset,{scale=1,initialPose={},random=Math.random,swimmerFactory=createSwimmer,materialFor,turnControllerFactory,massProfile,background=false}={}){
   if(!sourceAsset?.isObject3D)throw new Error('A pristine koi GLTF scene is required');
   if(!Number.isFinite(scale)||scale<=0)throw new Error('Koi scale must be positive and finite');
+  const surfaceRays=background&&!sourceAsset.getObjectByName('Caudal_branched_rays');
   const sourceScale=sourceAsset.scale;
   if(!sourceScale.toArray().every(value=>Number.isFinite(value)&&value>0)||
     Math.abs(sourceScale.x-sourceScale.y)>1e-12||Math.abs(sourceScale.x-sourceScale.z)>1e-12)
@@ -75,7 +77,7 @@ export function createKoiInstance(sourceAsset,{scale=1,initialPose={},random=Mat
     materials.set(node,node.material);
     if(/^(Caudal|Pectoral|Pelvic)_/.test(node.name)){
       const geometry=node.geometry,points=geometry.attributes.position,base=Float32Array.from(points.array);
-      fins.push({mesh:node,geometry,points,base,paired:!node.name.startsWith('Caudal'),
+      fins.push({mesh:node,geometry,points,base,pin:surfaceRays&&!node.name.startsWith('Caudal')?bindInsertion(geometry):null,paired:!node.name.startsWith('Caudal'),
         pectoral:node.name.startsWith('Pectoral'),
         reconcileNormals:node.name.includes('branched_rays')?createFinNormalSmoother(geometry):null});
     }
@@ -100,17 +102,17 @@ export function createKoiInstance(sourceAsset,{scale=1,initialPose={},random=Mat
   }
   joints.sort((a,b)=>a.name.localeCompare(b.name));
   const rest=joints.map(bone=>bone.quaternion.clone()),facialRig=createFacialRig(asset);
-  const swimmer=createSwimmer(random,{turnControllerFactory}),fish=swimmer.fish;
+  const swimmer=swimmerFactory(random,{turnControllerFactory,home:background?initialPose:null}),fish=swimmer.fish;
   const placement=massProfile?createMassPlacement({...createAxialFrame(asset),profile:massProfile}):null;
   const pairedControllers=Object.fromEntries(['pectoral','pelvic'].map(kind=>[kind,
     Object.fromEntries([-1,1].map(side=>[side,createFinController(side,kind==='pectoral')]))]));
   const caudalController=createCaudalController();
   const medianControllers=Object.fromEntries(['dorsal','anal'].map(kind=>[kind,createMedianController(kind)]));
-  let poseKey=0,disposed=false;
+  let poseKey=0,disposed=false,inspecting=false;
   const rootOffset=new Vector3();
   asset.scale.multiplyScalar(scale);
   const physicalScale=asset.scale.x;
-  const maneuverFootprint=createManeuverFootprint(asset,{massProfile});swimmer.footprint(maneuverFootprint.bounds);
+  const maneuverFootprint=createManeuverFootprint(asset,{massProfile,surfaceRays});swimmer.footprint(maneuverFootprint.bounds);
   const supports=createSupportArticulation(asset);
   for(const geometry of supports.ownedGeometries)ownedGeometries.add(geometry);
   function observe(sample){
@@ -127,7 +129,7 @@ export function createKoiInstance(sourceAsset,{scale=1,initialPose={},random=Mat
       asset.position.sub(rootOffset).multiplyScalar(physicalScale).add(rootOffset);asset.updateMatrixWorld(true);
     }
     facialRig.pose(sample);
-    supports.pose();
+    if(!background||inspecting)supports.pose();
     return asset;
   }
   function updateVisual(sample=fish){
@@ -135,11 +137,12 @@ export function createKoiInstance(sourceAsset,{scale=1,initialPose={},random=Mat
       Object.fromEntries(Object.entries(family).map(([side,controller])=>[side,controller.sample(sample,poseKey)]))]));
     const caudalMotion=caudalController.sample(sample,poseKey);
     for(const fin of fins){
+      if(!surfaceRays&&!fin.mesh.visible)continue;
       if(fin.paired)deformFinGeometry(fin.binding,motion[fin.pectoral?'pectoral':'pelvic'],fin.points.array);
       else deformCaudalGeometry(fin.binding,caudalMotion,fin.points.array);
-      fin.points.needsUpdate=true;fin.geometry.computeVertexNormals();fin.reconcileNormals?.();
+      fin.pin?.();fin.points.needsUpdate=true;fin.geometry.computeVertexNormals();fin.reconcileNormals?.();
     }
-    for(const fin of medianFins)deformMedianFin(fin,medianControllers[fin.kind].sample(sample,poseKey));
+    for(const fin of medianFins)deformMedianFin(fin,medianControllers[fin.kind].sample(sample,poseKey),fin.rays?.visible);
     for(const {geometry,points,base} of barbels){
       const rootX=base[0],extent=Math.max(.001,Math.abs(base[(points.count-16)*3]-rootX)),age=sample.age??0;
       for(let i=0;i<points.count;i++){
@@ -158,14 +161,17 @@ export function createKoiInstance(sourceAsset,{scale=1,initialPose={},random=Mat
   function contain(){
     let corrected=false;
     for(let i=0;i<3;i++){
-      if(!swimmer.contain(containment.correction()))break;
+      if(!swimmer.contain(containment.correction(background?maneuverFootprint.bounds(fish):null)))break;
       corrected=true;pose();
-      for(const fin of medianFins)deformMedianFin(fin,medianControllers[fin.kind].sample(fish,poseKey));
+      for(const fin of medianFins)deformMedianFin(fin,medianControllers[fin.kind].sample(fish,poseKey),fin.rays?.visible);
     }
     return corrected;
   }
   return {asset,fish,swimmer,joints,facialRig,supports,containment,fins,medianFins,anatomy,scales,finSupports,
     pairedControllers,caudalController,medianControllers,ownedGeometries,ownedSkeletons,
+    setRayVisibility(visible){
+      for(const mesh of finSupports)mesh.visible=visible;
+    },
     get behavior(){return swimmer.behavior;},pose,updateVisual,contain,reset,
     step(elapsed,{follow,flick}={}){
       if(disposed)return;
@@ -174,7 +180,8 @@ export function createKoiInstance(sourceAsset,{scale=1,initialPose={},random=Mat
       swimmer.step(elapsed,observe);pose();updateVisual();contain();
     },
     setInspection(active,wireMaterial){
-      for(const mesh of anatomy)mesh.visible=Boolean(active);
+      inspecting=Boolean(active);
+      for(const mesh of anatomy)mesh.visible=inspecting;
       for(const mesh of scales)mesh.visible=!active;
       for(const [mesh,original] of materials)if(!anatomy.includes(mesh))mesh.material=active&&wireMaterial?wireMaterial:original;
     },

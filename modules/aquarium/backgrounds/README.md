@@ -18,12 +18,19 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Core / Shell](../../core/shell/README.md)
 
-### Files (22)
+### Files (30)
 
 **Frontend**
 
 | File | What it is |
 |---|---|
+| `static/backgrounds/aquarium-natural-deep.webp` |  |
+| `static/backgrounds/aquarium-natural-midnight.webp` |  |
+| `static/backgrounds/aquarium-specimens.webp` |  |
+| `static/backgrounds/aquarium-wireframe-deep.webp` |  |
+| `static/backgrounds/aquarium-wireframe-midnight.webp` |  |
+| `static/backgrounds/aquarium-wireframe-river.webp` |  |
+| `static/backgrounds/aquarium.webp` |  |
 | `static/backgrounds/aurora.jpg` |  |
 | `static/backgrounds/kinematics.md` | The animated pond uses a reduced model informed by carp research, with coefficients |
 | `static/backgrounds/kohaku.webp` |  |
@@ -36,6 +43,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/backgrounds/pond.jpg` |  |
 | `static/backgrounds/provenance.json` |  |
 | `static/backgrounds/redwoods.jpg` |  |
+| `static/backgrounds/riverbed.webp` |  |
 | `static/backgrounds/showa.webp` |  |
 | `static/backgrounds/shusui.webp` |  |
 | `static/desktop-backgrounds.css` | The scene belongs to the desktop, below every window and dock. |

@@ -189,7 +189,12 @@ function atlasPoint(x,y,z,atlas){
 
 export function createMedianFin(membraneMesh,rayMesh,{kind='dorsal'}={}){
   if(kind!=='dorsal'&&kind!=='anal')throw new Error('Unknown median fin kind');
-  membraneMesh.updateMatrixWorld(true);rayMesh.updateMatrixWorld(true);
+  membraneMesh.updateMatrixWorld(true);
+  if(!rayMesh){
+    const membrane=createBinding(membraneMesh),atlas=createAtlas(membrane);
+    return {kind,membrane:membraneMesh,rays:null,bindings:[membrane],atlas,restPaths:atlas.paths,minimumSkinDeterminant:1};
+  }
+  rayMesh.updateMatrixWorld(true);
   const membrane=createBinding(membraneMesh),rays=createBinding(rayMesh),atlas=createAtlas(membrane);
   const values=new Float64Array(rays.count*6),frameOffsets=new Uint32Array(rays.count),frameIndices=[],frames=new Map();
   for(let i=0;i<rays.count;i++){
@@ -398,13 +403,18 @@ function upload(binding){
   mesh.geometry.attributes.position.needsUpdate=true;mesh.geometry.attributes.normal.needsUpdate=true;
 }
 
-export function deformMedianFin(family,motion){
+export function deformMedianFin(family,motion,includeRays=true){
   // Always start from captured original geometry, never the previous corrected
   // buffer. Repeated poses and root-only transforms therefore cannot drift.
+  // At desktop scale the filtered fin map carries subpixel rays. The
+  // membrane still follows every joint and retains its material lengths.
+  includeRays=includeRays&&!!family.rays;
+  const bindings=includeRays?family.bindings:[family.bindings[0]];
   let determinant=Infinity;
-  for(const binding of family.bindings)determinant=Math.min(determinant,updateSkin(binding));
+  for(const binding of bindings)determinant=Math.min(determinant,updateSkin(binding));
   family.minimumSkinDeterminant=determinant;
-  tissue(family,motion);rayTissue(family);constrainTubeTrees(family);
-  for(const binding of family.bindings){posedNormals(binding);upload(binding);}
+  tissue(family,motion);
+  if(includeRays){rayTissue(family);constrainTubeTrees(family);}
+  for(const binding of bindings){posedNormals(binding);upload(binding);}
   return family;
 }

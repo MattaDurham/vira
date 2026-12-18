@@ -2,7 +2,7 @@ import * as THREE from './vendor/three.webgpu.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {mergeVertices} from './vendor/BufferGeometryUtils.js';
 import {RectAreaLightTexturesLib} from './vendor/RectAreaLightTexturesLib.js';
-import {cameraPosition,positionWorld,positionLocal,positionGeometry,output,uniform,vec3,vec4,float,max,min,step,abs,exp,sin,pow,uv,smoothstep,mx_noise_float,bumpMap,texture,triplanarTexture} from './vendor/three.tsl.js';
+import {normalView,mix,vec2,cameraPosition,positionWorld,positionLocal,positionGeometry,output,uniform,vec3,vec4,float,max,min,step,abs,exp,sin,pow,uv,smoothstep,mx_noise_float,bumpMap,texture,triplanarTexture} from './vendor/three.tsl.js';
 import {createSwimmer,waterFlow} from './aquarium-motion.js?v=92';
 import {createSourceSteeringController} from './aquarium-source-steering.js?v=95';
 import {createAxialFrame} from './aquarium-axial-frame.js?v=92';
@@ -12,21 +12,28 @@ import {createStudyRandom,createTurnStudy} from './aquarium-study.js?v=90';
 import {createGentleStudy} from './aquarium-gentle-study.js?v=90';
 import {createFinFrame,createFinController,bindFinGeometry,deformFinGeometry} from './aquarium-fins.js?v=90';
 import {createCaudalFrame,createCaudalController,bindCaudalGeometry,deformCaudalGeometry} from './aquarium-caudal.js?v=90';
-import {createMedianController,createMedianFin,deformMedianFin} from './aquarium-median.js?v=95';
+import {createMedianController,createMedianFin,deformMedianFin} from './aquarium-median.js?v=96';
 import {createFinNormalSmoother} from './aquarium-fin-normals.js?v=90';
 import {finRayContrast} from './aquarium-fin-detail.js?v=90';
 import {applySwimPose,createFacialRig} from './aquarium-rig.js?v=92';
-import {waterOptics} from './aquarium-optics.js?v=90';
+import {waterOptics} from './aquarium-optics.js?v=94';
 import {createContainment} from './aquarium-collision.js?v=90';
 import {createWaterInterface,waterExtinction} from './aquarium-water.js?v=90';
 import {waterMin,waterMax,tankCenterZ,tankDepth} from './aquarium-space.js?v=90';
 import {createResearchLayer} from './aquarium-research.js?v=95';
 import {createResearchShape} from './aquarium-research-shape.js?v=90';
-import {createKoiInstance} from './aquarium-fish-instance.js?v=95';
+import {createKoiInstance} from './aquarium-fish-instance.js?v=97';
 import {pigmentColorNode,pigmentFinPalette} from './aquarium-pigment.js?v=90';
 import {createSupportArticulation} from './aquarium-supports.js?v=90';
-import {createManeuverFootprint} from './aquarium-footprint.js?v=92';
-import {createAquariumEmbed,createFrameCadence,backgroundPixelRatio} from './aquarium-embed.js?v=3';
+import {createManeuverFootprint} from './aquarium-footprint.js?v=93';
+import {bindInsertion,prepareKoi} from './aquarium-conformation.js';
+import {createAquariumEmbed,createFrameCadence,backgroundPixelRatio} from './aquarium-embed.js?v=4';
+
+import {addShoal} from './aquarium-shoal.js';
+import {createCruiser} from './aquarium-cruise.js';
+import {createHabitat,addBubbles} from './aquarium-habitat.js';
+import {pearlSkin,finSilk,createXRay} from './aquarium-livery.js?v=4';
+import {createWaveField} from './aquarium-sunlight.js';
 
 const $=id=>document.getElementById(id),canvas=$('aquarium'),loading=$('loading');
 const background=new URLSearchParams(location.search).get('background')==='1';
@@ -37,13 +44,16 @@ const studyRandom=createStudyRandom(requestedStudySeed===null?913:Number(request
 let navigationReplay=false,navigationPoseKey=0;
 let swimmer,fish,turnStudy,gentleStudy,placement;
 const clock=uniform(0);
+const waves=background?createWaveField():null;
 const rayDetail=uniform(1),rayDetailPosition=new THREE.Vector3();
 const fullRayDetail=new URLSearchParams(location.search).get('ray-detail')==='full';
 const state={paused:!background&&matchMedia('(prefers-reduced-motion: reduce)').matches,reference:false,wireframe:false,study:false,studyAxis:'combined',closeup:false,cameraAngle:'front',research:false,community:true};
-const companions=[];
+const companions=[],xRays=[];
+const swimmerFactory=background?createCruiser:createSwimmer;
+let habitatView,scalesMap;
 const companionSpecs=[
-  {kind:'showa',scale:.46,initialPose:{x:-.75,y:1.16,z:-.65,yaw:2.7,phase:1.1}},
-  {kind:'ogon',scale:.34,initialPose:{x:.85,y:.40,z:-.45,yaw:.20,phase:3.3}},
+  {kind:'showa',scale:background?.63:.46,initialPose:{x:-.75,y:background?1.31:1.16,z:-.65,yaw:background?-2.91:2.7,phase:1.1}},
+  {kind:'ogon',scale:background?.51:.34,initialPose:{x:.85,y:background?.43:.40,z:background?.11:-.45,yaw:background?.32:.20,phase:3.3}},
 ];
 const communityVisible=()=>state.community&&!state.study&&!state.closeup&&!navigationReplay;
 function allSwimmers(action){action(swimmer);for(const companion of companions)action(companion.swimmer);}
@@ -60,9 +70,15 @@ function observeCommunity(){
 }
 let renderer,scene,camera,asset,environment,disposed=false,previous=0,metrics=0;
 let embeddedReady=false,rendererReady=false;
-const backgroundCadence=background?createFrameCadence(30):null;
+const backgroundCadence=background?createFrameCadence(60):null;
+function configureBackground({look,habitat}){
+  const active=look==='wireframe',name=habitatView.configure(habitat,active);
+  const changed=setWireframe(active)||canvas.dataset.habitat!==name;
+  canvas.dataset.habitat=name;
+  if(changed)renderStill();
+}
 const embed=background?createAquariumEmbed({
-  onConfigure:({look})=>{if(setWireframe(look==='wireframe'))renderStill();},
+  onConfigure:configureBackground,
   onActivity:active=>{
     previous=0;backgroundCadence.reset();frameTimes.length=0;
     if(!active&&swimmer)allSwimmers(actor=>actor.follow(null));
@@ -71,7 +87,11 @@ const embed=background?createAquariumEmbed({
     if(!active)renderStill();
   },
   onPointer:point=>{const clear=!point||(point.x===null&&point.y===null);if(clear||embed.active)allSwimmers(actor=>actor.follow(clear?null:normalizedPoint(point)));},
-  onTap:point=>{if(embed.active)allSwimmers(actor=>actor.flick(normalizedPoint(point)));},
+  onTap:point=>{
+    if(!embed.active)return;
+    const location=normalizedPoint(point);
+    allSwimmers(actor=>actor.flick(location));shoal.scatter(location);
+  },
   onVisible:()=>renderStill(),
 }):null;
 function startupProgress(stage){
@@ -83,8 +103,8 @@ startupProgress('module-ready');
 let liveEngine='Starting renderer',referenceMetadata=null;
 let skeleton;
 let optics;
-let waterInterface;
-let containment,facialRig,supportArticulation;
+let waterInterface,shoal,bubbles;
+let maneuverFootprint,containment,facialRig,supportArticulation;
 let research;
 let recording,recordingStream,recordingTimer,recordingUrl,recordingSurface,recordingContext;
 let recordingExtent=null;
@@ -97,7 +117,7 @@ const ownGeometry=g=>{ownedGeometries.add(g);return g;},ownMaterial=m=>{ownedMat
 const ownTexture=t=>{ownedTextures.add(t);return t;};
 let orbit=0,elevation=0,distance=4.1;
 const target=new THREE.Vector3(0,.86,-.2);
-const researchFocus=target.clone(),focusPoint=new THREE.Vector3();
+const researchFocus=target.clone(),focusPoint=new THREE.Vector3(background&&innerWidth<innerHeight?.32:.13,0,0);
 const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2(),interactionPlane=new THREE.Plane(new THREE.Vector3(0,0,1),-.14),hit=new THREE.Vector3();
 const deformable=[];
 const fins=[];
@@ -117,7 +137,7 @@ function observeFins(sample,key){
 // display frames. Held inspection poses keep their own separate history key.
 const observeLiveFins=sample=>observeFins(sample,'live');
 function initializeSwimmer(turnControllerFactory){
-  swimmer=createSwimmer(()=>navigationReplay?studyRandom():Math.random(),{turnControllerFactory});fish=swimmer.fish;visualFish=fish;
+  swimmer=swimmerFactory(()=>navigationReplay?studyRandom():Math.random(),{turnControllerFactory,home:background?{x:.23,y:.84,yaw:.09,z:.24,phase:0}:null});fish=swimmer.fish;visualFish=fish;
   turnStudy=createTurnStudy(swimmer,{random:studyRandom,
   onReset:sample=>{navigationPoseKey++;observeFins(sample,`navigation:${navigationPoseKey}`);},
   onTick:sample=>observeFins(sample,`navigation:${navigationPoseKey}`),
@@ -166,10 +186,11 @@ function size(){
   // The encoder receives 1080p. Avoid rendering millions of extra pixels only
   // to discard them during capture; restore native pixels when capture ends.
   const ratio=recordingExtent?Math.min(nativeRatio,recordingExtent.width/width,recordingExtent.height/height):nativeRatio;
-  renderer.setPixelRatio(ratio);renderer.setSize(width,height,false);
+  renderer.setPixelRatio(ratio);renderer.setSize(width,height,false);optics?.resize();
   camera.aspect=width/height;
   camera.fov=state.closeup?10:width<650?64:THREE.MathUtils.radToDeg(2*Math.atan(18/(47*camera.aspect)));
   frameResearchCamera();
+  if(background)setCamera();
   $('pixels').textContent=`${canvas.width.toLocaleString()} × ${canvas.height.toLocaleString()}`;
   canvas.dataset.renderWidth=String(canvas.width);canvas.dataset.renderHeight=String(canvas.height);
   if(background)renderStill();
@@ -184,6 +205,22 @@ function frameResearchCamera(){
   }else camera.clearViewOffset();
 }
 function setCamera(){
+  if(background){
+    // Hold the focus inside the glass. Narrow screens follow the main koi
+    // more closely, with a slow sideways dolly for parallax at every size.
+    const t=clock.value,aspect=camera.aspect;
+    const width=THREE.MathUtils.clamp(2.19*aspect,2.03,3.39);
+    // Move up to the glass on portrait displays. Limit the vertical span
+    // at the front pane while retaining room for the body at mid-depth.
+    const span=width/aspect;
+    const range=Math.min(4.34,(waterMax[2]-target.z)*span/Math.max(.01,span-1.51));
+    camera.fov=THREE.MathUtils.radToDeg(2*Math.atan(width/(2*range*aspect)));
+    const close=THREE.MathUtils.clamp((4.2-range)/2.1,0,1);
+    camera.position.set(.48*Math.sin(t*.14)*(1-.67*close)+focusPoint.x*close,
+      1.22+.13*Math.sin(.177*t)*(1-.7*close),range+target.z-.09*(1-Math.cos(t*.108))*(1-close));
+    camera.lookAt(focusPoint.x,.89+.04*Math.sin(t*.115),target.z);
+    camera.updateProjectionMatrix();camera.updateMatrixWorld();return;
+  }
   if(state.closeup&&asset){
     const focus=asset.localToWorld(new THREE.Vector3(-.536,.004,.02));
     camera.position.set(focus.x-2.4+orbit*2,focus.y+.16+elevation,2.45);
@@ -233,12 +270,13 @@ function immerse(mat,{pigment='kohaku',detail=rayDetail}={}){
     material.transmission=0;material.opacity=mat.name==='Ivory fin membrane'?.72:1;material.transparent=true;
     material.depthWrite=false;material.clearcoat=.02;material.side=THREE.DoubleSide;material.alphaTest=.01;
     material.color.setRGB(...pigmentFinPalette(pigment));material.roughness=.38;material.ior=1.035;material.specularIntensity=.55;
-    material.map=mat.map??(finMap??=finTexture());
+    if(!background)material.map=mat.map??(finMap??=finTexture());
     material.thicknessColorNode=vec3(.7,.48,.28);
     material.thicknessAttenuationNode=float(.05);material.thicknessScaleNode=float(.65);
     // Standard depth shadows treat thin tissue as opaque. Retain a soft,
     // tinted transmission approximation rather than black fin silhouettes.
-    material.castShadowNode=vec4(.50,.56,.42,texture(material.map).a.mul(.18));
+    if(background)finSilk(material,mat.name,pigment);
+    else material.castShadowNode=vec4(.50,.56,.42,texture(material.map).a.mul(.18));
   }
   if(mat.name==='Fin rays'){
     material.transmission=0;material.transparent=true;material.opacity=1;material.depthWrite=false;
@@ -253,8 +291,8 @@ function immerse(mat,{pigment='kohaku',detail=rayDetail}={}){
     // The skin-water interface has far less Fresnel contrast than skin-air.
     material.ior=1.04;material.specularIntensity=.6;
     material.clearcoat=.08;material.clearcoatRoughness=.35;
-    const pigmentColor=pigmentColorNode(pigment,texture(mat.map).rgb,positionGeometry);
-    if(pigment!=='kohaku')material.colorNode=pigmentColor;
+    const pigmentColor=background?pearlSkin(scalesMap,pigment):pigmentColorNode(pigment,texture(mat.map).rgb,positionGeometry);
+    if(background||pigment!=='kohaku')material.colorNode=pigmentColor;
     material.thicknessColorNode=pigmentColor.mul(.22);
     material.thicknessAttenuationNode=float(.08);material.thicknessScaleNode=float(1.8);
   }
@@ -263,9 +301,30 @@ function immerse(mat,{pigment='kohaku',detail=rayDetail}={}){
     material.roughness=.32;material.metalness=0;
   }
   if(mat.name==='Corneal highlight'){
-    material.color.setRGB(1,1,1);material.ior=1.035;material.transmission=1;
+    material.color.setRGB(1,1,1);material.ior=1.035;material.transmission=background?0:1;
+    if(background){material.transparent=true;material.depthWrite=false;}
     material.thickness=.003;material.clearcoat=.02;material.roughness=.025;
     material.castShadowNode=vec4(1,1,1,.001);
+  }
+  if(background&&mat.name==='Corneal highlight'){
+    const catchlight=smoothstep(.938,.99,normalView.dot(vec3(-.33,.55,.765)));
+    material.fragmentNode=vec4(vec3(.92,1,1),catchlight.mul(.92).add(.016));
+    return material;
+  }
+  if(background&&mat.name==='Black pupil'){
+    const iris=positionGeometry.xy.sub(vec2(-.534,.0035));
+    const glint=iris.sub(vec2(-.003,.0045)).mul(vec2(.7,1.8)).length();
+    material.fragmentNode=vec4(vec3(.001,.003,.005).add(smoothstep(.00065,.0026,glint).oneMinus().mul(.86)).add(vec3(.019,.032,.057).mul(smoothstep(.001,.009,iris.y))),1);
+    return material;
+  }
+  if(background&&mat.name==='Iris stromal pigment'){
+    const iris=positionGeometry.xy.sub(vec2(-.534,.0035));
+    const r=iris.length(),direction=iris.div(max(r,.001));
+    const fibers=mx_noise_float(vec3(direction.mul(23),r.mul(270))).mul(.55).add(.89);
+    const ring=smoothstep(.009,.011,r).mul(smoothstep(.015,.019,r).oneMinus());
+    const shadow=smoothstep(-.008,.015,iris.y).mul(.57).oneMinus();
+    const gold=mix(vec3(.78,.47,.12),vec3(.55,.6,.44),smoothstep(.01,.014,r));
+    material.colorNode=mix(vec3(.026,.026,.019),gold,ring).mul(fibers).mul(shadow);
   }
   // Clip the complete camera-to-fragment segment to the actual tank volume.
   // Front-pane distance is wrong when looking through the surface or side.
@@ -278,8 +337,14 @@ function immerse(mat,{pigment='kohaku',detail=rayDetail}={}){
   const far=min(min(exit.x,exit.y),min(exit.z,1));
   const waterPath=max(far.sub(near),0).mul(ray.length());
   const transmission=exp(vec3(...waterExtinction).mul(waterPath).negate());
-  const caustic=pow(sin(positionWorld.x.mul(12).add(sin(positionWorld.z.mul(9).add(clock)))).mul(.5).add(.5),12);
-  material.outputNode=vec4(output.rgb.mul(transmission).mul(caustic.mul(.045).add(1)),output.a);
+  const illumination=waves?waves.light(positionWorld):
+    pow(sin(positionWorld.x.mul(12).add(sin(positionWorld.z.mul(9).add(clock)))).mul(.5).add(.5),12).mul(.045).add(1);
+  let transmitted=output.rgb.mul(transmission).mul(illumination);
+  if(background){
+    const haze=smoothstep(.45,2.7,waterPath);
+    transmitted=transmitted.mul(haze.mul(.44).oneMinus()).add(vec3(.004,.043,.049).mul(haze));
+  }
+  material.outputNode=vec4(background&&finTissue?transmitted.add(vec3(.076,.072,.056)):transmitted,output.a);
   return material;
 }
 function pebbleMaterial(){
@@ -305,7 +370,7 @@ function softboxEnvironment(){
   environment=generator.fromScene(room,.035,.05,20,{size:256});scene.environment=environment.texture;scene.environmentIntensity=.72;
   generator.dispose();room.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
 }
-function habitat(stoneMaps){
+function studyTank(stoneMaps){
   const ground=pebbleMaterial(),rock=immerse(new THREE.MeshPhysicalMaterial({color:0x253c40,roughness:.85,clearcoat:.04}));
   const projected=map=>triplanarTexture(texture(map),null,null,float(2));
   const arm=projected(stoneMaps.arm);
@@ -314,15 +379,17 @@ function habitat(stoneMaps){
   rock.roughnessNode=arm.g.mul(.55).add(.12);rock.aoNode=arm.r;
   rock.ior=1.12;
   mesh(new THREE.BoxGeometry(4,.09,tankDepth),ground,[0,-.025,tankCenterZ]).layers.enable(1);
-  const pebbles=new THREE.InstancedMesh(ownGeometry(new THREE.IcosahedronGeometry(1,1)),ground,22000),dummy=new THREE.Object3D();
-  for(let i=0;i<22000;i++){
+  const pebbleCount=22000;
+  const pebbles=new THREE.InstancedMesh(ownGeometry(new THREE.IcosahedronGeometry(1,1)),ground,pebbleCount),dummy=new THREE.Object3D();
+  for(let i=0;i<pebbleCount;i++){
     const radius=.007+random()*.015;dummy.position.set((random()-.5)*4,.0205+radius*.45,(random()-.5)*(tankDepth-.12)+tankCenterZ);
     dummy.scale.set(radius*(.8+random()*.5),radius*(.4+random()*.35),radius*(.7+random()*.5));
     dummy.rotation.set(random()*3,random()*3,random()*3);dummy.updateMatrix();pebbles.setMatrixAt(i,dummy.matrix);
     const shade=.30+random()*.45;pebbles.setColorAt(i,new THREE.Color(shade*.84,shade*.94,shade));
   }
   pebbles.receiveShadow=true;scene.add(pebbles);
-  for(const [x,z,r] of [[-1.63,-.39,.25],[-1.27,-.64,.13],[1.64,-.68,.28],[1.23,-.78,.15]]){
+  const stones=[[-1.63,-.39,.25],[-1.27,-.64,.13],[1.64,-.68,.28],[1.23,-.78,.15]];
+  for(const [x,z,r] of stones){
     const raw=new THREE.IcosahedronGeometry(r,24);
     raw.deleteAttribute('normal');raw.deleteAttribute('uv');
     const geometry=mergeVertices(raw,1e-6);raw.dispose();
@@ -338,10 +405,13 @@ function habitat(stoneMaps){
     const stone=mesh(geometry,rock,[x,r*.4,z]);stone.scale.set(1.2,.73,.8);stone.castShadow=true;stone.layers.enable(1);
   }
   mesh(new THREE.PlaneGeometry(4,1.95),immerse(new THREE.MeshBasicMaterial({color:0x030f18})),[0,.9,waterMin[2]-.01]).layers.enable(1);
-  waterInterface=createWaterInterface(scene,camera);
+  waterInterface=createWaterInterface(scene,camera,waves);
   const surface=ownMaterial(waterInterface.material);
   const water=mesh(new THREE.PlaneGeometry(4,tankDepth,64,48),surface,[0,waterMax[1],tankCenterZ]);water.rotation.x=-Math.PI/2;
-  const points=water.geometry.attributes.position,base=Float32Array.from(points.array);deformable.push({points,base,geometry:water.geometry});
+  {
+    const points=water.geometry.attributes.position;
+    deformable.push({points,base:Float32Array.from(points.array),geometry:water.geometry});
+  }
   // At this near-normal viewing angle a 12 mm parallel pane displaces the
   // image by millimetres. A faint reflective pane preserves that appearance
   // without a nested transmission pass that omits the translucent fin tissue.
@@ -349,14 +419,34 @@ function habitat(stoneMaps){
   const pane=mesh(new THREE.PlaneGeometry(4,1.9),glass,[0,.9,waterMax[2]]);pane.receiveShadow=false;
   const edge=ownMaterial(new THREE.MeshPhysicalNodeMaterial({color:0x446b74,roughness:.18,metalness:.25,transparent:true,opacity:.35}));
   for(const x of [-1.98,1.98])mesh(new THREE.BoxGeometry(.014,1.86,.025),edge,[x,.92,waterMax[2]-.01]);
-  const particulate=ownMaterial(new THREE.MeshBasicNodeMaterial({color:0x57747d,transparent:true,opacity:.19}));
+}
+function habitat(maps){
+  if(background){
+    scalesMap=maps.scales;
+    habitatView=createHabitat(maps.river,waves);
+    const backdrop=mesh(new THREE.PlaneGeometry(28,18),ownMaterial(habitatView.material),[0,.9,-2]);
+    backdrop.receiveShadow=false;
+    const resources={scene,ownGeometry,ownMaterial,waves,clock};
+    bubbles=addBubbles(resources);
+    shoal=addShoal(resources);
+    shoal.update(0,0,[]);
+  }else studyTank(maps);
+  const dummy=new THREE.Object3D();
+  const particulate=ownMaterial(new THREE.MeshBasicNodeMaterial({color:background?0xc4f5ef:0x57747d,transparent:true,opacity:background?.28:.19,depthWrite:!background}));
   particles=new THREE.InstancedMesh(ownGeometry(new THREE.IcosahedronGeometry(.0016,0)),particulate,180);
   for(let i=0;i<180;i++){
     const point={x:(random()-.5)*3.7,y:.1+random()*1.6,z:(random()-.5)*(tankDepth-.3)+tankCenterZ,scale:.5+random()};particleData.push(point);
     dummy.position.set(point.x,point.y,point.z);dummy.scale.setScalar(point.scale);dummy.updateMatrix();particles.setMatrixAt(i,dummy.matrix);
   }
   scene.add(particles);
-  const ambient=new THREE.HemisphereLight(0xe0e5df,0x0b252e,.25);ambient.layers.enable(1);scene.add(ambient);
+  const ambient=new THREE.HemisphereLight(0xe0e5df,background?0x70999c:0x0b252e,background?1.38:.25);ambient.layers.enable(1);scene.add(ambient);
+  if(background){
+    const sun=new THREE.DirectionalLight(0xfff1d9,1.86);
+    sun.position.set(-1,2.1,.95);scene.add(sun);
+    const rim=new THREE.DirectionalLight(0x99e5ff,1.12);
+    rim.position.set(.54,1.1,-1.5);scene.add(rim);
+    return;
+  }
   const key=new THREE.RectAreaLight(0xfff0db,7,1.3,.10);
   key.position.set(.1,1.70,.4);key.lookAt(.1,.65,-.15);key.layers.enable(1);scene.add(key);
   for(const [position,targetPosition,power,color,angle] of [
@@ -425,7 +515,7 @@ function pose(){
   visualFish=sample;
   applySwimPose(asset,joints,rest,sample,{placement});
   facialRig?.pose(sample);
-  supportArticulation?.pose();
+  if(!background||state.wireframe)supportArticulation?.pose();
   const p=joints.at(-1).getWorldPosition(hit);
   canvas.dataset.tailPosition=[p.x,p.y,p.z].map(v=>v.toFixed(4)).join(',');
   canvas.dataset.phase=sample.phase.toFixed(4);
@@ -460,9 +550,17 @@ function renderFrame(now,still=false){
     if(navigationReplay)activeNavigationStudy().step(elapsed);else swimmer.step(elapsed,state.study?undefined:observeLiveFins);
     if(communityVisible())for(const companion of companions)companion.step(elapsed);
     studyPhase+=Math.PI*2*1.19*Math.min(elapsed,.25);clock.value=fish.age;pose();}
+  if(background){
+    const gain=THREE.MathUtils.clamp(1.34-camera.aspect*.73,.12,.98);
+    const focus=THREE.MathUtils.clamp(fish.x*gain,-1,1);
+    focusPoint.x+=(focus-focusPoint.x)*(1-Math.exp(-Math.min(.25,elapsed)*(camera.aspect<1?1.8:.88)));
+    setCamera();waves.update(clock.value);bubbles.update(clock.value);
+    shoal.mesh.visible=!state.wireframe;
+    if(!still)shoal.update(Math.min(.25,elapsed),clock.value,[fish,...companions.map(c=>c.fish)]);
+  }
   for(const companion of companions)companion.asset.visible=communityVisible();
-  canvas.dataset.fishCount=String(1+(communityVisible()?companions.length:0));
-  canvas.dataset.fishVarieties=communityVisible()?'kohaku,showa,ogon':'kohaku';
+  canvas.dataset.fishCount=String(1+(communityVisible()?companions.length:0)+(shoal?.mesh.visible?shoal.count:0));
+  canvas.dataset.fishVarieties=communityVisible()?'kohaku,showa,ogon'+(shoal?.mesh.visible?',minnow':''):'kohaku';
   const finPoseKey=navigationReplay?`navigation:${navigationPoseKey}`:state.study?state.studyAxis:'live';
   const pairedMotion={
     pectoral:{'-1':pairedFinControllers.pectoral[-1].sample(visualFish,finPoseKey),'1':pairedFinControllers.pectoral[1].sample(visualFish,finPoseKey)},
@@ -470,6 +568,7 @@ function renderFrame(now,still=false){
   };
   const caudalMotion=caudalController.sample(visualFish,finPoseKey);
   for(const fin of fins){
+    if(!background&&!fin.mesh.visible)continue;
     const {points,base,paired,pectoral,geometry,pivots}=fin;
     if(paired){
       // Tissue and the combined bilateral ray mesh use the same membrane
@@ -478,6 +577,7 @@ function renderFrame(now,still=false){
         .map(item=>[item.sign,createFinFrame(item.base,item.geometry.attributes.uv.array)]));
       fin.binding??=bindFinGeometry(base,pivots.frames);
       deformFinGeometry(fin.binding,pairedMotion[pectoral?'pectoral':'pelvic'],points.array);
+      fin.pin?.();
     }else deformCaudalGeometry(fin.binding,caudalMotion,points.array);
     points.needsUpdate=true;
     geometry.computeVertexNormals();
@@ -485,7 +585,7 @@ function renderFrame(now,still=false){
   }
   // Median roots span several axial joints. Constrain their material rays in
   // the posed frame, then return positions and normals through exact skinning.
-  for(const fin of medianFins)deformMedianFin(fin,medianControllers[fin.kind].sample(visualFish,finPoseKey));
+  for(const fin of medianFins)deformMedianFin(fin,medianControllers[fin.kind].sample(visualFish,finPoseKey),fin.rays?.visible);
   for(const {points,base} of barbels){
     const rootX=base[0],extent=Math.max(.001,Math.abs(base[(points.count-16)*3]-rootX));
     for(let i=0;i<points.count;i++){
@@ -509,8 +609,8 @@ function renderFrame(now,still=false){
     });particles.instanceMatrix.needsUpdate=true;
   }
   if(!state.study&&!still)for(let i=0;i<3;i++){
-    if(!swimmer.contain(containment.correction()))break;pose();
-    for(const fin of medianFins)deformMedianFin(fin,medianControllers[fin.kind].sample(visualFish,finPoseKey));
+    if(!swimmer.contain(containment.correction(background?maneuverFootprint.bounds(fish):null)))break;pose();
+    for(const fin of medianFins)deformMedianFin(fin,medianControllers[fin.kind].sample(visualFish,finPoseKey),fin.rays?.visible);
   }
   if(state.research)researchFocus.lerp(asset.getWorldPosition(focusPoint),1-Math.exp(-4*Math.min(elapsed,.25)));
   if(state.closeup||['fish','tail','oblique'].includes(state.cameraAngle)||state.research)setCamera();
@@ -524,7 +624,8 @@ function renderFrame(now,still=false){
     companion.detail.value=fullRayDetail?1:finRayContrast({renderHeight:canvas.height,projectionScaleY:camera.projectionMatrix.elements[5],cameraDepth:depth,diameter:.00026*companion.scale});
   }
   const renderStarted=performance.now();
-  waterInterface.update(renderer);optics.render();
+  if(background&&state.wireframe)for(const look of xRays)look.update();
+  waterInterface?.update(renderer);optics.render();
   research?.update(now);
   canvas.dataset.motionMs=(renderStarted-motionStarted).toFixed(1);
   canvas.dataset.submitMs=(performance.now()-renderStarted).toFixed(1);
@@ -547,7 +648,19 @@ function renderFrame(now,still=false){
 function setPause(paused){state.paused=paused;$('motion').textContent=paused?'Resume motion':'Pause motion';$('motion').setAttribute('aria-pressed',String(paused));if(background&&embeddedReady){previous=0;backgroundCadence.reset();renderer.setAnimationLoop(!paused&&embed.active?draw:null);renderStill();}}
 function setWireframe(active){
   if(!skeleton||state.wireframe===active)return false;
-  state.wireframe=active;skeleton.visible=active;
+  state.wireframe=active;
+  if(background){
+    canvas.dataset.look=active?'wireframe':'natural';
+    if(!xRays.length){
+      xRays.push(createXRay(asset,ownMaterial,ownGeometry));
+      for(const c of companions)xRays.push(createXRay(c.asset,ownMaterial,ownGeometry));
+    }
+    for(const c of companions){c.setInspection(active);c.pose();}
+    for(const look of xRays)look.set(active);
+    if(active)supportArticulation.pose();
+    return true;
+  }
+  skeleton.visible=active;
   [...finSupports,...anatomicalMeshes].forEach(mesh=>{mesh.visible=active;});scaleMeshes.forEach(mesh=>{mesh.visible=!active;});
   $('wireframe').setAttribute('aria-pressed',String(active));
   wireMaterial??=ownMaterial(new THREE.MeshBasicNodeMaterial({color:0x32d4cf,wireframe:true,transparent:true,opacity:.022,depthWrite:false,side:THREE.DoubleSide}));
@@ -560,8 +673,10 @@ function setWireframe(active){
       const saved=wireSettings.get(mesh);if(saved){mesh.material=saved.material;mesh.visible=saved.visible;}
     }
   });
-  scaleMeshes.forEach(mesh=>{mesh.visible=!active;});finSupports.forEach(mesh=>{mesh.visible=true;});
-  companions.forEach(companion=>companion.setInspection(active,wireMaterial));return true;
+  scaleMeshes.forEach(mesh=>{mesh.visible=!active;});
+  finSupports.forEach(mesh=>{mesh.visible=true;});
+  for(const companion of companions)companion.setInspection(active,wireMaterial);
+  return true;
 }
 function restartNavigationStudy(){
   navigationReplay=true;state.study=false;state.closeup=false;studyPhase=0;navigationLeg=-1;
@@ -586,7 +701,7 @@ function cleanup(){
   companions.forEach(companion=>companion.dispose());
   if(recording?.state==='recording')recording.stop();releaseCapture();if(recordingUrl)URL.revokeObjectURL(recordingUrl);
   canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointermove',pointerMove);canvas.removeEventListener('pointerup',pointerUp);canvas.removeEventListener('pointercancel',pointerCancel);canvas.removeEventListener('pointerleave',pointerLeave);canvas.removeEventListener('wheel',wheel);canvas.removeEventListener('keydown',key);
-  optics?.dispose();waterInterface?.dispose();ownedGeometries.forEach(g=>g.dispose());ownedMaterials.forEach(m=>m.dispose());ownedTextures.forEach(t=>t.dispose());environment?.dispose();if(rendererReady)renderer.dispose();
+  bubbles?.dispose();shoal?.mesh.dispose();waves?.map.dispose();optics?.dispose();waterInterface?.dispose();ownedGeometries.forEach(g=>g.dispose());ownedMaterials.forEach(m=>m.dispose());ownedTextures.forEach(t=>t.dispose());environment?.dispose();if(rendererReady)renderer.dispose();
 }
 
 function releaseCapture(){
@@ -638,11 +753,11 @@ function record(){
 async function start(){
   const readJSON=async url=>{const response=await fetch(url);if(!response.ok)throw new Error(`${url}: HTTP ${response.status}`);return response.json();};
   startupProgress('data');
-  const [sourceTurn,massProfile]=await Promise.all([readJSON('aquarium/reference-turn.json?v=92'),readJSON(model.profile)]);
+  const [sourceTurn,massProfile]=await Promise.all([background?null:readJSON('aquarium/reference-turn.json?v=92'),readJSON(model.profile)]);
   if(disposed)return;
   const legacyTurn=new URLSearchParams(location.search).get('turn-controller')==='legacy';
-  const turnControllerFactory=legacyTurn?undefined:()=>createSourceSteeringController(sourceTurn);
-  initializeSwimmer(turnControllerFactory);canvas.dataset.turnController=legacyTurn?'legacy':'source-sequence';
+  const turnControllerFactory=background||legacyTurn?undefined:()=>createSourceSteeringController(sourceTurn);
+  initializeSwimmer(turnControllerFactory);canvas.dataset.turnController=background?'cruise':legacyTurn?'legacy':'source-sequence';
   const forceWebGL=new URLSearchParams(location.search).get('renderer')==='webgl';
   renderer=new THREE.WebGPURenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance',forceWebGL});
   startupProgress('renderer');
@@ -655,28 +770,32 @@ async function start(){
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   renderer.toneMapping=new URLSearchParams(location.search).get('tone')==='agx'?THREE.AgXToneMapping:THREE.NeutralToneMapping;
   renderer.toneMappingExposure=1;
-  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled=!background;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   scene=new THREE.Scene();scene.background=new THREE.Color(0x030b12);
   camera=new THREE.PerspectiveCamera(26,1,.06,25);setCamera();size();softboxEnvironment();
   const mapLoader=new THREE.TextureLoader();
-  const mapFiles={color:'stone-color.jpg',height:'stone-height.jpg',arm:'stone-arm.jpg'},stoneMaps={};
+  const mapFiles=background?{scales:'aquarium/refined/pearl-scales.webp',river:'backgrounds/riverbed.webp'}:
+    {color:'aquarium/stone-color.jpg',height:'aquarium/stone-height.jpg',arm:'aquarium/stone-arm.jpg'},stoneMaps={};
   startupProgress('textures');
   await Promise.all(Object.entries(mapFiles).map(async([key,file])=>{
-    const map=ownTexture(await mapLoader.loadAsync(`aquarium/${file}`));
+    const map=ownTexture(await mapLoader.loadAsync(file));
     if(disposed){map.dispose();return;}
-    map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=8;
-    if(key==='color')map.colorSpace=THREE.SRGBColorSpace;stoneMaps[key]=map;
+    if(!background)map.wrapS=map.wrapT=THREE.RepeatWrapping;
+    map.anisotropy=8;
+    if(background||key==='color')map.colorSpace=THREE.SRGBColorSpace;stoneMaps[key]=map;
   }));
   if(disposed){cleanup();return;}
   habitat(stoneMaps);
   startupProgress('model');
-  const gltf=await new GLTFLoader().loadAsync(model.asset);if(disposed)return;asset=gltf.scene;scene.add(asset);canvas.dataset.model=model.id;
+  const gltf=await new GLTFLoader().loadAsync(model.asset);if(disposed)return;asset=gltf.scene;
+  if(background)prepareKoi(asset,massProfile);
+  scene.add(asset);canvas.dataset.model=model.id;
   startupProgress('rig');
   placement=createMassPlacement({...createAxialFrame(asset),profile:massProfile});
-  const maneuverFootprint=createManeuverFootprint(asset,{massProfile});swimmer.footprint(maneuverFootprint.bounds);
+  maneuverFootprint=createManeuverFootprint(asset,{massProfile,surfaceRays:background});swimmer.footprint(maneuverFootprint.bounds);
   for(const spec of companionSpecs){
     const detail=uniform(1),materials=new Map();
-    const companion=createKoiInstance(asset,{...spec,turnControllerFactory,massProfile,materialFor:original=>{
+    const companion=createKoiInstance(asset,{...spec,background,swimmerFactory,turnControllerFactory,massProfile,materialFor:original=>{
       if(!materials.has(original))materials.set(original,immerse(original,{pigment:spec.kind,detail}));
       return materials.get(original);
     }});
@@ -695,14 +814,14 @@ async function start(){
       if(!object.name.startsWith('Overlapping_scales')&&!object.name.startsWith('Anatomy'))object.layers.enable(1);
       if(object.name.startsWith('Overlapping_scales'))scaleMeshes.push(object);
       if(object.name.startsWith('Anatomy')){anatomicalMeshes.push(object);object.visible=false;}
-      if(object.name.includes('branched_rays')){finSupports.push(object);object.visible=true;}
+      if(object.name.includes('branched_rays')){finSupports.push(object);object.visible=!background||fullRayDetail;}
       ownedGeometries.add(object.geometry);object.castShadow=object.receiveShadow=true;object.frustumCulled=false;
       if(/Caudal|Pectoral|Pelvic/.test(object.name)){
         const points=object.geometry.attributes.position,base=Float32Array.from(points.array);
         const paired=!object.name.startsWith('Caudal');
         let z=0;for(let i=0;i<points.count;i++)z+=points.getZ(i);
         const sign=Math.sign(z)||1;
-        fins.push({name:object.name,points,base,paired,pectoral:object.name.startsWith('Pectoral'),sign,geometry:object.geometry,
+        fins.push({mesh:object,name:object.name,pin:background&&paired?bindInsertion(object.geometry):null,points,base,paired,pectoral:object.name.startsWith('Pectoral'),sign,geometry:object.geometry,
           reconcileNormals:object.name.includes('branched_rays')?createFinNormalSmoother(object.geometry):null,
           root:{x:points.getX(0),y:points.getY(0),z:points.getZ(0)}});
       }
@@ -733,7 +852,12 @@ async function start(){
   canvas.dataset.engine=renderer.backend.isWebGPUBackend?'webgpu':'webgl2';canvas.dataset.joints=String(joints.length);canvas.dataset.facialJoints=String(facialRig.jointCount);
   canvas.dataset.optics='single-scattering-camera-volume';canvas.dataset.rig='three-axis-arched-centra';
   canvas.dataset.collisionProbes=String(containment.probeCount);canvas.dataset.anatomyMeshes=String(anatomicalMeshes.length);
-  optics=waterOptics(renderer,scene,camera);
+  if(background){
+    canvas.dataset.look='natural';
+    configureBackground(embed.configuration);
+    shoal.mesh.visible=!state.wireframe;
+  }
+  optics=waterOptics(renderer,scene,camera,waves,habitatView);
   startupProgress('compile');
   await renderer.compileAsync(scene,camera);if(disposed){cleanup();return;}
   startupProgress('optics');

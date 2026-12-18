@@ -190,4 +190,60 @@ function assertPixels(){
   assert.equal(backgroundPixelRatio(2000,1000,2,NaN),backgroundPixelRatio(2000,1000,2));
 }
 assertMessaging();assertPointerClear();assertProgress();assertVisibilityStill();assertEarlyHTMLReporter();assertActivity();assertFailures();const cadence=assertCadence();assertPixels();
-console.log(JSON.stringify({messaging:true,progress:true,visibilityStill:true,earlyHTMLReporter:true,activity:true,terminalErrors:true,cleanup:true,cadence,pixelBudget:true}));
+
+// Exercise the same periodic field uploaded by the live renderer. A paused
+// redraw must not dirty the texture, and returning to a timestamp must
+// recover the same heights, slopes and focused light without a history.
+const {createWaveField}=await import('../static/aquarium-sunlight.js');
+const waves=createWaveField(),map=waves.map,pixels=map.image.data;
+const first=pixels.slice(),version=map.version;
+waves.update(0);assert.equal(map.version,version);
+waves.update(1.6);
+for(let channel=0;channel<4;channel++){
+  const values=pixels.filter((_,i)=>i%4===channel);
+  assert.ok(values.some((v,i)=>Math.abs(v-first[4*i+channel])>15),'each wave channel evolves');
+  const mean=values.reduce((a,b)=>a+b,0)/values.length;
+  if(channel===2){
+    assert.ok(mean>43&&mean<47,'the focus map redistributes light without large net gain or loss');
+    assert.ok(values.some(v=>v>180)&&values.some(v=>v<20),'both bright folds and shadow remain');
+  }else assert.ok(Math.abs(mean-128)<.1,'the periodic waves have no mean tilt or height drift');
+}
+waves.update(0);assert.deepEqual(pixels,first);
+map.dispose();
+
+const {createShoal}=await import('../static/aquarium-shoal.js');
+const school=createShoal(),control=createShoal(),nearby=school.members[0];
+assert.equal(school.members.length,14);
+school.scatter({x:nearby.x+.12,y:nearby.y});
+const koi=[{x:.2,y:1.1,z:-.56,yaw:.24,bodyScale:.46}];
+for(let tick=1;tick<=1800;tick++){
+  const previous=school.members.map(m=>({...m}));
+  school.step(1/60,tick/60,koi);
+  if(tick===1){
+    control.step(1/60,tick/60,koi);
+    assert.ok(nearby.vx<control.members[0].vx,'a nearby tap accelerates the shoal away from contact');
+  }
+  for(const [i,m] of school.members.entries()){
+    const old=previous[i];
+    assert.ok(Math.abs(m.x)<1.9&&m.y>.1&&m.y<1.7&&m.z>-1.4&&m.z<0,'the entire shoal stays in the water');
+    assert.ok(Math.hypot(m.x-old.x,m.y-old.y,m.z-old.z)<.01,'the school swims through turns');
+    assert.ok(Math.abs(m.yaw-old.yaw)<.084,'reversal cannot flip the body in one tick');
+    assert.ok(m.phase>old.phase,'the tail keeps beating while steering');
+  }
+}
+assert.ok(school.members.every(m=>m.alarm===0),'tap responses settle');
+
+console.log(JSON.stringify({messaging:true,progress:true,visibilityStill:true,earlyHTMLReporter:true,activity:true,terminalErrors:true,cleanup:true,cadence,pixelBudget:true,waves:true,shoal:true}));
+
+{
+  const f=fixture();
+  f.send('configure',{motion:false,look:'wireframe',habitat:'midnight'});
+  f.embed.ready();
+  assert.equal(f.calls.configure[0].habitat,'midnight');
+  f.send('configure',{motion:false,look:'wireframe',habitat:'deep'});
+  assert.equal(f.calls.configure.at(-1).habitat,'deep');
+  f.send('configure',{motion:true,look:'natural',habitat:'unknown'});
+  assert.equal(f.calls.configure.length,2);
+  assert.equal(f.embed.active,false,'changing the backdrop cannot resume a paused simulation');
+  f.embed.dispose();
+}

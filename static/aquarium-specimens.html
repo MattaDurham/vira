@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Midnight koi</title>
+<!-- Request the complete rendering graph before the desktop polling queue
+     can delay each successive level of static imports. -->
+<link rel="modulepreload" href="vendor/three.core.js" fetchpriority="high">
+<link rel="modulepreload" href="vendor/three.webgpu.js" fetchpriority="high">
+<link rel="modulepreload" href="vendor/three.tsl.js" fetchpriority="high">
+<link rel="modulepreload" href="aquarium-specimen-rig.js" fetchpriority="high">
+<link rel="modulepreload" href="aquarium-specimen-bones.js" fetchpriority="high">
+<link rel="modulepreload" href="aquarium-skull-style.js" fetchpriority="high">
+<link rel="modulepreload" href="aquarium-cranium.js" fetchpriority="high">
+<link rel="modulepreload" href="aquarium-conformation.js" fetchpriority="high">
+<link rel="modulepreload" href="aquarium-specimen-heads.js" fetchpriority="high">
+<link rel="modulepreload" href="aquarium-embed.js?v=4" fetchpriority="high">
+<link rel="modulepreload" href="aquarium-sunlight.js" fetchpriority="high">
+<link rel="modulepreload" href="aquarium-optics.js?v=94" fetchpriority="high">
+<link rel="modulepreload" href="aquarium-water.js?v=90" fetchpriority="high">
+<link rel="modulepreload" href="aquarium-space.js?v=90" fetchpriority="high">
+<style>
+  :root{background:#010b14;color:#c4dbec;font:14px system-ui,sans-serif}
+  body{margin:0;overflow:hidden}
+  canvas{display:block;width:100vw;height:100vh;touch-action:none}
+  #loading{position:fixed;inset:0;display:grid;place-content:end center;padding:2vh;pointer-events:none;
+    background:#010b14 url("backgrounds/aquarium-specimens.webp") center / cover no-repeat;text-shadow:0 1px 4px black}
+  #skull-style{position:fixed;bottom:clamp(12px,2.6vh,30px);width:max-content;left:50%;transform:translateX(-50%)}
+  #loading[hidden]{display:none}
+</style>
+<canvas aria-label="Four swimming koi. Click a fish or press 1 to 4 to follow. Drag to rotate and scroll to zoom. Click again to return. Space pauses motion." id="aquarium"></canvas>
+<div id="skull-style"></div>
+<div id="loading" role="status">Preparing the water…</div>
+<script>
+  if(parent!==window)parent.postMessage({type:'vira-aquarium',action:'progress',
+    stage:'module-loading',engine:'unknown',hidden:document.hidden},location.origin);
+</script>
+<script type="module" fetchpriority="high" src="aquarium-specimens.js"
+  onerror="document.getElementById('loading').textContent='The aquarium could not load. Reload to retry.'"></script>
+</html>

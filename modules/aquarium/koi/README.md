@@ -20,7 +20,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Aquarium / Backgrounds](../backgrounds/README.md)
 
-### Files (162)
+### Files (180)
 
 **Frontend**
 
@@ -36,6 +36,9 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-benchmark.js` |  |
 | `static/aquarium-caudal.js` | Intrinsic caudal shape control, shared by the membrane and embedded rays. |
 | `static/aquarium-collision.js` |  |
+| `static/aquarium-conformation.js` | Body sections and fin insertions for the swimming desktop koi. |
+| `static/aquarium-cranium.js` | Bony head of the desktop fish. |
+| `static/aquarium-cruise.js` | Cruising and banking for desktop koi with a travelling bend down the spine. |
 | `static/aquarium-embed.js` | Same-origin parent controls for the aquarium background. |
 | `static/aquarium-fin-clearance.js` | Authored paired-fin coordination for this rig's tightly curved turns. |
 | `static/aquarium-fin-detail.js` | Engineering contrast LOD for the complete geometric fin-ray set. |
@@ -45,6 +48,8 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-fish-instance.js` | Independent live koi built from a pristine, undeformed GLTF scene. |
 | `static/aquarium-footprint.js` |  |
 | `static/aquarium-gentle-study.js` |  |
+| `static/aquarium-habitat.js` | Riverbed, blue water and midnight backdrops with refracted light and rising bubbles. |
+| `static/aquarium-livery.js` | Pearl scales, translucent fins and a luminous view of the articulated koi. |
 | `static/aquarium-mass-placement.js` | Shape placement from fixed neutral-envelope mass regions. |
 | `static/aquarium-mechanics-study.js` | A finite mechanics experiment, not the aquarium navigation controller. |
 | `static/aquarium-mechanics.css` |  |
@@ -54,6 +59,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-model.js` | Recorded mechanics keep their original immutable asset. |
 | `static/aquarium-motion.js` |  |
 | `static/aquarium-optics.js` | Single-scattering water, integrated along the actual camera ray to scene * depth. |
+| `static/aquarium-osteology.js` | Skeletal supports for the desktop koi, in the same bind space as the skin. |
 | `static/aquarium-pigment.js` |  |
 | `static/aquarium-reference-motion.js` | Source-retargeted reference ANIMATION. |
 | `static/aquarium-reference-turn-cue.js` | Observed-shape cue. Source head orientation/modeled COM are deliberately available only through reference(), never through the relative-shape sample() channels. |
@@ -64,10 +70,18 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-research-trace.js` | A short history of the authored axial orientation field, not measured kinematics, EMG, or the shape of a reconstructed biological centerline. |
 | `static/aquarium-research.js` |  |
 | `static/aquarium-rig.js` |  |
+| `static/aquarium-shoal.js` | A small shoal behind the koi. |
+| `static/aquarium-skull-style.js` | A local preference shared by the preview, the background iframe and the * desktop picker. |
 | `static/aquarium-source-steering.js` | SOURCE-INFORMED AUTHORED steering, not a force model. |
 | `static/aquarium-space.js` | Metre-scaled water volume shared by navigation, rendering and collision. |
+| `static/aquarium-specimen-bones.js` | The specimens use a thousand model units from snout to caudal tip. |
+| `static/aquarium-specimen-heads.js` | Share the anatomical koi head with the Aquarium X-ray. |
+| `static/aquarium-specimen-rig.js` | Articulated Midnight koi. |
+| `static/aquarium-specimens.html` | Request the complete rendering graph before the desktop polling queue can delay each successive level of static imports. |
+| `static/aquarium-specimens.js` | Midnight koi: four independent swimmers, with no skin assets. |
 | `static/aquarium-spine.js` |  |
 | `static/aquarium-study.js` |  |
+| `static/aquarium-sunlight.js` | One periodic wave field for the desktop water, refracted light and haze. |
 | `static/aquarium-supports.js` |  |
 | `static/aquarium-turn.js` | Authored finite turn control. |
 | `static/aquarium-water-study-data.js` | Recorded experimental states only. |
@@ -86,6 +100,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium/refined/koi-skin-roughness.png` |  |
 | `static/aquarium/refined/koi.glb` |  |
 | `static/aquarium/refined/manifest.json` |  |
+| `static/aquarium/refined/pearl-scales.webp` |  |
 | `static/aquarium/side-projection.png` |  |
 | `static/aquarium/skin-dermis-prompt.txt` |  |
 | `static/aquarium/skin-dermis.png` |  |
@@ -111,6 +126,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/aquarium_benchmark.mjs` |  |
 | `tests/aquarium_body_mass.mjs` |  |
 | `tests/aquarium_caudal.mjs` |  |
+| `tests/aquarium_cruise.mjs` |  |
 | `tests/aquarium_embed.mjs` |  |
 | `tests/aquarium_fin_clearance.mjs` |  |
 | `tests/aquarium_fin_detail.mjs` |  |
@@ -128,6 +144,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/aquarium_median.mjs` |  |
 | `tests/aquarium_median_cache.mjs` |  |
 | `tests/aquarium_navigation_departure.mjs` |  |
+| `tests/aquarium_osteology.mjs` |  |
 | `tests/aquarium_pigment.mjs` |  |
 | `tests/aquarium_pitch.mjs` |  |
 | `tests/aquarium_reference_turn.mjs` | Actual-asset regression for source-guided prescribed animation and isolation. |
@@ -142,6 +159,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/aquarium_source_forecast.mjs` | Public source-controller/navigation join, with a named one-tick intent freeze. |
 | `tests/aquarium_source_preparation.mjs` | The actual warm navigation head jet must not recruit the new body cue before finite fin tuck/history drain. |
 | `tests/aquarium_source_steering.mjs` | Actual shipped source data and controller: finite authored steering, no prescribed COM/path or fluid validation. |
+| `tests/aquarium_specimens.mjs` |  |
 | `tests/aquarium_study.mjs` |  |
 | `tests/aquarium_supports.mjs` |  |
 | `tests/aquarium_turn_bend.mjs` |  |
