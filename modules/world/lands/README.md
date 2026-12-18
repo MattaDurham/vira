@@ -2,24 +2,50 @@
 
 Vira > [Modules](../../README.md) > [World](../README.md) > Lands
 
-Open World and choose Lands, or follow `#lands`. A link such as
-`#lands/walk/carpentry` opens a search at street level. Each saved search in this
-browser adds a destination. The geography is disposable. The originals
-remain in the connected vaults and shared media.
+Open World and choose Lands, or follow `#lands/walk/carpentry`. The street
+and workshop load from local assets. Only the places with something to
+explore draw on the connected library.
 
-Words searches indexed text and wiki tags. Meaning embeds a query using the
-local text model. Visual compares a description with indexed vault frames and
-shared media previews using local SigLIP. Pick a poster to read the source,
-open its original clip or find related text or visually similar images.
-Only matching captions or visual searches put a frame on a clip poster during
-search. Text matches show the excerpt. The map and index work without the
-optional models. The list also works on devices without WebGL.
+Drag to look, scroll to zoom, use WASD or arrow keys to move, or tap the
+floor. Choose the doorway to enter. Click a job or press E while looking
+at it to walk closer or inspect it. Index lists all the current stops and
+includes a flight above the street. Sound is optional.
 
-Choose Walk to descend. Drag to look around and use WASD, the arrow keys
-or the on-screen controls to move. Choose Fly to return to the overview.
+The workshop samples up to four indexed saves per station. Its order book
+uses text. The TV cycles through matching stills from the current clip.
+The bench, jig and cabinet have working studies for supported techniques.
+Each study illustrates a method. The adjoining note, caption and original
+link provide the evidence. Next save changes one station. Surprise me
+visits a different job. Index > All carpentry opens the full paginated search.
 
-A technique model illustrates the named method. The saved frames, notes
-and original links beside it are the source evidence.
+Use Search or press / to change the contents. Words searches indexed text
+and wiki tags. Meaning embeds a query using the local text model. Visual
+compares a description with indexed vault frames and shared media previews
+using local SigLIP. Only a caption or visual match places a frame on a
+searched clip. Text hits show the excerpt. Open the original, follow a tag
+or find related text or visually similar images. Saved places repeat a
+search in this browser. The index also works without WebGL.
+
+## Art sources
+
+The building kit, street, studies and lighting are procedural. The following
+[Poly Haven](https://polyhaven.com/) assets are [CC0](https://polyhaven.com/license).
+Each source is available at `https://polyhaven.com/a/<asset name>`.
+
+- Surface maps use the names in `static/lands-art`. The `-n` files use
+  the corresponding OpenGL normals. `wet.webp` is asphalt_02 roughness.
+- `props.glb` contains simplified static meshes and compressed textures
+  from the following 1K glTF downloads.
+
+  barrel_03, bench_vice_01, cardboard_box_01, concrete_road_barrier,
+  cross_pein_hammer, desk_lamp_arm_01, drawer_cabinet, drill_press_01,
+  exterior_aircon_unit, fire_hydrant, garden_gloves_01,
+  garden_hose_wall_mounted_01, hand_plane_no4, handsaw_wood,
+  industrial_caged_sconce, industrial_storage_cart, industrial_wall_lamp,
+  measuring_tape_01, metal_stool_01, metal_tool_chest, metal_toolbox,
+  metal_trash_can, potted_plant_01, small_oil_can_01, spray_paint_bottles,
+  tool_cart, trashbag, utility_box_02, wall_clock, wooden_broom,
+  wooden_crate_02, wooden_hammer_01, wooden_ladder.
 
 ## What lives here
 
@@ -29,7 +55,7 @@ and original links beside it are the source evidence.
 
 **Feeds:** no other module directly
 
-### Files (10)
+### Files (27)
 
 **Server**
 
@@ -41,12 +67,29 @@ and original links beside it are the source evidence.
 
 | File | What it is |
 |---|---|
-| `static/lands-art/facade.webp` |  |
-| `static/lands-art/ground.webp` |  |
-| `static/lands-art/sky.webp` |  |
+| `static/lands-art/asphalt_02-n.webp` |  |
+| `static/lands-art/asphalt_02.webp` |  |
+| `static/lands-art/concrete_wall_004-n.webp` |  |
+| `static/lands-art/concrete_wall_004.webp` |  |
+| `static/lands-art/painted_metal_shutter-n.webp` |  |
+| `static/lands-art/painted_metal_shutter.webp` |  |
+| `static/lands-art/props.glb` |  |
+| `static/lands-art/rough_wood-n.webp` |  |
+| `static/lands-art/rough_wood.webp` |  |
+| `static/lands-art/rusty_painted_metal-n.webp` |  |
+| `static/lands-art/rusty_painted_metal.webp` |  |
+| `static/lands-art/wet.webp` |  |
+| `static/lands-art/wood_floor_worn-n.webp` |  |
+| `static/lands-art/wood_floor_worn.webp` |  |
+| `static/lands-art/wood_table_worn-n.webp` |  |
+| `static/lands-art/wood_table_worn.webp` |  |
+| `static/lands-art/worn_brick_wall-n.webp` |  |
+| `static/lands-art/worn_brick_wall.webp` |  |
+| `static/lands-light.js` | Static shadow atlas, planar wet street, rain and a small HDR finishing pass. |
 | `static/lands-models.js` | Working timber studies for saved techniques. |
-| `static/lands-scene.js` | The skyline follows the camera. |
-| `static/lands.css` | Lands uses low-light controls above a rooftop district. |
+| `static/lands-scene.js` |  |
+| `static/lands-street.js` | Dockside. One continuous set in metres. |
+| `static/lands.css` | Lands keeps controls at the edge of the street. |
 | `static/lands.js` | World > Lands. Library paths stay local, originals open only on request. |
 
 **Tests**

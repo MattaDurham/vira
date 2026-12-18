@@ -74,6 +74,28 @@ class Lands(unittest.TestCase):
             self.assertEqual(lands.explore(overview=True)["counts"]["carpentry"], 2)
             self.assertFalse(lands.explore("!?")["items"])
 
+    def test_workshop_balances_jobs_and_keeps_the_original_evidence(self):
+        for i in range(8):
+            self.note(f"wiki/bench{i}.md", f"Half-lap joint {i}", "Woodworking demo.")
+        self.note("wiki/cuts.md", "Miter saw use (a contractor)", "Woodworking.")
+        self.note("wiki/cost.md", "Carpentry pricing", "Quoting for carpentry.")
+        self.note("wiki/bend.md", "Kerf bending", "Kerf bending for a curved wall.")
+        data = lands.explore("carpentry", near="workshop")
+        items = data["items"]
+        self.assertEqual(data["size"], len(items))
+        self.assertEqual(sum(i["station"] == "bench" for i in items), 4)
+        jobs = {i["station"]: i for i in items}
+        self.assertEqual(jobs["desk"]["title"], "Carpentry pricing")
+        self.assertEqual(jobs["tools"]["title"], "Miter saw use (a contractor)")
+        self.assertEqual(jobs["bend"]["title"], "Kerf bending")
+        demo = next(i for i in items if i["title"] == "Shop class")
+        self.assertTrue(demo["images"][0]["matched"])
+        self.assertEqual(demo["images"][0]["at"], "00:46")
+        self.assertGreater(lands.explore("carpentry")["total"], len(items))
+        with mock.patch.object(vault, "source_specs", return_value=[]):
+            self.assertFalse(any(i["kind"] == "note" for i in
+                                 lands.explore("carpentry", near="workshop")["items"]))
+
     def test_page_and_read_scope(self):
         for i in range(lands.PAGE + 1):
             self.note(f"wiki/part-{i}.md", "Assembly", "clamp")

@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from . import admission, ingestfeed, mediaindex, retrieval, vault
 
-PAGE = 12  # One street of posters. Paging reaches every text match.
+PAGE = 12  # One page in the workshop. Paging reaches every text match.
 NEAREST = 36  # A local neighbourhood, also reported to the viewer.
 # Words used for the same craft in notes and captions. The workshop appears
 # only when there is evidence for it in the connected library.
@@ -23,6 +23,36 @@ CRAFT = ("carpentry", "woodworking", "joinery", "woodwork", "half lap",
          "mitre saw", "miter saw", "window trim", "flitch beam", "woodturning",
          "wood carving", "cabinetmaking", "table saw", "wood finishing", "woodshop")
 KINDS = ("note", "photo", "video", "link")
+
+
+# The first visit samples different jobs. Keep the normal paginated search
+# exhaustive, including incidental mentions deep in long transcripts.
+_WORK = {
+    "desk": r"pric(?:e|ing)|client|profit|estimat|quot(?:e|ing)|runs? (?:a|his|her|their).*shop",
+    "bend": r"kerf.?bend|curv|bent |bending|flexwood|laminat",
+    "bench": r"half.lap|dovetail|mortis|tenon|dowel|dado|joint|joinery",
+    "trim": r"trim|casing|baseboard|mou?lding|plinth|skirting|mit[er]{2}(?! saw)",
+    "cabinet": r"cabinet|wardrobe|drawer|hinge|cupboard|shim|shel(?:f|v)",
+    "tools": r"\bsaw\b|\bplane\b|router|drill|chisel|jig\b|clamp|sander|cnc\b|festool",
+    "rack": r"beam|lumber|timber|frame|framing|plywood|veneer|hardwood|flooring",
+    "plans": r"fold|furniture|table|chair|workbench|sketchup|design|model(?:l?ing|ler)",
+}
+
+
+def _station(title):
+    text = title.casefold().replace("-", " ")
+    return next((key for key, pattern in _WORK.items() if re.search(pattern, text)), "screen")
+
+
+def _shop_topic(title, frame):
+    # "Workbench" also appears in software and productivity notes. Keep
+    # these searchable, but require another craft cue to stage them.
+    text = title.casefold().replace("-", " ")
+    if "workbench" in text and not re.search(
+            r"wood|fold|shop|mobile|bench dog|saw|cast[eo]r|storage|clamp|plywood|tool|vise|vice", text):
+        return False
+    return frame or any(term in text for term in CRAFT) or bool(re.search(
+        r"carpenter|woodshop|plywood|[a-z]+ saw|hardwood|timber|cabinet|lumber|wooden|furniture", text))
 
 
 def _expression(query):
@@ -424,6 +454,10 @@ def _explore(q, kind, page, near, overview, query_vector):
     expression = _expression(q)
     if q and not expression:
         return {"items": [], "total": 0, "warnings": ["Enter a word to search."]}
+    workshop = near == "workshop" and q.casefold() == "carpentry" and not overview
+    stations = {}
+    if workshop:
+        near = ""
     vector = query_vector
     if near and vector is None:
         try:
@@ -469,6 +503,15 @@ def _explore(q, kind, page, near, overview, query_vector):
                         order = (0 if frame and topic else 1 if frame else 2 if topic else 3, rank)
                     else:
                         order = (0, -(date or 0))
+                    if workshop:
+                        if spec and not _shop_topic(title, frame):
+                            continue
+                        station = _station(title)
+                        stations[sid, key] = station
+                        if station == "desk":
+                            order = (-1 if re.search(r"pric|quot|profit|estimat", title.lower()) else 1, rank)
+                        elif station != "screen" and (topic or _shop_topic(title, False)):
+                            order = (-1 if frame else 0, rank)
                     results.append((order, sid, k, key, chunk))
         except (sqlite3.Error, OSError):
             warnings.append((spec["name"] if spec else "Shared media") + " index unavailable.")
@@ -477,17 +520,30 @@ def _explore(q, kind, page, near, overview, query_vector):
     results.sort(key=lambda r: r[0])
     if near:
         results = results[:NEAREST]
+    if workshop:
+        # Round robin before opening files, bounded even on large libraries.
+        pools = {}
+        for row in results:
+            pools.setdefault(stations[row[1], row[3]], []).append(row)
+        results = [pool[i] for i in range(4) for pool in pools.values() if i < len(pool)]
     total = len(results)
-    page = min(max(0, page), max(0, (total - 1) // PAGE))
+    size = max(1, total) if workshop else PAGE
+    page = min(max(0, page), max(0, (total - 1) // size))
     items = []
-    for _, sid, k, key, chunk in results[page * PAGE:(page + 1) * PAGE]:
+    for _, sid, k, key, chunk in results[page * size:(page + 1) * size]:
         spec = sources.get(sid)
         try:
             with _open(spec["db"] if spec else mediaindex.DB) as con:
                 item = _note(con, spec, key, chunk, q) if spec else _media(con, key, q)
             if not item:
                 raise ValueError
+            if workshop:
+                item["station"] = stations[sid, key]
+                # The topic query can hit a cross-reference in a different
+                # chunk. Use the saved summary on an order slip.
+                if item["station"] == "desk" and item.get("blurb"):
+                    item["match"] = item["blurb"]
             items.append(item)
         except (sqlite3.Error, OSError, ValueError):
             warnings.append("An indexed item is no longer available.")
-    return dict(items=items, total=total, page=page, size=PAGE, warnings=list(dict.fromkeys(warnings)))
+    return dict(items=items, total=total, page=page, size=size, warnings=list(dict.fromkeys(warnings)))

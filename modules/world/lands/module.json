@@ -1,13 +1,16 @@
 {
   "id": "world/lands",
   "name": "Lands",
-  "summary": "Fly over a private library, walk among search results and follow connections.",
+  "summary": "Explore saved techniques and search a private library in a walkable workshop.",
   "owns": [
     "server/lands.py",
     "static/lands.js",
     "static/lands-art/*.webp",
     "static/lands.css",
     "static/lands-scene.js",
+    "static/lands-street.js",
+    "static/lands-light.js",
+    "static/lands-art/props.glb",
     "static/lands-models.js",
     "tests/test_lands.py",
     "tests/lands_models.mjs"
