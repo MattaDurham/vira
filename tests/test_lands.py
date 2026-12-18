@@ -193,6 +193,23 @@ class Lands(unittest.TestCase):
         self.assertTrue(hits["items"][0]["images"][0]["matched"])
         self.assertIn("Estimates",[i["title"] for i in landgraph.discover(query="business tips")["items"]])
 
+    def test_project_backup_includes_committed_wal_pages(self):
+        from server import backup
+        data = self.root.parent
+        dest = data / "snapshots"
+        with mock.patch.object(backup,"DATA",data), mock.patch.object(backup,"DEST",dest), \
+                mock.patch.object(backup,"DIRS",()), \
+                closing(sqlite3.connect(data/"land-projects.sqlite")) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE studios(name)")
+            db.execute("INSERT INTO studios VALUES('Study')")
+            db.commit()
+            db.execute("INSERT INTO studios VALUES('Draft')")
+            backup.snapshot()
+            saved, = dest.glob("land-projects-*.sqlite")
+            with closing(sqlite3.connect(saved)) as snapshot:
+                self.assertEqual(snapshot.execute("SELECT * FROM studios").fetchall(),[("Study",)])
+
     def test_studio_retains_exact_frame_and_detects_concurrent_edits(self):
         from fastapi import HTTPException
         import json

@@ -22,6 +22,8 @@ half-copied tree is never mistaken for a snapshot). Runs at startup and
 then daily from a daemon thread. Pure stdlib, never raises into the
 caller.
 """
+from contextlib import closing
+import sqlite3
 import shutil
 import threading
 import time
@@ -47,6 +49,7 @@ FILES = ("research-topics.json", "ideas.json", "config.json", "subscriptions.jso
          "atlas-groups.json", "jobs-log.json", "applications.json",
          "atlas-circles.json",   # circle names, stories, history, renames
          "event-prep.json",      # owner ticks and added items per event
+         "land-projects.sqlite",  # private reference boards and scale models
          "world-subsets.json",   # the owner's saved World subsets (recipes)
          # Assistant ledgers contain owner decisions and pending work.
          # Losing the calendar/delivery claims risks replaying side effects;
@@ -139,12 +142,19 @@ def snapshot():
                 # A crash during copy must not leave a partial JSON file
                 # that later daily runs mistake for a completed backup.
                 tmp = target.with_name(target.name + ".tmp")
-                shutil.copy2(src, tmp)
+                if src.suffix == ".sqlite":
+                    # A concurrent studio save may still be in its journal.
+                    # SQLite exports one consistent committed version.
+                    with closing(sqlite3.connect(src.resolve().as_uri()+"?mode=ro", uri=True)) as db, \
+                            closing(sqlite3.connect(tmp)) as dest:
+                        db.backup(dest)
+                else:
+                    shutil.copy2(src, tmp)
                 tmp.replace(target)
             olds = sorted(DEST.glob(f"{src.stem}-*{src.suffix}"))
             for old in olds[:-KEEP]:
                 old.unlink()
-        except OSError:
+        except (OSError,sqlite3.Error):
             continue  # best-effort; try again on the next tick
     for rel in DIRS:
         _snapshot_dir(rel, stamp)
