@@ -41,7 +41,7 @@ export function createHabitat(map,waves){
 export function addBubbles({scene,ownGeometry,ownMaterial}){
   const random=createStudyRandom(37),count=54;
   const material=ownMaterial(new THREE.MeshBasicNodeMaterial({transparent:true,depthWrite:false}));
-  const rim=normalView.z.abs().oneMinus().pow(2);
+  const rim=normalView.z.abs().oneMinus().abs().pow(2);
   const glint=smoothstep(.80,.99,normalView.dot(vec3(-.37,.67,.64)));
   const base=smoothstep(.5,.99,normalView.y.negate()).mul(.55);
   material.fragmentNode=vec4(vec3(.63,.93,.98).mul(glint.mul(1.8).add(rim).add(base)),

@@ -71,8 +71,10 @@ function tailWake(scene,asset,fish,color,own,ownGeometry){
   const material=own(new MeshBasicNodeMaterial({transparent:true,depthWrite:false,side:DoubleSide,blending:AdditiveBlending}));
   material.forceSinglePass=true;
   const streak=strand(uv().x.mul(4).add(.5),1.15);
-  const vignette=sin(uv().x.mul(Math.PI));
-  material.fragmentNode=vec4(color,streak.mul(.49).add(.08).mul(vignette).mul(uv().y.pow(1.65)));
+  // MSAA can extrapolate the centre of a partly covered pixel beyond
+  // a thin triangle. Negative bases in fractional powers poison glow mips.
+  const vignette=sin(uv().x.clamp(0,1).mul(Math.PI));
+  material.fragmentNode=vec4(color,streak.mul(.49).add(.08).mul(vignette).mul(uv().y.clamp(0,1).pow(1.65)));
   const ribbons=lobes.map(()=>{
     const ribbon=new Mesh(ownGeometry(new PlaneGeometry(1,1,1,rows)),material);
     ribbon.frustumCulled=false;scene.add(ribbon);
@@ -107,8 +109,8 @@ export function createWireLook(scene,asset,fish,kind,own,ownGeometry){
   const phase=uniform(fish.phase),[base,tip,core]=palettes[kind].map(c=>vec3(...c));
   const wake=tailWake(scene,asset,fish,tip,own,ownGeometry);
   const length=positionGeometry.x.add(.66);
-  const pulse=sin(phase.sub(length.mul(4.8))).mul(.5).add(.5).pow(5);
-  const rim=abs(normalView.z).oneMinus().pow(2);
+  const pulse=sin(phase.sub(length.mul(4.8))).mul(.5).add(.5).clamp(0,1).pow(5);
+  const rim=abs(normalView.z).oneMinus().abs().pow(2);
   const tint=mix(base,tip,smoothstep(-.13,.23,positionGeometry.y.add(pulse.mul(.12))));
   const glow=tint.mul(pulse.mul(.39).add(.77));
   function luminous(rgb,alpha,additive=true){
