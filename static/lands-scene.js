@@ -1,52 +1,14 @@
 import * as T from "./vendor/three.module.js";
+import {build,release} from "./lands-design.js";
 import {parts,model} from "./lands-models.js";
 import {street,art,reduced} from "./lands-street.js";
 import {atmosphere} from "./lands-light.js";
 
 const V=T.Vector3,clamp=T.MathUtils.clamp;
-const obstacles=[
-  [-3.22,.02,-4.39,-2.69], [1.42,4.27,-4.41,-2.61],
-  [-3.05,-2.18,-2.7,-1.91],[3.29,4,-2.93,-2.15],
-  [-5,-2.19,-7.8,-6.05], [2.44,4.6,-7.8,-6.02],
-  [-5,-4.11,-6,-1], [4.2,5,-5.34,-1],
-  [-5,-1.51,-1.55,.53],[1.51,5,-1.42,.53],
-  ...[-4.42,4.42,8.6,-10,11,-12,-6.9].map(x=>[x-.29,x+.29,1,1.62])
-];
-function clear(x,z) {
-  if(Math.abs(x)>21||z>7.54||z< -7.47)return false;
-  if(z<.8&&Math.abs(x)>(z<-.5?4.64:1.34))return false;
-  return !obstacles.some(([a,b,c,d])=>x>a&&x<b&&z>c&&z<d);
-}
-// Route taps through the bay and around furniture. Simplify the grid path
-// with the same body clearance used for WASD.
+import {byId,places,nearestStreet,roomAt,clear,routeBetween} from "./lands-map.js";
+
 function path(from,to) {
-  function direct(a,b) {
-    const n=Math.ceil(a.distanceTo(b)*14);
-    for(let i=1;i<=n;i++)if(!clear(a.x+(b.x-a.x)*i/n,a.z+(b.z-a.z)*i/n))return false;
-    return true;
-  }
-  if(!clear(to.x,to.z))return [];
-  if(direct(from,to))return [to];
-  const work=[from],prev=new Map([[from,null]]),used=new Set();
-  for(const p of work){
-    if(p.distanceTo(to)<.43&&direct(p,to)){
-      const route=[to];
-      for(let v=p;v;v=prev.get(v))route.unshift(v);
-      for(let i=0;i<route.length-2;){
-        if(direct(route[i],route[i+2]))route.splice(i+1,1);else i++;
-      }
-      return route.slice(1);
-    }
-    for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
-      const x=Math.round(p.x*4)+dx,z=Math.round(p.z*4)+dz,k=x+200*z;
-      if(used.has(k)||!clear(x/4,z/4))continue;
-      used.add(k);
-      const next=new V(x/4,1.61,z/4);
-      if(p===from&&!direct(p,next))continue;
-      work.push(next);prev.set(next,p);
-    }
-  }
-  return [];
+  return routeBetween([from.x,from.z],[to.x,to.z]).map(([x,z])=>new V(x,1.61,z));
 }
 
 function soundscape() {
@@ -81,7 +43,7 @@ function soundscape() {
   };
 }
 
-export function createScene(canvas,onPick,prompt) {
+export function createScene(canvas,onPick,prompt,arrived=()=>{}) {
   const renderer=new T.WebGLRenderer({canvas,powerPreference:"high-performance"});
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(65,1,.08,125);
   const audio=soundscape(),keys=new Set(),ray=new T.Raycaster(),floor=new T.Plane(new V(0,1,0),0);
@@ -92,6 +54,33 @@ export function createScene(canvas,onPick,prompt) {
   let flying=false,yaw=-.845,pitch=.045,drag,route=[],target,focus,hover=false,fov=65,bob=0;
   const set=street(scene,refresh),draw=atmosphere(renderer,scene,set);
   const {stations}=set;
+  const markers=new Map();
+  const strip=new T.BoxGeometry(3.08,.032,.14);
+  const lit=new T.MeshBasicMaterial({color:new T.Color(0xffac4c).multiplyScalar(4)});
+  for(const p of places){
+    const light=new T.Mesh(strip,lit);
+    light.position.set(p.x,.024,p.z+p.side*.57);light.visible=false;
+    scene.add(light);markers.set(p.id,light);
+  }
+  let maquette;
+  function displayProject(project,items,open){
+    release(maquette);
+    if(project?.members.length){
+      maquette=build(project.members);
+      maquette.scale.multiplyScalar(1.24);
+      const bounds=new T.Box3().setFromObject(maquette);
+      maquette.position.set(2.83,.99-bounds.min.y,12.87);
+      maquette.rotation.y=Math.PI;
+      scene.add(maquette);
+    }
+    const jobs=stations.filter(s=>s.place==="studio");
+    const label={title:project?.name||"Start a project",match:project?.description||"Open the studio",byline:"Studio",stills:[],studio:open};
+    for(const [i,s] of jobs.entries()){
+      s.queue=i===0?[label]:items.filter((_,j)=>j%2===2-i);
+      s.show(s.queue[0]||label);
+    }
+    focus=null;refresh(true);
+  }
   function refresh(shadows=false) {
     dirty=true;
     if(shadows)renderer.shadowMap.needsUpdate=true;
@@ -114,6 +103,13 @@ export function createScene(canvas,onPick,prompt) {
   function fly() {
     reset();flying=true;pos.set(-9.65,4.05,5.22);aimAt(new V(0,1.46,1.46));refresh();
   }
+  function travel(id,instant=false) {
+    const p=byId[id];
+    if(!p)return;
+    const eye=new V(p.x,1.61,p.z-p.side*1.53),look=new V(p.x,1.38,p.z-p.side*5.8);
+    if(instant){reset();pos.copy(eye);aimAt(look);refresh();}
+    else visit({eye,pos:look,door:true});
+  }
   function visit(spot) {
     if(flying){flying=false;pos.y=1.61;}
     keys.clear();hover=false;
@@ -125,28 +121,35 @@ export function createScene(canvas,onPick,prompt) {
     if(!route.length){
       camera.position.copy(pos);camera.rotation.set(pitch,yaw,0,"YXZ");camera.updateMatrixWorld();
     }
-    fov=spot?53:65;refresh();
+    fov=spot&&!spot.door?53:65;refresh();
   }
   function reset() {
     route=[];target=null;keys.clear();hover=false;
     flying=false;pos.copy(start);yaw=-.845;pitch=.045;fov=65;refresh();
   }
-  const bay={name:"Enter workshop"},drop={name:"Drop to street"};
+  const doors=places.map(p=>({door:true,place:p.id,name:"Enter "+(p.id==="workshop"?"workshop":p.name),
+    box:new T.Box3().setFromCenterAndSize(new V(p.x,1.61,p.z),new V(3.14,3.22,.28))}));
+  const drop={name:"Drop to street"};
+  let current=null;
   function hit(v){
     ray.setFromCamera(v,camera);
     if(flying)return drop;
     const origin=ray.ray.origin;
     let choice,dist=Infinity;
-    if(origin.z>.4) {
-      const t=-origin.z/ray.ray.direction.z;
-      if(t>0){
-        const point=ray.ray.at(t,new V());
-        if(Math.abs(point.x)<1.58&&point.y<2.88&&point.y>-.26)return bay;
+    const active=roomAt(pos.x,pos.z);
+    if(!active){
+      for(const door of doors) {
+        const dest=byId[door.place];
+        if((pos.z-dest.z)*dest.side<0||Math.abs(pos.z-dest.z)>9)continue;
+        const p=ray.ray.intersectBox(door.box,new V());
+        if(!p)continue;
+        const d=p.distanceTo(origin);
+        if(d<dist){dist=d;choice=door;}
       }
-      return null;
+      return choice;
     }
     for(const s of stations) {
-      if(!s.item)continue;
+      if(s.place!==active.id||!s.item)continue;
       const p=ray.ray.intersectBox(s.bounds,new V());
       if(!p)continue;
       const d=p.distanceTo(origin);
@@ -160,8 +163,10 @@ export function createScene(canvas,onPick,prompt) {
       const landing=new V(pos.x,1.61,pos.z);
       if(reduced)pos.copy(landing);else route=[landing];
       refresh();
-    }else if(!s||s===bay)visit();
+    }else if(s?.door)travel(s.place);
+    else if(!s)visit();
     else if(pos.distanceTo(s.pos)>2.84)visit(s);
+    else if(s.item.studio)s.item.studio();
     else onPick(s.item,s);
   }
   function tick(now) {
@@ -185,7 +190,8 @@ export function createScene(canvas,onPick,prompt) {
       const x=pos.x+speed*(right*Math.cos(yaw)-forward*Math.sin(yaw));
       const z=pos.z-speed*(right*Math.sin(yaw)+forward*Math.cos(yaw));
       if(flying) {
-        pos.x=clamp(x,-20,20);pos.z=clamp(z,2.5,6.5);
+        if(clear(x,pos.z)&&!roomAt(x,pos.z))pos.x=x;
+        if(clear(pos.x,z)&&!roomAt(pos.x,z))pos.z=z;
       }else{
         pos.y=1.61;
         if(clear(x,pos.z))pos.x=x;
@@ -206,7 +212,10 @@ export function createScene(canvas,onPick,prompt) {
     const moved=pos.distanceTo(old);
     bob+=moved*7;
     camera.position.copy(pos);
-    camera.position.y-=.106*T.MathUtils.smoothstep(pos.z,1.51,1.76)*(1-T.MathUtils.smoothstep(pos.z,7.22,7.5));
+    const rz=pos.z-nearestStreet(pos.z);
+    camera.position.y-=.106*(Math.abs(pos.x)>27?1:T.MathUtils.smoothstep(rz,1.51,1.76)*(1-T.MathUtils.smoothstep(rz,7.22,7.5)));
+    const inside=roomAt(pos.x,pos.z);
+    if(inside!==current){current=inside;arrived(current?.id||null);}
     if(moved&&!reduced)camera.position.y+=.018*Math.sin(bob);
     camera.rotation.set(pitch,yaw,0,"YXZ");camera.updateMatrixWorld();
     camera.aspect=w/h;camera.fov=fov+clamp(1.13-w/h,0,.7)*23;
@@ -220,7 +229,7 @@ export function createScene(canvas,onPick,prompt) {
     if(pick!==focus||moved) {
       focus=pick;
       const close=pick?.item&&pos.distanceTo(pick.pos)<=2.84;
-      const text=pick===bay||pick===drop?pick.name:pick?.item?(close?pick.name+"   /   "+pick.item.title:"Walk to "+pick.name):"";
+      const text=pick?.door||pick===drop?pick.name:pick?.item?(close?pick.name+"   /   "+pick.item.title:"Walk to "+pick.name):"";
       prompt(text,pick?()=>activate(pick):null,close?pick:null);
     }
     let moving=false;
@@ -231,7 +240,7 @@ export function createScene(canvas,onPick,prompt) {
       s.move(T.MathUtils.smoothstep(s.phase,0,1));
       renderer.shadowMap.needsUpdate=true;moving=true;
     }
-    set.timer(time);
+    set.timer(time,pos);
     audio.update(pos,yaw,false);
     draw(camera,time,dirty||!!moved||yaw!==oldYaw);
     dirty=false;
@@ -299,7 +308,8 @@ export function createScene(canvas,onPick,prompt) {
     active();
   }).observe(canvas);
   new ResizeObserver(()=>refresh()).observe(canvas);
-  return {stations,reset,fly,visit,manipulate,sound:audio.toggle,
+  return {stations,reset,fly,visit,travel,manipulate,sound:audio.toggle,displayProject,
+    highlight(ids){for(const [id,m] of markers)m.visible=ids.includes(id);refresh();},
     pause(value){paused=value;active();},
     show(){focus=undefined;prompt("",null);refresh(true);}};
 }

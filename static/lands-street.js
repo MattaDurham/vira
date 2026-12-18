@@ -1,6 +1,8 @@
 /* Dockside. One continuous set in metres. The front wall is z=0, pavement
    runs along +X and the open bay looks into the shop towards -Z. */
 import * as T from "./vendor/three.module.js";
+import {districts} from "./lands-districts.js";
+import {buildingAt} from "./lands-map.js";
 import {GLTFLoader} from "./vendor/GLTFLoader.js";
 import {mergeGeometries} from "./vendor/BufferGeometryUtils.js";
 import {study,model,parts} from "./lands-models.js";
@@ -56,6 +58,17 @@ export function street(scene,refresh) {
     glass=new T.MeshStandardMaterial({color:0x68818e,transparent:true,opacity:.24,depthWrite:false,roughness:.16}),
     black=lit(0x07090b),warm=lit(0xffb85e,5),blue=lit(0x54dfff,4);
   const batches=new Map(),cube=new T.BoxGeometry(),pole=new T.CylinderGeometry(1,1,1,12);
+  let owner=scene;
+  function batch(next){
+    for(const [m,sets] of batches)sets.forEach((geos,k)=>{
+      if(!geos.length)return;
+      const group=mesh(mergeGeometries(geos),m,0,0,0);
+      group.castShadow=group.receiveShadow=!!k&&m.isMeshStandardMaterial&&!m.transparent;
+      geos.forEach(g=>g.dispose());
+    });
+    batches.clear();
+    owner=next||scene;
+  }
   // Bake non-repeating UV offsets into shared draw calls. Keep shop shadow
   // casters separate from the surrounding blocks and skyline.
   function solid(geo,m,x,y,z,w,h,d,ry=0,rx=0,rz=0) {
@@ -68,7 +81,7 @@ export function street(scene,refresh) {
       }
     }
     g.scale(w,h,d);g.rotateZ(rz);g.rotateX(rx);g.rotateY(ry);g.translate(x,y,z);
-    const inside=Math.abs(x)<5.6&&y<4.3&&z<.7;
+    const inside=owner===scene&&Math.abs(x)<5.6&&y<4.3&&z<.7&&z>-9.2;
     if(!batches.has(m))batches.set(m,[[],[]]);
     batches.get(m)[+inside].push(g);
   }
@@ -76,7 +89,7 @@ export function street(scene,refresh) {
   const cyl=(m,x,y,z,r,h,rx=0,rz=0)=>solid(pole,m,x,y,z,r,h,r,0,rx,rz);
   function mesh(geo,m,x,y,z,ry=0,rx=0,rz=0) {
     const o=new T.Mesh(geo,m);
-    o.position.set(x,y,z);o.rotation.set(rx,ry,rz,"YXZ");scene.add(o);return o;
+    o.position.set(x,y,z);o.rotation.set(rx,ry,rz,"YXZ");owner.add(o);return o;
   }
   function card(m,x,y,z,w,h,...angles) {
     return mesh(new T.PlaneGeometry(w,h),m,x,y,z,...angles);
@@ -90,30 +103,35 @@ export function street(scene,refresh) {
   function glow(x,y,z,color,w,h=w,a=.4) {
     const s=new T.Sprite(new T.SpriteMaterial({map:halo,color,blending:T.AdditiveBlending,
       depthWrite:false,transparent:true,opacity:a,fog:false}));
-    s.position.set(x,y,z);s.scale.set(w,h,1);scene.add(s);return s;
+    s.position.set(x,y,z);s.scale.set(w,h,1);owner.add(s);return s;
   }
   const shade=new T.MeshBasicMaterial({color:0,map:halo,transparent:true,opacity:.95,depthWrite:false});
-  function shadow(x,y,z,w,d) { card(shade,x,y+.004,z,w,d,0,-half); }
+  function shadow(x,y,z,w,d) { return card(shade,x,y+.004,z,w,d,0,-half); }
   const props=[];
   function prop(name,x,y,z,ry=0,scale=1,rx=0,rz=0) {
-    props.push({name,x,y,z,ry,scale,rx,rz});
+    props.push({name,x,y,z,ry,scale,rx,rz,parent:owner});
   }
-  new GLTFLoader().load("/lands-art/props.glb",({scene:library})=>{
-    for(const {name,x,y,z,ry,scale,rx,rz} of props) {
-      const o=library.children.find(c=>c.name===name).clone();
+  for(const file of ["props","districts"])new GLTFLoader().load("/lands-art/"+file+".glb",({scene:library})=>{
+    for(const {name,x,y,z,ry,scale,rx,rz,parent} of props) {
+      const source=library.children.find(c=>c.name===name);
+      if(!source)continue;
+      const o=source.clone();
       const b=new T.Box3();
       const holder=new T.Group();holder.add(o);holder.rotation.set(rx,ry,rz,"YXZ");
       holder.scale.setScalar(scale);b.setFromObject(holder,true);
       const center=b.getCenter(new V());
       holder.position.set(x-center.x,y-b.min.y,z-center.z);
-      const inside=z<0&&Math.abs(x)<5.3;
+      const inside=parent===scene&&z<0&&z>-9&&Math.abs(x)<5.3;
       holder.traverse(c=>{
         if(!c.isMesh)return;
         c.castShadow=inside;c.receiveShadow=inside;
       });
-      scene.add(holder);
+      parent.add(holder);
       const size=b.getSize(new V());
-      if(y<1.1) shadow(x,y,z,size.x*2.2,size.z*2.4);
+      if(y<1.1){
+        const shade=shadow(x,y,z,size.x*2.2,size.z*2.4);
+        parent.add(shade);
+      }
     }
     refresh(true);
   },undefined,()=>console.warn("Workshop tools unavailable"));
@@ -145,7 +163,7 @@ export function street(scene,refresh) {
   }
 
   const roadMaterial=mat(0x697786,"asphalt_02",3,0,.43);
-  const road=card(roadMaterial,0,-.106,4.5,102,9,0,-half);
+  const road=card(roadMaterial,0,-.106,4.5,102,130,0,-half);
   const uv=road.geometry.attributes.uv;
   for(let i=0;i<4;i++)uv.setXY(i,uv.getX(i)*29,uv.getY(i)*2.6);
   road.receiveShadow=true;
@@ -156,7 +174,7 @@ export function street(scene,refresh) {
   for(const side of [1,-1]) {
     const front=side>0?0:9;
     const Z=n=>front+n*side;
-    for(let i=-28;i<=28;i++){
+    for(let i=-18;i<=18;i++){
       const x=i*1.45;
       box(cement,x,-.13,Z(.74),1.442,.25,1.54);
       box(dark,x,-.081,Z(1.58),1.43,.17,.18);
@@ -165,8 +183,8 @@ export function street(scene,refresh) {
         for(let k=-6;k<=6;k++)box(trim,x+k*.052,-.094,Z(1.86),.014,.01,.3);
       }
     }
-    for(let i=-4;i<=4;i++) {
-      const x=i*10.8,shop=!i&&side>0,height=22+rand()*25;
+    for(let i=-2;i<=2;i++) {
+      const x=i*10.8,shop=!!buildingAt(i,0,side),height=22+rand()*25;
       const wall=i%3===0?brick:i%3===1?dark:cement;
       box(wall,x,4.45+height/2,Z(-5.35),10.79,height,10.5);
       if(!shop) {
@@ -220,7 +238,7 @@ export function street(scene,refresh) {
   }
   for(const s of [-1,1]) {
     for(let j=0;j<22;j++) {
-      const height=15+rand()*41,z=rand()*45-18,x=s*(36+rand()*29);
+      const height=15+rand()*41,z=rand()*45-18,x=s*(42+rand()*29);
       box(dark,x,height/2,z,6,height,8);
       for(let k=0;k<height/1.6;k++)if(rand()<.52)
         box(lit(panes[5+k%3],1.3),x-3*s,k*1.6,z,.06,.28,4);
@@ -244,7 +262,7 @@ export function street(scene,refresh) {
     [11,7.86,"深夜食堂",0xff305e,4.23],[-10,7.7,"市場通り",0x21e0ed,5],[20,1.3,"ホテル",0xf94154,5.3],
     [-16,1.35,"質屋",0xf7403f,5.58],[24,7.68,"電気商会",0x78ecff,6]]) blade(text,x,y,z,.87,4.13,col);
   prop("fire_hydrant",-6.9,0,1.21,.5);
-  for(const x of [-4.42,4.42,8.6,-10,11,-12]) {
+  for(const x of [-4.42,4.42,8.6,-12]) {
     cyl(steel,x,.37,1.3,.092,.75);cyl(iron,x,.09,1.3,.158,.19);
     cyl(brass,x,.68,1.3,.102,.11);shadow(x,0,1.3,.94,.87);
   }
@@ -253,7 +271,7 @@ export function street(scene,refresh) {
   // A loading dock and a late counter opposite the workshop. Keep the
   // walkable path continuous, with curbs and barriers at the far ends.
   for(const s of [-1,1]){
-    for(let j=0;j<5;j++)prop("concrete_road_barrier",s*21.68,-.099,1.25+1.64*j,half+.08*Math.sin(j));
+    for(let j=0;j<5;j++)prop("concrete_road_barrier",s*30.41+j*1.49-3,-.099,s>0?45:-36,.04*Math.sin(j));
     prop("industrial_storage_cart",s*15.13,0,.72,s*.08);
     prop("barrel_03",s*13.74,0,.81,s*.34);
     prop("barrel_03",s*14.19,0,1.06,-s*.08,.77);
@@ -510,13 +528,10 @@ export function street(scene,refresh) {
     for(const s of [-1,1])box(j%2?pine:oak,-3.14+s*w*.5,1.34,-1.26,.061,2.68,.105+j*.043);
     box(j%2?pine:oak,-3.14,2.68+j*.047,-1.26,w+.19,.061,.106+j*.047);
   }
-  for(const [m,sets] of batches)sets.forEach((geos,k)=>{
-    if(!geos.length)return;
-    const group=mesh(mergeGeometries(geos),m,0,0,0);
-    group.castShadow=group.receiveShadow=!!k&&m.isMeshStandardMaterial&&!m.transparent;
-    geos.forEach(g=>g.dispose());
-  });
-  batches.clear();
+  batch(null);
+  const city=districts({scene,box,cyl,prop,glow,sign,shadow,lit,mat,rand,card,batch,
+    cement,brick,dark,rust,glass,iron,steel,brass,trim,oak,pine,walnut,shutter,warm,black,blue});
+  batch(null);
   const stations=[
     ["bench","Joinery bench", -1.3,1.06,-3.45, -.95,-1.98,1.63,1.12],
     ["bend","Bending jig",-3.46,1.34,-6.78, -3.01,-5.33,1.97,1],
@@ -529,10 +544,11 @@ export function street(scene,refresh) {
     ["rack","Timber rack",4.55,1.66,-3.5, 4.11,-1.62,.64,2.87],
   ].map(([id,name,x,y,z,a,b,w,h])=>{
     const pos=new V(x,y,z),eye=new V(a,1.59,b);
-    return {id,name,pos,eye,bounds:new T.Box3().setFromCenterAndSize(pos,new V(w,h,id==="rack"?2.88:.68))};
+    return {id,name,pos,eye,place:"workshop",bounds:new T.Box3().setFromCenterAndSize(pos,new V(w,h,id==="rack"?2.88:.68))};
   });
+  stations.push(...city.stations);
   const timer=installWork(scene,stations,monitor,refresh,texture("rough_wood"));
-  return {stations,road,wet,timer,glow};
+  return {stations,road,wet,timer,glow,city};
 }
 
 // Render a real local still or a printed excerpt at each occupied station.
@@ -554,10 +570,18 @@ function installWork(scene,stations,tv,refresh,grain) {
       case "bench":print.position.set(-.69,.926,-3.77);print.rotation.set(-half,0,-.16);break;
       case "bend":print.position.set(-2.915,.927,-6.62);print.rotation.set(-half,0,.17);break;
     }
+    if(s.print){
+      const [x,y,z,ry,rx,w,h]=s.print;
+      print.position.set(x,y,z);print.rotation.set(rx,ry,0,"YXZ");print.scale.set(w,h,1);
+      if(s.screen){
+        print.material.dispose();
+        print.material=new T.MeshBasicMaterial();
+      }
+    }
     print.receiveShadow=true;print.visible=false;scene.add(print);
     const dot=new T.Mesh(new T.SphereGeometry(.018,10,8),amber);
     dot.position.copy(id==="screen"?new V(-.957,1.14,-7.85):print.position);
-    if(id!=="screen")dot.position.add(new V(-.218,.145,.008).applyQuaternion(print.quaternion));
+    if(id!=="screen")dot.position.add(new V(-print.scale.x*.45,print.scale.y*.41,.008).applyQuaternion(print.quaternion));
     dot.visible=false;scene.add(dot);
     s.show=(item)=>{
       const face=id==="screen"?tv:print;
@@ -601,7 +625,7 @@ function installWork(scene,stations,tv,refresh,grain) {
           y+=dy+17;
         }
       });
-      face.material.color.setScalar(face===tv?1.1:.65);
+      face.material.color.setScalar(face===tv||s.screen?1.1:.65);
       face.material.map=map;
       const frames=item.stills||[];
       s.next=i=>{
@@ -611,7 +635,7 @@ function installWork(scene,stations,tv,refresh,grain) {
           if(face.material.map!==map)return;
           const c=map.image.getContext("2d"),k=Math.min(752/img.width,556/img.height);
           const w=k*img.width,h=k*img.height;
-          c.fillStyle=face===tv?"#06101a":"#e7dec5";c.fillRect(0,0,768,576);
+          c.fillStyle=face===tv||s.screen?"#06101a":"#e7dec5";c.fillRect(0,0,768,576);
           c.drawImage(img,(768-w)/2,(576-h)/2,w,h);
           if(face===tv) {
             c.fillStyle="rgba(0,0,0,.23)";
@@ -625,10 +649,12 @@ function installWork(scene,stations,tv,refresh,grain) {
     };
   }
   let last=0;
-  const screen=stations.find(s=>s.id==="screen");
-  return t=>{
-    if(t-last>5&&screen.item?.stills.length>1&&!reduced) {
-      last=t;screen.next(screen.frame+1);
+  const screens=stations.filter(s=>s.id==="screen"||s.screen);
+  return (t,pos)=>{
+    if(t-last>5&&!reduced) {
+      last=t;
+      for(const screen of screens)if(screen.item?.stills.length>1&&screen.pos.distanceTo(pos)<13)
+        screen.next(screen.frame+1);
     }
   };
 }

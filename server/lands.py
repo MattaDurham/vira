@@ -309,7 +309,7 @@ def _media(con, seq, query):
                 match=_excerpt(text, query), tags=[], images=[])
 
 
-def _matches(con, spec, expression, kind, query):
+def _matches(con, spec, expression, kind, query, sample=False):
     """Yield one lightweight row per result, with a matching chunk as evidence."""
     if spec:
         if expression:
@@ -338,7 +338,9 @@ def _matches(con, spec, expression, kind, query):
                     "SELECT path,title,mtime FROM notes WHERE path GLOB 'wiki/*.md'"):
                 if path in seen or not _visible(spec, path):
                     continue
-                tags = _wiki_tags(spec["root"], path, mtime)
+                # The entrance is a curated sample. A cold launch should not
+                # reopen every Markdown file merely to populate nine counters.
+                tags = () if sample else _wiki_tags(spec["root"], path, mtime)
                 if _contains(" ".join(tags), terms) or _contains(title or "", terms):
                     yield "note", path, None, title or path, mtime, False
     else:
@@ -490,7 +492,7 @@ def _explore(q, kind, page, near, overview, query_vector):
                             results.append((-score, sid, k, key, chunk))
                     continue
                 for rank, (k, key, chunk, title, date, frame) in enumerate(_matches(
-                        con, spec, expression, kind, "carpentry" if overview else q)):
+                        con, spec, expression, kind, "carpentry" if overview else q, sample=workshop)):
                     if overview:
                         counts["carpentry"] += 1
                         continue

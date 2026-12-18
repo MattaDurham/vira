@@ -5722,7 +5722,8 @@ def api_lands(q: str = "", kind: str = "all", page: int = 0,
               near: str = "", overview: bool = False):
     if kind not in ("all", *lands.KINDS) or len(q) > 160 or len(near) > 4096:
         raise HTTPException(400, "Invalid World search")
-    return JSONResponse(lands.explore(q, kind, page, near, overview),
+    result = lands.explore(q, kind, page, near, overview)
+    return JSONResponse(landroutes.landgraph.locate(result, q),
                         headers={"Cache-Control": "private, no-store"})
 
 

@@ -512,7 +512,33 @@ def _ranked(con, sources, place, terms, label, kind, related, year):
         WHERE {' AND '.join(filters)} GROUP BY n.id ORDER BY {rank},n.id""", args).fetchall()
 
 
-def discover(place="", query="", label="", related="", kind="all", page=0, year=None):
+def locate(result, query=""):
+    """Add city directions without substituting evidence from another match."""
+    if not result.get("items") or not DB.exists():
+        return result
+    terms = concepts(query)
+    try:
+        with lands._open(DB) as con:
+            sources = _active(con)
+            for item in result["items"]:
+                try:
+                    sid, rel = _identity(item["key"], sources)
+                except (ValueError, KeyError, OSError):
+                    continue
+                row = con.execute("SELECT id,moment FROM nodes WHERE src=? AND rel=?", (sid,rel)).fetchone()
+                if not row:
+                    continue
+                facets = _hints(con, row[0])
+                item.update(facets=facets, moment=row[1])
+                if facets:
+                    winner = next((f for f in facets if f["term"] in terms),facets[0])
+                    item["address"] = winner["place"]
+    except (sqlite3.Error, OSError):
+        pass  # Original library search is usable during the first build.
+    return result
+
+
+def discover(place="", query="", label="", related="", kind="all", page=0, year=None, key=""):
     """Browse a place or follow a path across it using indexed evidence."""
     if (place and place not in PLACES) or kind not in ("all", *lands.KINDS):
         raise ValueError("Invalid city selection")
@@ -539,7 +565,15 @@ def discover(place="", query="", label="", related="", kind="all", page=0, year=
                 return dict(empty, links=links)
         if query and not terms:
             return empty
-        rows = _ranked(con, sources, place, terms, label.casefold(), kind, seed, year)
+        if key:
+            sid, rel = _identity(key, sources)
+            row = con.execute("SELECT * FROM nodes WHERE src=? AND rel=?", (sid,rel)).fetchone()
+            if not row or not any((not place or f["place"] == place) and
+                                  (not terms or f["term"] in terms) for f in _hints(con, row["id"])):
+                return empty
+            rows = [row]
+        else:
+            rows = _ranked(con, sources, place, terms, label.casefold(), kind, seed, year)
         page = max(0,min(page,(len(rows)-1)//lands.PAGE))
         items, warnings = [], []
         for row in rows[page*lands.PAGE:(page+1)*lands.PAGE]:

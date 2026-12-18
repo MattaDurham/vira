@@ -1,4 +1,5 @@
 /* Static shadow atlas, planar wet street, rain and a small HDR finishing pass. */
+import {nearestStreet,roomAt} from "./lands-map.js";
 import * as T from "./vendor/three.module.js";
 
 export function atmosphere(renderer,scene,set) {
@@ -7,8 +8,9 @@ export function atmosphere(renderer,scene,set) {
   scene.add(new T.HemisphereLight(0x779bc9,0x987158,.77));
   const sky=new T.DirectionalLight(0x7abcdc,.72);
   sky.position.set(-6,14,2);scene.add(sky);
+  const emitters=set.city.lights;
   function point(color,x,y,z,i,d) {
-    const a=new T.PointLight(color,i,d,2);a.position.set(x,y,z);scene.add(a);
+    emitters.push([x,y,z,color,i,d]);
   }
   point(0xff7d35,0,2.66,.87,26,7.3);
   point(0xff541c,-4.5,2.99,1.61,18,6);
@@ -18,6 +20,21 @@ export function atmosphere(renderer,scene,set) {
   point(0xffc179,2.73,2.46,-3.4,10,5.9);
   point(0xffbe7c,.36,2.7,-7.07,21,6.9);
   point(0xffad56,-3.64,2.41,-6.28,15,5.7);
+  // Keep a constant number of uniforms. Closer lights replace distant
+  // lights only where their radius has already attenuated them.
+  const local=Array.from({length:9},()=>{
+    const light=new T.PointLight(0,0,1,2);scene.add(light);return light;
+  });
+  const sources=emitters.map(([x,y,z,c,i,d])=>({pos:new T.Vector3(x,y,z),c,i,d}));
+  function illuminate(pos){
+    for(const l of sources)l.distance=l.pos.distanceTo(pos)/l.d;
+    sources.sort((a,b)=>a.distance-b.distance);
+    local.forEach((light,k)=>{
+      const item=sources[k];
+      light.color.setHex(item.c);light.intensity=item.i;light.distance=item.d;
+      light.position.copy(item.pos);
+    });
+  }
   const lamp=new T.SpotLight(0xffcb86,22,7.8,1.27,.72);
   lamp.position.set(-1.51,2.42,-3.53);lamp.target.position.set(-1.52,0,-3.48);
   lamp.castShadow=true;lamp.shadow.mapSize.set(1536,1536);
@@ -138,8 +155,12 @@ export function atmosphere(renderer,scene,set) {
       s.material.opacity=.17*Math.sin(Math.PI*age);s.scale.setScalar(.56+age*3.8);
     }
     const pos=camera.position;
-    scene.fog.density=.023+.026*T.MathUtils.smoothstep(pos.z,-4,1);
-    if(changed && (pos.z>-.3||camera.getWorldDirection(aim).z>-.78)) {
+    const active=roomAt(pos.x,pos.z),lane=nearestStreet(pos.z);
+    rain.position.z=lane;rain.position.x=pos.x;
+    set.city.update(pos,t);
+    illuminate(pos);
+    scene.fog.density=active?.024:.046;
+    if(changed && (!active||camera.getWorldDirection(aim).z*active.side>-.78)) {
       reflected.copy(camera);camera.getWorldDirection(aim).add(pos);
       reflected.position.y=-pos.y-.212;reflected.lookAt(aim.x,-aim.y-.212,aim.z);
       road.visible=rain.visible=false;

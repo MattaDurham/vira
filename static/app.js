@@ -22108,7 +22108,13 @@ $("#routine-add-btn")?.addEventListener("click", () => routineForm(null));
 const DESKTOP_MQ = window.matchMedia("(min-width: 1100px)");
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const isDesktop = DESKTOP_MQ.matches;
-DESKTOP_MQ.addEventListener("change", () => location.reload());
+DESKTOP_MQ.addEventListener("change", () => {
+  // A running world can resize in place. Preserve its camera, route and
+  // unsaved studio work across fullscreen and preview layout changes.
+  const world = $("#lands-stage");
+  if (world?.dataset.ready && world.getClientRects().length) return;
+  location.reload();
+});
 
 // ---------- applications (the job-application front door) ----------
 // Roles come from the careers-teardown corpora (fit-scored); star/comment/

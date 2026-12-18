@@ -36,12 +36,12 @@ def refresh():
 
 @router.get("/discover")
 def discover(place: str = "", q: str = "", label: str = "", related: str = "",
-             kind: str = "all", page: int = 0, year: int | None = None):
-    if len(q)>400 or len(label)>64 or len(related)>4096 or not any((place,q,label,related)):
+             kind: str = "all", page: int = 0, year: int | None = None, key: str = ""):
+    if len(key)>4096 or len(q)>400 or len(label)>64 or len(related)>4096 or not any((place,q,label,related)):
         raise HTTPException(400, "Choose a district, idea, year within the archive, or related save.")
     try:
         with admission.cpu("Explore city"):
-            return _private(landgraph.discover(place, q, label, related, kind, page, year))
+            return _private(landgraph.discover(place, q, label, related, kind, page, year, key))
     except (ValueError, OverflowError, KeyError) as error:
         raise HTTPException(400, "Invalid city selection.") from error
     except sqlite3.Error as error:
@@ -78,7 +78,7 @@ def picture(body: Photo):
     if vector is None:
         raise HTTPException(503,"Local visual search is unavailable.")
     with admission.cpu("Compare picture"):
-        return _private(lands._visual(landgraph._sources(), "visual", vector, body.kind, body.page))
+        return _private(landgraph.locate(lands._visual(landgraph._sources(), "visual", vector, body.kind, body.page)))
 
 
 class Selection(BaseModel):

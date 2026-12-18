@@ -1,0 +1,114 @@
+/* City directory and journeys. A search is temporary. The street plan stays put. */
+import {places,byId,districts,streets,streetNames} from "./lands-map.js";
+
+export const json=(data,method="POST")=>({method,headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,openStudio}){
+  let city={},busy;
+  async function update(){
+    if(!busy)busy=api("/api/lands/city").then(d=>city=d)
+      .catch(()=>city={warning:"City index unavailable."}).finally(()=>busy=null);
+    return busy;
+  }
+  update();
+  function selection(id){
+    if(id==="workshop")return {near:"workshop",q:"carpentry"};
+    if(id==="gallery")return {place:id,label:city.topics?.[0]?.label||""};
+    return {place:id};
+  }
+  function map(initial){
+    sheet("City map");
+    const {state,current,entries,explore}=getState();
+    const line=el("div","land-bar"),grid=el("div","land-plan"),stop=el("section","land-stop");
+    const counts=new Map();
+    if(!explore)for(const i of entries)counts.set(i.address,1+(counts.get(i.address)||0));
+    let selected=initial||current||counts.keys().next().value||state.place||"workshop";
+    const title=el("span","",explore?"Choose a destination":"Stops with matches on this page glow in amber.");
+    line.append(title);
+    if(scene)line.append(button("Fly over city",()=>{close();scene.fly();}));
+    panel.append(line,grid,stop);
+    function select(p){
+      selected=p.id;
+      for(const b of grid.querySelectorAll("button"))b.setAttribute("aria-pressed",b.dataset.place===p.id);
+      const why=el("div");
+      why.append(el("small","",districts[p.district][0]+"   /   "+p.address),el("h2","",p.name));
+      const actions=el("div","land-actions");
+      stop.replaceChildren(why,actions);
+      const travel=(instant)=>{
+        close();
+        if(p.id==="studio"){openStudio();return;}
+        if(explore||!counts.has(p.id))go(selection(p.id),true,true);
+        scene?.travel(p.id,instant);
+      };
+      if(p.id==="studio")actions.append(button("Open projects",openStudio,"land-primary"));
+      else {
+        if(scene)actions.append(button("Walk there",()=>travel(false),"land-primary"),button("Drop in",()=>travel(true)));
+        actions.append(button("Browse saves",()=>go(selection(p.id),true,false,true)));
+      }
+      if(p.id==="gallery")topics(stop);
+    }
+    function draw(){
+      grid.replaceChildren();
+      for(const [j,z] of streets.entries()){
+        for(const dir of [1,-1]){
+          const row=el("div","land-block");
+          for(let i=-2;i<=2;i++){
+            const p=places.find(p=>p.street===z&&p.side===dir&&p.lot===i);
+            if(!p){row.append(el("span"));continue;}
+            const b=button(p.name,()=>select(p),"land-lot");
+            b.dataset.place=p.id;b.style.setProperty("--district","#"+p.color.toString(16).padStart(6,"0"));
+            const count=counts.get(p.id)||city.counts?.[p.id];
+            b.classList.toggle("match",counts.has(p.id));
+            b.append(el("small","",p.id===current?"You are here":count?count.toLocaleString()+(counts.has(p.id)?" found":" saves"):p.id==="gallery"?"By tag":p.id==="studio"?"Private":""));
+            row.append(b);
+          }
+          if(row.querySelector("button"))grid.append(row);
+          if(dir===1)grid.append(el("div","land-street-name",streetNames[j]));
+        }
+      }
+      select(byId[selected]||places[0]);
+    }
+    const status=el("div","land-bar");
+    panel.append(status);
+    function report(){
+      const when=city.updated?new Date(city.updated*1000).toLocaleString():"";
+      status.replaceChildren(el("small","",city.warning||(city.working?"Indexing your library…":"City index  ·  "+when)),
+        button("Refresh index",async()=>{
+          try{await api("/api/lands/refresh",{method:"POST"});await poll();}
+          catch{status.textContent="Could not refresh the index.";}
+        }));
+    }
+    async function poll(){
+      await update();
+      if(!grid.isConnected)return;
+      draw();report();
+      if(city.working)setTimeout(poll,6000);
+    }
+    draw();report();poll();
+  }
+  function topics(target){
+    const buttons=el("div","land-actions");
+    for(const t of city.topics||[])buttons.append(button(t.label+" · "+t.total,()=>go({place:"gallery",label:t.label})));
+    target.append(buttons.childElementCount?buttons:el("p","","Collections appear when at least three indexed notes share a tag."));
+  }
+  function related(item){
+    const facets=item.facets||[];
+    if(!facets.length)return;
+    const box=el("section","land-links");
+    box.append(el("h2","","Where this save belongs"));
+    const group=new Map();
+    for(const f of facets) {
+      if(!byId[f.place])continue;
+      if(!group.has(f.place)){
+        const row=el("div","land-actions");
+        row.append(el("strong","",byId[f.place].name));group.set(f.place,row);box.append(row);
+      }
+      const row=group.get(f.place);
+      const b=button(f.term+" · "+f.lane,()=>go({q:f.term,key:item.key,place:f.place,from:item.title}));
+      b.title="See the "+f.role+" in this source at "+byId[f.place].name;
+      row.append(b);
+    }
+    box.append(button("Follow shared ideas",()=>go({related:item.key,from:item.title})));
+    panel.append(box);
+  }
+  return {selection,map,topics,related,update};
+}

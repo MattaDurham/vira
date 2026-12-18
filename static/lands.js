@@ -2,6 +2,10 @@
 import {createScene, inspect} from "./lands-scene.js";
 import {study} from "./lands-models.js";
 
+import {byId} from "./lands-map.js";
+import {cityGuide,json} from "./lands-city.js";
+import {studios} from "./lands-studio.js";
+
 function el(tag, cls, text) {
   const n=document.createElement(tag);
   if(cls) n.className=cls;
@@ -42,10 +46,22 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   }
   const submit=button("Search",null,"land-primary");submit.type="submit";
   const mode=el("select");mode.setAttribute("aria-label","Search by");
-  for(const [value,name] of [["","Words"],["meaning","Meaning"],["visual","Visual"]]) {
+  for(const [value,name] of [["ideas","Ideas"],["","Words"],["meaning","Meaning"],["visual","Visual"]]) {
     const o=el("option","",name);o.value=value;mode.append(o);
   }
-  bar.append(input,filter,mode,submit);
+  const photo=el("input");photo.type="file";photo.accept="image/png,image/jpeg,image/webp";photo.hidden=true;
+  photo.onchange=async()=>{
+    const file=photo.files[0];photo.value="";
+    if(!file)return;
+    try {
+      const bitmap=await createImageBitmap(file);
+      const c=el("canvas"),scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));
+      c.width=Math.max(1,Math.round(bitmap.width*scale));c.height=Math.max(1,Math.round(bitmap.height*scale));
+      c.getContext("2d").drawImage(bitmap,0,0,c.width,c.height);bitmap.close();
+      go({image:c.toDataURL("image/jpeg",.91),kind:filter.value==="link"?"all":filter.value});
+    } catch {message.textContent="Choose a JPEG, PNG or WebP picture.";}
+  };
+  bar.append(input,filter,mode,submit,button("Use photo",()=>photo.click()),photo);
   const nav=el("div","land-tools"),panel=el("div","land-panel");
   const message=el("div","land-message");message.setAttribute("role","status");
   const prompt=el("div","land-prompt"),inspectButton=button(""),demo=button(""),another=button("Next save");
@@ -54,7 +70,15 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   prompt.hidden=panel.hidden=true;
   const pinKey="vira-lands-destinations";
   let pins=lsGet(pinKey,[]),state={},history=[],entries=[],scene,cleanup,token=0,controller;
-  let response={},spots=[];
+  let response={},spots=[],current=null,guide,studio;
+  const exploring=()=>workshop()||!!(state.place&&!state.key&&!state.q&&!state.related);
+  const openStudio=()=>studio.open();
+  function arrive(id){
+    current=id;
+    if(!id||!exploring())return;
+    if(id==="studio"){studio.visit();return;}
+    if(id!==(workshop()?"workshop":state.place))go(guide.selection(id),false,true);
+  }
   if(!Array.isArray(pins)) pins=[];
   const home={q:"carpentry",near:"workshop"};
   const workshop=()=>state.near==="workshop";
@@ -79,7 +103,8 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   });
   full.title="Toggle fullscreen";full.setAttribute("aria-label",full.title);
   full.hidden=!document.fullscreenEnabled;
-  nav.append(find,reset,index,shuffle,sound,full);bar.append(button("Close",()=>toggleSearch(false)));
+  const map=button("Map",()=>guide.map()),projects=button("Studio",openStudio);
+  nav.append(find,reset,map,index,projects,shuffle,sound,full);bar.append(button("Close",()=>toggleSearch(false)));
   hud.append(nav,bar);
   root.replaceChildren(canvas,hud,prompt,message,help,panel);
   try {
@@ -94,12 +119,16 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
         scene.manipulate(spot);focus();
         demo.textContent=spot.open?"Restore":play;
       };
-    });
+    },arrive);
     spots=scene.stations;
   } catch(e) {
     canvas.hidden=shuffle.hidden=sound.hidden=true;
     console.warn("World renderer unavailable",e);
   }
+  const context={api,el,button,panel,sheet,close,go,scene,openStudio,
+    getState:()=>({state,current,entries,explore:exploring()}),detail,prepare,
+    dispose:fn=>cleanup=fn};
+  guide=cityGuide(context);studio=studios(context);
   const dismiss=()=>{help.hidden=true;};
   canvas.addEventListener("pointerdown",dismiss);
   canvas.addEventListener("keydown",dismiss);
@@ -126,6 +155,10 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
     }
   }
   function placeName(s) {
+    if(s.image)return "Similar pictures";
+    if(s.related)return "Connected to "+s.from;
+    if(s.place)return byId[s.place].name+(s.label?" · "+s.label:s.q?" · "+s.q:"");
+    if(s.near==="ideas")return s.q;
     if(s.home||s.near==="workshop")return "Carpentry workshop";
     if(s.near && !["visual","meaning"].includes(s.near)) return (s.near.startsWith("i:")||s.near.startsWith("p:")?"Visually similar to ":"Related to ")+s.from;
     if(s.q==="carpentry" && !s.near && s.kind==="all") return "Carpentry Land";
@@ -152,12 +185,20 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
     if(history.length)actions.append(button("Back",()=>go(history.pop(),false)));
     if(!workshop())actions.append(button("Workshop",()=>go(home)));
     else actions.append(button("All carpentry",()=>go({q:"carpentry"})));
-    if(scene)actions.append(enter,button("Street",()=>{close();scene.reset();}),
-      button("Fly along street",()=>{close();scene.fly();}));
+    if(scene)actions.append(workshop()?enter:button("Map",()=>guide.map()),button("Street",()=>{close();scene.reset();}),
+      button("Fly over city",()=>{close();scene.fly();}));
+    if(workshop())actions.append(button("Workshop collection",()=>go({place:"workshop"})));
+    if(state.place==="archives"){
+      const year=el("input");year.type="number";year.placeholder="Year";year.min=1;year.max=9999;
+      year.setAttribute("aria-label","Year");year.value=state.year||"";
+      actions.append(year,button("Show year",()=>go({place:"archives",year:year.value})));
+    }
+    if(state.place==="gallery")guide.topics(panel);
+    if(state.related)for(const term of response.terms||[])actions.append(button(term,()=>go({related:state.related,from:state.from,q:term})));
     if(!document.body.classList.contains("lands-window"))
       actions.append(link("Open in own window","/lands.html"));
     actions.append(button("Saved places",savedList));
-    if(state.q&&!workshop()&&!pins.some(p=>placeName(p)===placeName(state))){
+    if(state.q&&!state.key&&!state.related&&!workshop()&&!pins.some(p=>placeName(p)===placeName(state))){
       actions.append(button("Save place",()=>{pins.push({...state,page:0});lsSet(pinKey,pins);savedList();}));
     }
     panel.append(actions);
@@ -180,9 +221,10 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
       }
       const info=el("span","",item.title);
       if(!item.thumb&&item.match)info.append(el("small","land-snippet",item.match));
+      if(item.reason)info.append(el("small","land-snippet",item.reason+" · "+item.lane));
       b.append(info,el("small","",kindName(item)));
       row.append(b);
-      if(s)row.append(button("Visit "+s.name,()=>reveal(s,item)));
+      if(s)row.append(button("Visit "+(s.place==="workshop"?s.name:byId[s.place].name),()=>reveal(s,item)));
       panel.append(row);
     }
   }
@@ -205,7 +247,10 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
     }
     main.append(side);
     const actions=el("div","land-actions");
-    if(spot?.queue.length>1){
+    let selectedFrame="";
+    actions.append(button("Bring to studio",()=>studio.bring({key:item.key,frame:selectedFrame,annotation:item.thumb?"":item.match||""}),"land-primary"));
+    if(item.reason)side.append(el("small","",byId[item.address]?.name+" · "+item.reason+" · "+item.lane));
+    if(spot?.queue?.length>1){
       const group=spot.queue;
       const next=group[(group.indexOf(item)+1)%group.length];
       actions.append(button("Next at "+spot.name,()=>{
@@ -230,6 +275,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
       function select(i) {
         current=(i+item.images.length)%item.images.length;
         const im=item.images[current],img=el("img");
+        selectedFrame=im.path;
         img.alt=im.label||im.caption||"Saved frame";img.src=asset(im.path);
         img.onerror=()=>img.replaceWith(el("p","","Frame unavailable."));
         const why=im.matched?"Caption match":item.visualMatch&&current===0?"Visual match":
@@ -254,27 +300,40 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
       for(const tag of item.tags) tags.append(button(tag,()=>go({q:tag,kind:"all"})));
       panel.append(tags);
     }
+    guide.related(item);
   }
-  function render(d) {
+  function prepare(item,searching=true) {
+    item.byline=kindName(item);
+    const textOnly=item.station==="desk"||["speech","message"].includes(item.lane)||(
+      searching&&["note","video"].includes(item.kind)
+      && !item.images?.[0]?.matched&&!item.visualMatch&&!["caption","ocr","collection"].includes(item.lane));
+    item.thumb=textOnly?"":thumb(item);
+    item.stills=[];
+    if(item.thumb){
+      if(mediaKind(item))item.stills.push({src:item.thumb});
+      else item.images.forEach((im,index)=>{
+        if(!searching||im.matched||(item.visualMatch&&!index))
+          item.stills.push({src:asset(im.path,true),index});
+      });
+    }
+    return item;
+  }
+  function render(d,silent,forceList) {
     response=d;
     entries=d.items||[];
-    spots.forEach(s=>{s.queue=[];s.visited=false;});
     for(const item of entries){
-      item.byline=kindName(item);
-      const searching=state.q||state.near;
-      const textOnly=item.station==="desk"||(
-        searching&&["note","video"].includes(item.kind)
-        && !item.images?.[0]?.matched && !item.visualMatch);
-      item.thumb=textOnly?"":thumb(item);
-      item.stills=[];
-      if(item.thumb){
-        if(mediaKind(item))item.stills.push({src:item.thumb});
-        else item.images.forEach((im,index)=>{
-          if(!searching||im.matched||(item.visualMatch&&!index))
-            item.stills.push({src:asset(im.path,true),index});
-        });
-      }
+      prepare(item,!!(state.q||state.near||state.image||item.lane));
+      const id=workshop()?"workshop":state.place||item.address||(mediaKind(item)?"archives":"gallery");
+      item.address=id;
       if(!scene)continue;
+      if(id!=="workshop"){
+        const options=spots.filter(s=>s.place===id);
+        if(options.length) {
+          options.sort((a,b)=>a.queue.length-b.queue.length||Number(b.screen)-Number(a.screen));
+          options[0].queue.push(item);
+        }
+        continue;
+      }
       const studyName=study(item)?.[1]||"";
       const location=item.station||(/bend/i.test(studyName)?"bend":
         /joint|tenon|joinery/i.test(studyName+" "+item.title)?"bench":
@@ -286,31 +345,36 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
       const s=spots.find(s=>s.id===location);
       s.queue.push(item);
     }
-    for(const s of spots)s.show(s.queue[0]);
+    for(const s of spots)if(s.queue.length)s.show(s.queue[0]);
+    scene?.highlight(exploring()?[]:entries.map(i=>i.address));
     scene?.show();
     shuffle.hidden=!scene||!entries.length;
     find.textContent="Search  /";
     find.onclick=()=>toggleSearch(true);
-    reset.hidden=workshop();reset.textContent=placeName(state)+"  ×";
-    index.textContent=workshop()?"Index":"Results · "+(d.total||0);
+    reset.hidden=exploring();reset.textContent=placeName(state)+"  ×";
+    index.textContent=workshop()?"Index":exploring()?placeName(state):"Results · "+(d.total||0);
     message.textContent="";
     if(!entries.length){
       message.textContent=d.warnings?.join(" ")||(workshop()?"No indexed carpentry yet. Try Search.":"No matches. Try a different search.");
     }
-    if(!scene||(!workshop()&&entries.length)||!panel.hidden)list();
+    if(!scene||forceList||(!workshop()&&!silent&&panel.hidden))list();
   }
-  async function go(next,push=true) {
+  async function go(next,push=true,silent=false,forceList=false) {
     if(!panel.hidden)close();
     if(!bar.hidden)toggleSearch(false);
-    if(push&&Object.keys(state).length) history.push(state);
+    if(push&&Object.keys(state).length){
+      history.push(state);
+      if(history.length>20)history.shift();
+    }
     state={q:"",kind:"all",page:0,near:"",...next};
     filter.value=state.kind;input.value=workshop()?"":state.q;
     find.textContent="Search  /";find.onclick=()=>toggleSearch(true);
     reset.hidden=shuffle.hidden=true;
     entries=[];response={};
-    for(const s of spots){s.queue=[];s.show(null);}
+    for(const s of spots){s.queue=[];s.visited=false;if(s.item)s.show(null);}
+    scene?.highlight([]);
     scene?.show();
-    mode.value=["visual","meaning"].includes(state.near)?state.near:"";
+    mode.value=["visual","meaning","ideas"].includes(state.near)?state.near:exploring()?"ideas":"";
     const id=++token;
     controller?.abort();controller=new AbortController();
     message.textContent=workshop()?"Finding workshop saves…":state.near?"Comparing indexed material…":"Searching your library…";
@@ -319,13 +383,27 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
     try {
       // A restored desktop can be loading thousands of thumbnails at once.
       const options={signal:controller.signal,priority:"high"};
-      const loadPage=()=>api("/api/lands?"+params,options);
+      const loadPage=async()=>{
+        if(next.image)return api("/api/lands/picture",{...options,...json({image:next.image,kind,page})});
+        if(state.place||state.related||near==="ideas"){
+          const graph=new URLSearchParams({kind,page,q});
+          for(const k of ["key","year","label","place","related"])if(state[k]&&state[k]!=="gallery")graph.set(k,state[k]);
+          if(state.place==="gallery"&&!state.label&&!q)return api("/api/lands?"+params,options);
+          const result=await api("/api/lands/discover?"+graph,options);
+          if(near!=="ideas"||result.total||id!==token)return result;
+          params.set("near","");
+          const words=await api("/api/lands?"+params,options);
+          if(words.total||id!==token)return words;
+          params.set("near","meaning");
+        }
+        return api("/api/lands?"+params,options);
+      };
       const data=await loadPage().catch(error=>{
         if(id!==token || !String(error).includes("no CPU slot")) throw error;
         message.textContent="Library busy. Retrying…";
         return loadPage();
       });
-      if(id===token)render(data);
+      if(id===token)render(data,silent,forceList);
     } catch(e) {
       if(id!==token) return;
       message.replaceChildren(document.createTextNode("Could not load this search. "),button("Retry",()=>go(state,false)));
@@ -334,8 +412,8 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   }
   function search() {
     const q=input.value.trim(),kind=filter.value;
-    if(mode.value&&!q) {input.focus();message.textContent="Enter a search description.";return;}
-    go(!q&&kind==="all"?home:{q,kind,near:mode.value});
+    if(mode.value&&mode.value!=="ideas"&&!q) {input.focus();message.textContent="Enter a search description.";return;}
+    go(!q&&kind==="all"?home:{q,kind,near:q?mode.value:""});
   }
   bar.onsubmit=e=>{e.preventDefault();search();};
   filter.onchange=()=>search();
@@ -351,7 +429,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
       if(!panel.hidden)close();
       else if(!bar.hidden)toggleSearch(false);
       else if(!workshop())go(home);
-    }else if(e.key==="/"&&e.target!==input){
+    }else if(e.key==="/"&&!e.target.closest("input,textarea,select")){
       e.preventDefault();e.stopPropagation();close();toggleSearch(true);
     }
   });

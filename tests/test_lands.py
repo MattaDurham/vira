@@ -121,6 +121,12 @@ class Lands(unittest.TestCase):
             self.assertTrue(image["matched"], place)
             self.assertEqual(image["at"], "01:00")
             self.assertEqual(image["path"], self.b)
+        identified = landgraph.locate({"items":[dict(key=places["office"]["key"])]},"pricing")
+        self.assertIn(identified["items"][0]["address"],{"office","exchange"})
+        ref = landgraph.discover(place="office", query="pricing", key=places["workshop"]["key"])
+        self.assertEqual([i["key"] for i in ref["items"]], [places["office"]["key"]])
+        self.assertFalse(any(i["matched"] for i in ref["items"][0]["images"]))
+        self.assertFalse(landgraph.discover(place="office",query="kerf",key=places["office"]["key"])["items"])
         self.assertEqual(landgraph.sync()["changed"], 0)
         self.assertEqual(landgraph.discover(label="workshop-design")["total"],1)
         with mock.patch.object(vault,"source_specs",return_value=[]):
