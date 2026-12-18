@@ -8,13 +8,11 @@ the same rules:
 
 - Engine changes belong in the chaska repo, not here.
 - The embedder is INJECTED: Vira routes image/text embedding through its own
-  ``localmodels`` SigLIP functions, so the model instance (and the torch-MPS
-  ``_infer_lock`` discipline) is shared with mediaindex rather than loaded a
-  second time.
+  ``localmodels`` SigLIP functions, shared with mediaindex on macOS.
 - The sidecar lives in the VAULT (``<vault>/.chaska``), chaska's own default,
   so a CLI build (``chaska build ~/TC-IL``) and this module see one atlas.
   All connected instances use the same configured vault sidecar.
-- Builds run OUT OF PROCESS (``python -m chaska build``): the projection is
+- Builds run OUT OF PROCESS (``python -m server.imageatlas``): the projection is
   minutes of pure-numpy work whose scatter-adds hold the GIL, exactly the
   class of CPU that starves the event loop (see admission.py). A child
   process has its own GIL, so a build can never stall a request.
@@ -55,7 +53,7 @@ class _ViraEmbedder:
     def embed_images(self, paths):
         try:
             from . import localmodels
-            return localmodels.siglip_embed_images([str(p) for p in paths])
+            return localmodels.siglip_embed_images(paths)
         except Exception:
             return None                     # backend down = pause, never raise
 
@@ -224,7 +222,12 @@ def start_build(limit: int | None = None, vault: str = PRIMARY) -> dict:
             return {"started": False, "already": True,
                     "vault": _build["vault"]}
         _build["vault"] = vault
-        argv = [sys.executable, "-m", "chaska", "build", str(a.config.root)]
+        # The standalone CLI constructs its own model. Use our shared worker
+        # on macOS and keep the standalone backend (including CUDA) elsewhere.
+        if settings.IS_MAC:
+            argv = [sys.executable, "-u", "-m", "server.imageatlas", str(a.config.root)]
+        else:
+            argv = [sys.executable, "-m", "chaska", "build", str(a.config.root)]
         if limit:
             argv += ["--limit", str(int(limit))]
         _build["log"].clear()
@@ -373,8 +376,7 @@ def viewer_config_put(row: str, content, vid: str = PRIMARY) -> None:
 
 def embed_query(text: str = "", image_bytes: bytes | None = None):
     """A query vector, or None when no backend/atlas. Text queries embed
-    through the shared SigLIP instance (the _infer_lock lives inside
-    localmodels, so this is safe beside mediaindex's scene tick)."""
+    through the same SigLIP model used for indexing."""
     a = atlas()
     if a is None:
         return None
@@ -385,3 +387,28 @@ def embed_query(text: str = "", image_bytes: bytes | None = None):
         emb = a.embedder.embed_images([io.BytesIO(image_bytes)])
         return emb[0] if emb else None
     return None
+
+
+def _build_atlas(root, limit):
+    """Keep projection in a child but inject the same embedder as the viewer."""
+    engine = _ChaskaAtlas(root, embedder=_ViraEmbedder())
+    counts = engine.scan()
+    print(f"[scan] {counts['items']} images")
+    result = engine.embed_pending(limit=limit)
+    if result.get("backend") in ("none", "down"):
+        print("[embed] backend unavailable, preserving the previous export")
+        return 1
+    out = engine.build()
+    if "error" in out:
+        print(f"[build] {out['error']}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root")
+    parser.add_argument("--limit", type=int)
+    args = parser.parse_args()
+    sys.exit(_build_atlas(args.root, args.limit))

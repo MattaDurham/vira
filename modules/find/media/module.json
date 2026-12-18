@@ -9,6 +9,8 @@
     "server/search.py",
     "server/photosfaces.py",
     "server/localmodels.py",
+    "server/visionworker.py",
+    "tests/test_visionworker.py",
     "server/textindex.py",
     "server/ftsguard.py",
     "tests/test_media_evicted.py",
