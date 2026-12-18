@@ -1,0 +1,20 @@
+{
+  "id": "world/lands",
+  "name": "Lands",
+  "summary": "Fly over a private library, walk among search results and follow connections.",
+  "owns": [
+    "server/lands.py",
+    "static/lands.js",
+    "static/lands-art/*.webp",
+    "static/lands.css",
+    "static/lands-scene.js",
+    "static/lands-models.js",
+    "tests/test_lands.py",
+    "tests/lands_models.mjs"
+  ],
+  "routes": ["/api/lands"],
+  "stores": [],
+  "reads": ["find/notes", "find/media", "reader/rooms"],
+  "feeds": [],
+  "registry": []
+}

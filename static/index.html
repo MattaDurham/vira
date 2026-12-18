@@ -29,6 +29,7 @@
 <link rel="stylesheet" href="/scans.css">
 <link rel="stylesheet" href="/history.css">
 <link rel="stylesheet" href="/orbits.css">
+<link rel="stylesheet" href="/lands.css">
 <link rel="stylesheet" href="/assistant.css">
 <link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/reminder-stickies.css">
@@ -649,6 +650,7 @@
       <div class="world-views" id="world-views" role="group" aria-label="World view">
         <button class="fchip sm on" data-view="galaxy" type="button" title="The knowledge graph as a 3D galaxy">Galaxy</button>
         <button class="fchip sm" data-view="orbits" type="button" title="Your contacts in orbit: radius is time since you last spoke">Orbits</button>
+        <button class="fchip sm" data-view="lands" type="button" title="Explore the library on foot or from above">Lands</button>
       </div>
       <span class="hint" id="atlas-meta" style="margin-left:auto"></span>
       <span class="hint" id="orbits-meta" style="margin-left:auto" hidden></span>
@@ -753,6 +755,7 @@
         <button class="world-now" id="world-now" type="button">Now</button>
       </div>
     </div>
+    <div id="lands-stage" hidden></div>
     <!-- ORBITS: the same network as time (2026-09-02) - a second VIEW of the
          World window, toggled in the head. static/orbits.js is the whole module. -->
     <div class="orbits-stage" id="orbits-stage" hidden>

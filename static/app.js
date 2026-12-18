@@ -19262,16 +19262,16 @@ $("#maps-delete")?.addEventListener("click", async (e) => {
 // dock icon / launcher aside. "launchpad" itself is the overlay on mobile.
 // A folded cockpit id (ideas/actions/jobs/circuits/routines) opens Work on
 // the right tab.
-// ---------- World views: the galaxy and Orbits are two views of ONE module ----------
+// ---------- World views: Galaxy, Orbits and Lands share one window ----------
 // (owner's call, 2026-09-02). Orbits shipped as its own dock window beside the
 // Visual Network; main then folded the network into World, so Orbits is a
 // second view of that window - toggled in the head - rather than a sibling
-// app. Both stages live inside #view-atlas; exactly one is shown. The
+// app. All stages live inside #view-atlas; exactly one is shown. The
 // choice persists per browser (`vira-world-view`). orbits.js is an ES
 // module loaded on first use, so a Vira that never opens the view never
 // fetches it; the hidden stage does not intersect, so each module's own
 // wake/sleep observer pauses the view that is not showing.
-const WORLD_VIEWS = ["galaxy", "orbits"];
+const WORLD_VIEWS = ["galaxy", "orbits", "lands"];
 let worldView = WORLD_VIEWS.includes(lsGet("vira-world-view", "galaxy"))
   ? lsGet("vira-world-view", "galaxy") : "galaxy";
 function setWorldView(v, { load = true } = {}) {
@@ -19280,10 +19280,12 @@ function setWorldView(v, { load = true } = {}) {
   lsSet("vira-world-view", v);
   const orbits = v === "orbits";
   const stage = $("#atlas-stage"), ostage = $("#orbits-stage");
-  if (stage) stage.hidden = orbits;
+  const lands = v === "lands", terrain = $("#lands-stage");
+  if (terrain) terrain.hidden = !lands;
+  if (stage) stage.hidden = orbits || lands;
   if (ostage) ostage.hidden = !orbits;
   const am = $("#atlas-meta"), om = $("#orbits-meta");
-  if (am) am.hidden = orbits;
+  if (am) am.hidden = orbits || lands;
   if (om) om.hidden = !orbits;
   // querySelectorAll directly: `$$` is declared further down app.js and this
   // runs at boot, where a const in its temporal dead zone would throw
@@ -19292,7 +19294,11 @@ function setWorldView(v, { load = true } = {}) {
   if (load) worldViewLoad();
 }
 function worldViewLoad() {
-  if (worldView === "orbits") {
+  if (worldView === "lands") {
+    const stage = $("#lands-stage");
+    import("/lands.js").then((m) => m.load(stage, { api, openNote, lsGet, lsSet }))
+      .catch((e) => { stage.textContent = "Lands unavailable. " + errText(e); });
+  } else if (worldView === "orbits") {
     if (window.orbitsLoad) window.orbitsLoad();
     else import("/orbits.js").then((m) => m.load()).catch((e) => console.warn("Orbits:", e));
   } else window.atlasLoad?.();
@@ -28714,7 +28720,9 @@ function paletteMatches(q) {
     { label: "Radar — People · Networking", kind: "people",
       run: () => { setPeopleTab("networking", { defer: true });
                    openWindow("people"); } },
-    // Orbits is a VIEW of World, not a window, so the palette names it itself
+    // Additional World views have their own palette commands.
+    { label: "Lands — World · walk through notes, clips and photos", kind: "window",
+      run: () => { setWorldView("lands", { load: false }); openWindow("atlas"); } },
     { label: "Orbits — World · the network as time", kind: "window",
       run: () => { setWorldView("orbits", { load: false }); openWindow("atlas"); } },
     { label: "Settings", kind: "sheet", run: () => openApp("setup") },
@@ -29180,7 +29188,8 @@ const HASH_ROUTES = {
   },
   "atlas": "atlas",
   "network": "atlas",
-  // #orbits lands on World with the Orbits view up (2026-09-02)
+  // Select the requested view before opening World.
+  "lands": () => { setWorldView("lands", { load: false }); openApp("atlas"); },
   "orbits": () => { setWorldView("orbits", { load: false }); openApp("atlas"); },
   "world": "atlas",
   "imageatlas": "imageatlas",

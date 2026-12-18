@@ -1,0 +1,92 @@
+/* Lands uses low-light controls above a rooftop district. */
+#lands-stage {
+  position:relative; isolation:isolate; overflow:hidden; container-type:inline-size;
+  height:calc(100dvh - 198px); min-height:360px; min-width:0; flex:1;
+  background:#091215; color:#e5eeeb; font:14px/1.35 system-ui,sans-serif;
+  --paper:#e5eeeb; --ink:#161a17; --hud:rgba(5,15,17,.89);
+  --edge:1px solid rgba(179,220,219,.29);
+}
+#lands-stage[hidden],#lands-stage [hidden],#lands-stage .land-message:empty {display:none!important}
+#lands-stage * {box-sizing:border-box;min-width:0}
+#lands-stage button,#lands-stage select,#lands-stage a,#lands-stage input {
+  appearance:auto; background:#122327; color:var(--paper); border:var(--edge);
+  border-radius:2px; padding:7px 10px; font:550 12px/1.35 ui-monospace,monospace;
+  text-decoration:none; cursor:pointer; text-transform:none; letter-spacing:0;
+}
+#lands-stage button:hover,#lands-stage a:hover,#lands-stage .land-primary {
+  color:var(--ink);background:#ecac63;border-color:#ffcd95;
+}
+#lands-stage :focus-visible {outline:2px solid #ffcb62;outline-offset:1px}
+#lands-stage small {font-size:11px;line-height:1.3;font-weight:520;opacity:.84}
+#lands-stage .land-canvas,.land-labels {position:absolute;inset:0;width:100%;height:100%;touch-action:none;outline:none}
+.land-labels {pointer-events:none}
+#lands-stage .land-pin {
+  position:absolute;top:0;left:0;pointer-events:auto;background:var(--hud);
+  box-shadow:0 3px 8px #132b393a;border-radius:2px;max-width:clamp(98px,16cqw,186px);
+  padding:6px 10px;text-align:left;white-space:nowrap;border-left:2px solid #eaa865;
+}
+#lands-stage .land-pin:hover,#lands-stage .land-pin:focus-visible {
+  background:var(--paper);color:var(--ink);z-index:2;white-space:normal;
+}
+.land-pin span {display:block;overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere}
+.land-pin small {display:block;overflow:hidden;text-overflow:ellipsis;color:#88b4b6;font:10px/1.5 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase}
+.land-hud,.land-foot,.land-actions,.land-heading,.land-bar,.land-search,.land-tools {
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+}
+.land-hud,.land-heading,.land-message,.land-foot,.land-pad {
+  position:absolute;z-index:3;
+}
+.land-hud {top:12px;left:12px;right:12px;justify-content:space-between;pointer-events:none}
+.land-search,.land-tools,.land-foot,.land-heading:not(:empty),.land-message,.land-pad {
+  background:var(--hud);border:var(--edge);border-radius:2px;padding:5px;pointer-events:auto;
+  box-shadow:0 4px 15px #17343230;
+}
+.land-search {flex-wrap:nowrap; flex:1;max-width:590px}
+#lands-stage .land-search input {flex:1;width:90px;background:#09181c;color:#ebf6f2;font-size:16px;font-weight:450;cursor:text}
+#lands-stage .land-search input::placeholder {color:#97b2b1}
+.land-heading {left:12px;top:68px;max-width:calc(100% - 24px);font-size:14px}
+.land-heading strong {max-width:36cqw;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;padding:0 6px}
+.land-foot {bottom:12px;left:12px;max-width:calc(100% - 24px)}
+.land-help {font-size:12px;margin:0 7px}
+.land-pad {bottom:66px;right:12px;display:grid;grid-template-columns:repeat(3,1fr);touch-action:none}
+.land-pad button {touch-action:none;user-select:none}
+#lands-stage .land-message {top:50%;left:50%;transform:translate(-50%,-50%);padding:14px;max-width:85%;width:max-content}
+.land-panel {
+  position:absolute;inset:0;z-index:5;background:rgba(5,13,16,.964);padding:0 clamp(12px,4cqw,48px) 30px;
+  overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;
+}
+.land-bar {justify-content:space-between;padding:12px 0}
+.land-panel>.land-bar:first-child {position:sticky;top:0;background:#091518;z-index:1;border-bottom:var(--edge)}
+#lands-stage h2 {color:var(--paper);font:600 clamp(18px,2.8cqw,26px)/1.2 system-ui;margin:18px 0;text-transform:none;letter-spacing:-.03em}
+#lands-stage p {font-size:14px;line-height:1.5;margin:8px 0 16px;color:#dde8e4}
+.land-detail {display:flex;gap:22px;align-items:flex-start;margin:16px 0}
+.land-model,.land-evidence {flex:1}
+.land-model {border:var(--edge);border-radius:2px;padding:14px;background:radial-gradient(ellipse at 50% 38%,#213e42,#081115)}
+.land-model canvas {display:block;cursor:grab;width:100%;height:clamp(200px,29cqw,380px);touch-action:none}
+#lands-stage .land-model input {width:100%;padding:0;accent-color:#ffc95f}
+.land-model small {display:block;text-align:center}
+.land-evidence img,.land-evidence video {width:100%;max-height:45dvh;display:block;object-fit:contain;border-radius:2px;margin:10px 0;background:#0d1c20}
+.land-actions {margin:10px 0}
+#lands-stage .land-row {width:100%;display:flex;gap:12px;align-items:center;text-align:left;padding:12px;margin:8px 0;font-size:14px}
+.land-row img {width:64px;height:46px;object-fit:cover;border-radius:2px}
+.land-row small {margin-left:auto;flex:none}
+@container (max-width:760px) {
+  .land-hud {inset:7px 6px auto;gap:4px}
+  .land-tools {order:2}
+  .land-search {max-width:none;flex:0 0 100%}
+  #lands-stage .land-search select {max-width:82px;padding-inline:2px;font-size:11px}
+  .land-heading {top:107px;left:6px}
+  .land-heading strong {max-width:35cqw}
+  .land-detail {display:block}
+  .land-model {margin-bottom:18px}
+  .land-help {display:none}
+  #lands-stage button,#lands-stage a {padding:7px;font-size:11px}
+  #lands-stage .land-pin {max-width:31cqw;font-size:11px}
+  .land-foot {bottom:7px;left:6px}
+}
+
+#lands-stage .land-canvas {filter:contrast(1.09) saturate(1.15)}
+.land-labels {box-shadow:inset 0 0 12cqw #01060a99}
+.land-heading strong,.land-bar strong {color:#f8bf80;letter-spacing:.04em}
+#lands-stage .land-pin:hover small {color:#214448}
+.land-search,.land-foot,.land-heading,.land-tools,.land-pin {backdrop-filter:blur(7px)}

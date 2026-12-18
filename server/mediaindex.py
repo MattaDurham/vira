@@ -531,7 +531,9 @@ def backfill_ocr(log=print, batch_commit=25):
 
 # ---------- stage: scene embeddings (SigLIP) ----------
 
-def backfill_scene(log=print, batch=16):
+def backfill_scene(log=print, batch=4):
+    # Small batches keep the interactive GPU responsive during a backfill.
+    from .media import _bytes_path
     from .localmodels import siglip_embed_images
     con = _db()
     rows = con.execute(
@@ -544,10 +546,10 @@ def backfill_scene(log=print, batch=16):
     pend = []
     for seq, kind, att_id, path in rows:
         # videos embed their cached first-frame thumbnail
-        p = thumbnail(att_id) if kind == "video" else Path(path)
-        if not p or not Path(p).exists():
-            if kind == "photo" and not Path(path).exists():
-                con.execute("UPDATE items SET purged=1 WHERE seq=?", (seq,))
+        p = thumbnail(att_id) if kind == "video" else _bytes_path(
+            att_id, Path(path) if path else None)
+        # Only reconcile() decides whether the file is actually gone.
+        if not p or not Path(p).is_file():
             continue
         pend.append((seq, str(p)))
         if len(pend) >= batch:
