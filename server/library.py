@@ -301,9 +301,8 @@ def _tag_words(tags):
 
 
 def _read_page(row):
-    mtime, _learned, _source, path, rel = row
+    mtime_ns, _learned, _source, path, rel, size, _ctime_ns = row
     try:
-        size = path.stat().st_size
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
             text = handle.read(READ_CAP)
     except OSError:
@@ -339,7 +338,7 @@ def _read_page(row):
                                if m.group(1).strip()))
     return {"rel": rel.as_posix(), "title": title[:200],
             "kind": str(meta.get("type") or meta.get("kind") or "").strip().lower()[:40],
-            "tags": tags[:12], "mtime": int(mtime), "words": words,
+            "tags": tags[:12], "mtime": mtime_ns // 1_000_000_000, "words": words,
             "tokens": tokens, "signals": signals, "links": links}
 
 
@@ -348,7 +347,7 @@ def _scan(spec):
     exclude = {name.lower() for name in vault.exclude_names(spec)}
     policy = vault._read_policy()
     rows = []
-    for row in worldgraph._note_paths(spec):
+    for row in worldgraph._note_paths(spec, progress=lambda _: None, previous=0):
         rel = row[4]
         if exclude and any(part.lower() in exclude for part in rel.parts[:-1]):
             continue
