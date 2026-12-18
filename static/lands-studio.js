@@ -78,7 +78,10 @@ export function studios({api,el,button,panel,sheet,close,scene,detail,prepare,di
     const notes=field(p.description,"Project notes",v=>p.description=v,true);notes.maxLength=12000;
     const save=button("Save project",async()=>{
       if(!p.name.trim()){title.focus();return;}
-      save.disabled=true;
+      // Keep focus in the studio during the write so Escape and Tab still
+      // belong to the sheet after a successful save.
+      if(save.getAttribute("aria-busy")==="true")return;
+      save.setAttribute("aria-busy","true");
       const draft=JSON.stringify(p);
       status.textContent="Saving…";
       try{
@@ -95,7 +98,7 @@ export function studios({api,el,button,panel,sheet,close,scene,detail,prepare,di
           const copy=button("Save as copy",()=>{drafts.delete(key);delete p.id;p.version=0;p.name=p.name.slice(0,110)+" copy";edit(p);});
           bar.append(copy);
         }
-      }finally{save.disabled=false;}
+      }finally{save.removeAttribute("aria-busy");}
     },"land-primary");
     bar.append(title,save,button("Projects",()=>open()),status);
     if(scene)bar.append(button("Visit studio",()=>{
