@@ -449,13 +449,15 @@ def layout(ids):
     if len(ids) > SUBSET_MAX:
         return {"status": "too_large", "count": len(ids),
                 "limit": SUBSET_MAX}
-    graph = worldgraph.current()
+    graph = worldgraph.current(ids)
     wanted = set(ids)
     nodes = {node["id"]: node for node in graph.get("nodes") or []
              if node.get("id") in wanted}
     edges = [edge for edge in graph.get("edges") or []
              if edge.get("a") in wanted and edge.get("b") in wanted]
-    vectors = worldlayout.subset_vectors(ids)
+    vectors = graph.get("vectors")
+    if vectors is None:
+        vectors = worldlayout.subset_vectors(ids)
     positions, meta = worldlayout.subset_positions(
         ids, edges, radius_for(len(ids)), vectors)
     meta["unknown_nodes"] = len(wanted) - len(nodes)

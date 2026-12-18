@@ -33,13 +33,12 @@ import os
 import re
 import stat as statmode
 import threading
-import uuid
 from collections import Counter, defaultdict
 from copy import deepcopy
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import admission, atlas, data as crm, settings, vault, worldlayout
+from . import atlas, data as crm, settings, vault, worldbuild, worldlayout
 
 _WIKILINK_RE = re.compile(r"\[\[([^\]|#^]+)(?:\|[^\]]+)?\]\]")
 _NAME_RE = re.compile(r"[^a-z0-9]+")
@@ -206,7 +205,7 @@ def _public_ref(spec, rel):
     return rel if spec.get("primary") else f"@{spec['id']}/{rel}"
 
 
-def _note_paths(spec):
+def _note_paths(spec, progress, previous):
     if not spec.get("read_enabled", True):
         return []
     root = Path(spec["root"]).expanduser().resolve()
@@ -256,7 +255,10 @@ def _note_paths(spec):
                 if learned is None:
                     learned = getattr(stat, "st_ctime", stat.st_mtime)
                     learned_source = "file_ctime"
-                rows.append((stat.st_mtime, learned, learned_source, path, rel))
+                rows.append((stat.st_mtime_ns, learned, learned_source, path, rel,
+                             stat.st_size, stat.st_ctime_ns))
+                if len(rows) % 1000 == 0:
+                    progress(f"Finding notes ({previous + len(rows):,} found)")
     # Stable newest-first ordering makes rebuilds deterministic.  World does
     # not truncate this list: the user asked for the actual connected vault,
     # and scale is the renderer's problem rather than a reason to hide data.
@@ -265,7 +267,7 @@ def _note_paths(spec):
 
 
 def _read_note(spec, row):
-    _mtime, learned_time, learned_source, path, relpath = row
+    _mtime, learned_time, learned_source, path, relpath = row[:5]
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
             text = handle.read()
@@ -324,7 +326,7 @@ def _read_note(spec, row):
     }
 
 
-def _vault_pages(progress):
+def _vault_pages(progress, checkpoint=None):
     """Reuse unchanged notes, even when another note has just arrived."""
     specs = vault.source_specs()
     with _page_cache_lock:
@@ -336,16 +338,24 @@ def _vault_pages(progress):
             source = (spec["id"], spec.get("name"), str(spec["root"]),
                       spec.get("primary"))
             digest.update(repr(source).encode("utf-8"))
-            for row in _note_paths(spec):
-                if total % 1000 == 0:
-                    progress(f"Reading notes ({total:,} checked)")
+            progress(f"Finding notes ({total:,} found)")
+            rows = _note_paths(spec, progress, total)
+            for index, row in enumerate(rows):
+                if index % worldbuild.BATCH == 0:
+                    progress(f"Reading notes ({total:,} checked, "
+                             f"{len(rows) - index:,} left in this source)")
                 total += 1
-                key = (source, row[4].as_posix(), row[0], row[1])
-                note = previous.get(key) or _read_note(spec, row)
+                key = (source, row[4].as_posix(), row[0], row[1], *row[5:])
+                if checkpoint is not None:
+                    note = checkpoint.read(key, lambda: _read_note(spec, row))
+                else:
+                    note = previous.get(key) or _read_note(spec, row)
                 if note:
                     entries[key] = note
                     pages.append(note)
                     digest.update(repr(key[1:]).encode("utf-8"))
+        if checkpoint is not None:
+            checkpoint.finish()
         fingerprint = (digest.digest(), total)
         _page_cache.update(entries=entries, fingerprint=fingerprint)
         return pages, total, len(specs), fingerprint
@@ -370,8 +380,8 @@ def _crm_time(pid, cache):
     }
 
 
-def _crm_graph():
-    base = atlas.compose(vault=False)
+def _crm_graph(*, check_freshness=True):
+    base = atlas.compose(vault=False, check_freshness=check_freshness)
     if base.get("status") != "ok":
         return {"generated": None, "owner": {
                     "name": settings.get("owner_name") or "me", "pid": None},
@@ -524,26 +534,28 @@ def _timeline(nodes, edges):
                                        n.get("recorded_at")) for n in nodes)}
 
 
-def compose(at=None, axis="valid", kinds=None, *, progress=lambda message: None):
+def compose(at=None, axis="valid", kinds=None, *, progress=lambda message: None,
+            checkpoint=None):
     """Compose the current World graph, optionally replayed at one date."""
     # A retry or second window must not build another full graph in parallel.
     with _compose_lock:
-        return _compose(at, axis, kinds, progress)
+        return _compose(at, axis, kinds, progress, checkpoint)
 
 
-def _compose(at, axis, kinds, progress):
+def _compose(at, axis, kinds, progress, checkpoint):
     if axis not in {"valid", "recorded"}:
         raise ValueError("axis must be valid or recorded")
-    base = _crm_graph()
+    base = _crm_graph(check_freshness=checkpoint is None)
     nodes, edges = list(base["nodes"]), list(base["edges"])
-    all_pages, total_notes, source_count, fingerprint = _vault_pages(progress)
+    all_pages, total_notes, source_count, fingerprint = _vault_pages(
+        progress, checkpoint)
     kind_filter = {str(kind).strip().lower() for kind in (kinds or [])
                    if str(kind).strip()}
     cache_key = (base.get("generated"), fingerprint,
                  worldlayout.source_fingerprint())
     if not at and not kind_filter:
         with _graph_cache_lock:
-            if _graph_cache["key"] == cache_key:
+            if checkpoint is None and _graph_cache["key"] == cache_key:
                 return _graph_cache["result"]
 
     # Fold a typed vault person onto an unambiguous CRM person.  The CRM id
@@ -675,7 +687,9 @@ def _compose(at, axis, kinds, progress):
             edge_by_key[pair] = edge
 
     progress(f"Placing {len(nodes):,} items")
-    positions, layout = worldlayout.positions(nodes, edges, page_to_node)
+    positions, layout = worldlayout.positions(
+        nodes, edges, page_to_node,
+        collect_vectors=checkpoint.vectors if checkpoint is not None else None)
     for node in nodes:
         node["position"] = positions[node["id"]]
 
@@ -726,17 +740,20 @@ def _compose(at, axis, kinds, progress):
     return result
 
 
-def current():
-    """The last composed full graph, composing it once if none exists yet.
-    Readers that only need "the graph the owner is looking at" (a node's
-    detail, a subset's layout) must not pay for a recompose on every call."""
+def current(ids=None, *, center=None):
+    """Use indexed rows for the displayed graph. Direct callers that have
+    never opened Galaxy can still use the in-process full graph."""
+    if ids is not None:
+        part = display.lookup(ids, center)
+        if part is not None:
+            return part
     with _graph_cache_lock:
         graph = _graph_cache.get("result")
     return graph or compose()
 
 
 def node_detail(node_id):
-    graph = current()
+    graph = current([node_id], center=node_id)
     node = next((item for item in graph["nodes"] if item["id"] == node_id),
                 None)
     if not node:
@@ -812,54 +829,7 @@ def _display_bytes(graph):
     return output.getvalue()
 
 
-class DisplayBuild:
-    """One shared build. A slow vault must not need a long-lived HTTP connection."""
-
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.ticket = None
-        self.payload = None
-        self.error = None
-        self.running = False
-
-    def poll(self, ticket):
-        with self.lock:
-            # A late poll from a different window joins the most recent
-            # build. Only a new open (or the first poll after restart)
-            # starts a scan.
-            if not self.running and (not ticket or self.ticket is None):
-                self.ticket = uuid.uuid4().hex
-                self.error = None
-                self.message = "Reading contacts"
-                worker = threading.Thread(target=self._build, daemon=True,
-                                          name="world-display")
-                worker.start()
-                self.running = True
-            if self.running:
-                return {"status": "building", "ticket": self.ticket,
-                        "message": self.message}
-            if self.error:
-                return {"status": "error", "message": self.error}
-            return self.payload
-
-    def _progress(self, message):
-        with self.lock:
-            self.message = message
-
-    def _build(self):
-        try:
-            with admission.cpu("world.display"):
-                graph = compose(progress=self._progress)
-                self._progress(f"Preparing {len(graph['edges']):,} connections")
-                self.payload = _display_bytes(graph)
-        except Exception as exc:
-            self.error = str(exc) or type(exc).__name__
-        finally:
-            with self.lock:
-                self.running = False
-
-
-display = DisplayBuild()
+display = worldbuild.DisplayBuild()
 
 
 def encoded(at=None, axis="valid", kinds=None):

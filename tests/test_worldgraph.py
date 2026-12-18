@@ -1,13 +1,13 @@
 """Temporal World graph: native composition over CRM + Markdown sources."""
 import os
+import sqlite3
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from server import worldgraph
+from server import worldbuild, worldgraph
 
 
 def _atlas_graph():
@@ -67,11 +67,16 @@ Built with [[Acme Lab]].
         self.spec = {"id": "primary", "name": "Test vault",
                      "root": self.root, "dirs": ["wiki", "Projects"],
                      "primary": True}
+        self.display = worldbuild.DisplayBuild(self.root / "cache")
         self.patches = [
+            mock.patch.object(worldgraph, "display", self.display),
+            mock.patch.object(self.display, "_launch", side_effect=self.launch),
+            mock.patch.object(worldgraph.worldlayout, "subset_vectors",
+                              return_value={}),
             mock.patch.object(worldgraph.worldlayout, "source_fingerprint",
                               return_value=()),
             mock.patch.object(worldgraph.atlas, "compose",
-                              side_effect=lambda vault=False: _atlas_graph()),
+                              side_effect=lambda **kwargs: _atlas_graph()),
             mock.patch.object(worldgraph.crm, "_load", return_value={
                 "by_id": {"p_alice": {"id": "p_alice"}},
                 "master": {}, "profiles": {}}),
@@ -79,7 +84,7 @@ Built with [[Acme Lab]].
                               return_value=[self.spec]),
             mock.patch.object(
                 worldgraph.worldlayout, "positions",
-                side_effect=lambda nodes, edges, page_to_node: (
+                side_effect=lambda nodes, edges, page_to_node, **kwargs: (
                     {node["id"]: [float(i), 0.0, 0.0]
                      for i, node in enumerate(nodes)},
                     {"basis": "test", "dimensions": 3,
@@ -95,6 +100,12 @@ Built with [[Acme Lab]].
         for patch in self.patches:
             patch.start()
             self.addCleanup(patch.stop)
+
+    def launch(self, ticket):
+        self.display.child = mock.Mock(pid=os.getpid())
+        self.display.child.poll.return_value = None
+        self.worker = threading.Thread(target=self.display.run, args=(ticket,))
+        self.worker.start()
 
     def test_composes_typed_nodes_and_folds_person_identity(self):
         graph = worldgraph.compose()
@@ -248,20 +259,17 @@ Built with [[Acme Lab]].
         from fastapi.testclient import TestClient
         from server import main
         client = TestClient(main.app)
-        display = worldgraph.DisplayBuild()
+        display = self.display
         release = threading.Event()
         original = worldgraph._vault_pages
 
-        def delayed(progress):
+        def delayed(progress, checkpoint):
             if not release.wait(10):
                 raise TimeoutError("test scan was never released")
-            return original(progress)
+            return original(progress, checkpoint)
 
-        with mock.patch.object(worldgraph, "display", display), \
-                mock.patch.object(worldgraph, "_vault_pages",
-                                  side_effect=delayed) as scan, \
-                mock.patch.object(worldgraph.worldlayout, "subset_vectors",
-                                  return_value={}):
+        with mock.patch.object(worldgraph, "_vault_pages",
+                               side_effect=delayed) as scan:
             url = "/api/world/display"
             try:
                 start = client.get(url).json()
@@ -270,7 +278,7 @@ Built with [[Acme Lab]].
             finally:
                 release.set()
             follow = url + "?ticket=" + start["ticket"]
-            self.wait_for_build(display)
+            self.wait_for_build()
             response = client.get(follow, headers={"Accept-Encoding": "gzip"})
             self.assertEqual(response.headers.get("content-encoding"), "gzip")
             view = response.json()
@@ -289,22 +297,121 @@ Built with [[Acme Lab]].
             self.assertEqual(subset["links"], 2)
             self.assertEqual(scan.call_count, 1)
 
-    def wait_for_build(self, display):
-        deadline = time.monotonic() + 10
-        while display.running and time.monotonic() < deadline:
-            time.sleep(0.01)
-        self.assertFalse(display.running)
+    def wait_for_build(self):
+        self.worker.join(15)
+        self.assertFalse(self.worker.is_alive())
+
+    def test_restart_rejoins_worker_and_serves_completed_snapshot(self):
+        display = self.display
+        restarted = worldbuild.DisplayBuild(display.path.parent)
+        blocked = threading.Event()
+        release = threading.Event()
+        original = worldgraph._vault_pages
+
+        def pause(*args):
+            blocked.set()
+            if not release.wait(10):
+                raise TimeoutError("scan never released")
+            return original(*args)
+
+        with mock.patch.object(worldgraph, "_vault_pages", side_effect=pause), \
+                mock.patch.object(restarted, "_launch") as launch:
+            first = display.poll()
+            try:
+                self.assertTrue(blocked.wait(10))
+                restarted.resume()
+                self.assertEqual(restarted.poll()["ticket"], first["ticket"])
+                launch.assert_not_called()
+            finally:
+                release.set()
+                self.wait_for_build()
+
+        payload = restarted.poll(first["ticket"])
+        self.assertIsInstance(payload, bytes)
+        self.assertEqual(restarted.poll(), payload)
+        graph = worldgraph.current()
+        org = next(n["id"] for n in graph["nodes"] if n["name"] == "Acme Lab")
+        with mock.patch.object(worldgraph, "display", restarted), \
+                mock.patch.object(worldgraph, "compose", side_effect=AssertionError), \
+                mock.patch.object(worldgraph.vault, "note_text", return_value="Text"):
+            detail = worldgraph.node_detail(org)
+            self.assertEqual(detail["content"], "Text")
+            self.assertEqual({e["name"] for e in detail["edges"]},
+                             {"Alice Example", "World Map", "knowledge graph"})
+            self.assertTrue(detail["edges"][0]["receipts"])
+            self.assertEqual(len(worldgraph.current(["p_alice", org])["edges"]), 1)
+
+    def test_interrupted_batch_resumes_and_revalidates(self):
+        path = self.root / "cache.sqlite"
+        with mock.patch.object(worldbuild, "BATCH", 2):
+            db = sqlite3.connect(path)
+            try:
+                notes = worldbuild.BuildCache(db)
+                for index in range(3):
+                    notes.read(("source", str(index), 1), lambda: {"v": 1})
+            finally:
+                db.close()  # interruption before the third commit
+            with sqlite3.connect(path) as db:
+                notes = worldbuild.BuildCache(db)
+                parse = mock.Mock(return_value={"v": 2})
+                self.assertEqual(notes.read(("source", "0", 1), parse), {"v": 1})
+                parse.assert_not_called()
+                self.assertEqual(notes.read(("source", "1", 2), parse), {"v": 2})
+                self.assertEqual(notes.read(("source", "2", 1), parse), {"v": 2})
+                self.assertEqual(parse.call_count, 2)
+                notes.finish()
+            db.close()
+
+    def test_restart_recovers_abandoned_build_and_respects_source_scope(self):
+        display = self.display
+        worldbuild.jsonstore.write_atomic(display.state, {"status": "building"})
+        display.resume()
+        self.wait_for_build()
+        payload = display.poll()
+        self.assertIsInstance(payload, bytes)
+        with mock.patch.object(worldbuild, "_scope", return_value="other"):
+            self.assertIsNone(display.lookup(["p_alice"]))
+        with mock.patch.object(worldgraph, "_read_note", side_effect=AssertionError):
+            ticket = display.poll(refresh=True)["ticket"]
+            self.wait_for_build()
+            self.assertIsInstance(display.poll(ticket), bytes)
+
+    def test_old_snapshot_opens_while_changed_notes_refresh_in_background(self):
+        display = self.display
+        display.poll()
+        self.wait_for_build()
+        old = display.poll()
+        (self.root / "wiki" / "acme-lab.md").write_text(
+            "---\ntitle: New Lab\n---\n", encoding="utf-8")
+        with mock.patch.object(worldbuild, "FRESH_SECONDS", -1), \
+                mock.patch.object(worldgraph, "_read_note",
+                                  wraps=worldgraph._read_note) as read:
+            self.assertEqual(display.poll(), old)
+            self.wait_for_build()
+            self.assertEqual(read.call_count, 1)
+        self.assertNotEqual(display.poll(), old)
+
+    def test_failure_does_not_replace_last_ready_graph(self):
+        display = self.display
+        display.poll()
+        self.wait_for_build()
+        old = display.poll()
+        with mock.patch.object(worldbuild, "_publish", side_effect=OSError("no space")):
+            ticket = display.poll(refresh=True)["ticket"]
+            self.wait_for_build()
+            self.assertEqual(display.poll(ticket)["status"], "error")
+        self.assertEqual(display.poll(), old)
 
     def test_failed_build_can_be_retried(self):
-        display = worldgraph.DisplayBuild()
+        display = self.display
         with mock.patch.object(worldgraph, "_vault_pages",
                                side_effect=OSError("read failed")):
             ticket = display.poll("")["ticket"]
-            self.wait_for_build(display)
+            self.wait_for_build()
             self.assertEqual(display.poll(ticket),
                              {"status": "error", "message": "read failed"})
         retry = display.poll("")["ticket"]
-        self.wait_for_build(display)
+        self.wait_for_build()
         self.assertIsInstance(display.poll(retry), bytes)
 
     def test_full_response_bytes_are_reused_for_the_same_graph(self):

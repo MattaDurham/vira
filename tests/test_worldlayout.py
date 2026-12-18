@@ -69,7 +69,11 @@ class WorldLayoutTests(unittest.TestCase):
         nodes = [{"id": alpha}, {"id": beta}, {"id": "p1"},
                  {"id": "topic"}]
         edges = [{"a": "topic", "b": alpha}]
-        positions, meta = worldlayout.positions(nodes, edges, {})
+        captured = {}
+        positions, meta = worldlayout.positions(nodes, edges, {}, collect_vectors=captured)
+        self.assertEqual(set(captured), {alpha, beta, "p1"})
+        for nid, vec in worldlayout.subset_vectors(captured).items():
+            worldlayout.np.testing.assert_allclose(vec, captured[nid])
         self.assertEqual(set(positions), {alpha, beta, "p1", "topic"})
         self.assertEqual(meta["basis"], "local-embedding-randomized-pca")
         self.assertEqual(meta["dimensions"], 4)

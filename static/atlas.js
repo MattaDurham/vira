@@ -206,12 +206,13 @@
     if (S.graph && !force && S.graph.generated === S.loadedGen) {
       resize(); wake(); return;
     }
-    S.loading = loadWorld().finally(() => { S.loading = null; });
+    S.loading = loadWorld(force).finally(() => { S.loading = null; });
     return S.loading;
   }
 
-  async function fetchWorld() {
+  async function fetchWorld(force) {
     let path = "/api/world/display";
+    if (force) path += "?refresh=true";
     for (;;) {
       const result = await api(path);
       if (result.status === "error") throw new Error(result.message);
@@ -222,12 +223,12 @@
     }
   }
 
-  async function loadWorld() {
+  async function loadWorld(force) {
     showEmpty(true, "Opening Galaxy…");
     try {
       await ensure3D();
       const [g, saved] = await Promise.all([
-        fetchWorld(),
+        fetchWorld(force),
         api("/api/world/subsets").catch((e) => {
           toast("Could not load saved subsets: " + errText(e));
           return { subsets: S.subsets };
@@ -270,7 +271,7 @@
                        : "No connected knowledge is available yet")));
     if (msg && !building) {
       const retry = el("button", "btn small primary", "Try again");
-      retry.addEventListener("click", () => atlasLoad(true));
+      retry.addEventListener("click", () => atlasLoad());
       emptyEl.appendChild(retry);
     } else if (!building) {
       const b = el("button", "btn small primary", "Build the graph");
@@ -284,7 +285,7 @@
     } else if (building) {
       emptyEl.appendChild(el("div", "hint",
         S.requestedSubset ? "Opening " + S.requestedSubset.name + " when ready"
-          : "You can leave this window while Galaxy loads."));
+          : "Galaxy keeps working in the background and saves its progress."));
     }
     emptyEl.style.display = "";
     $("#atlas-meta").textContent = "";

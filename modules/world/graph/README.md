@@ -19,12 +19,13 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Image Atlas / Galaxy](../../imageatlas/galaxy/README.md)
 
-### Files (13)
+### Files (14)
 
 **Server**
 
 | File | What it is |
 |---|---|
+| `server/worldbuild.py` | Galaxy's detached builder and its restartable, instance-local read model. |
 | `server/worldgraph.py` | Vira's temporal World graph. |
 | `server/worldlayout.py` | Semantic 3D coordinates for Vira's World graph. |
 | `server/worldsubsets.py` | Subsets of the World: a slice of the galaxy, laid out on its own. |
@@ -63,10 +64,12 @@ Prefixes: `/api/world`
 - `PUT /api/world/subsets/{subset_id}`
 - `DELETE /api/world/subsets/{subset_id}`
 
-### Stores (2)
+### Stores (4)
 
 Instance state under git-ignored `data/`; never hand-edit (see `AGENTS.local.md`, section 5).
 
+- `data/world-cache.sqlite3`
+- `data/world-build.json`
 - `data/world-graph.json`
 - `data/world-layout.json`
 
