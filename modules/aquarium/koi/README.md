@@ -20,7 +20,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Aquarium / Backgrounds](../backgrounds/README.md)
 
-### Files (181)
+### Files (187)
 
 **Frontend**
 
@@ -56,6 +56,9 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-mechanics.html` | Articulated koi mechanics |
 | `static/aquarium-mechanics.js` |  |
 | `static/aquarium-median.js` | Independent median-fin shape control. |
+| `static/aquarium-mobile-rig.js` | Orthographic projection of the Midnight skeleton. |
+| `static/aquarium-mobile.html` | Midnight koi |
+| `static/aquarium-mobile.js` | Standalone mobile screensaver. |
 | `static/aquarium-model.js` | Recorded mechanics keep their original immutable asset. |
 | `static/aquarium-motion.js` |  |
 | `static/aquarium-optics.js` | Single-scattering water, integrated along the actual camera ray to scene * depth. |
@@ -94,6 +97,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium/koi.glb` |  |
 | `static/aquarium/manifest.json` |  |
 | `static/aquarium/material-sources.json` |  |
+| `static/aquarium/mobile-heads.webp` |  |
 | `static/aquarium/reference-turn.json` |  |
 | `static/aquarium/reference.webp` |  |
 | `static/aquarium/refined/body-mass.json` |  |
@@ -144,6 +148,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/aquarium_mass_placement.mjs` | Fixed material markers join placement math to the actual exported hierarchy. |
 | `tests/aquarium_median.mjs` |  |
 | `tests/aquarium_median_cache.mjs` |  |
+| `tests/aquarium_mobile.mjs` |  |
 | `tests/aquarium_navigation_departure.mjs` |  |
 | `tests/aquarium_osteology.mjs` |  |
 | `tests/aquarium_pigment.mjs` |  |
@@ -202,6 +207,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `scripts/aquarium/build_body_mass.mjs` | Regenerate the compact neutral body-mass profile from the selected GLB. |
 | `scripts/aquarium/check_skin_surface_blender.py` | Manual real-export probe: blender --background --factory-startup --python-exit-code 1 --python scripts/aquarium/check_skin_surface_blender.py Writes a tiny G... |
 | `scripts/aquarium/face.py` | Modeled carp facial surfaces, including an articulated oral vestibule. |
+| `scripts/aquarium/mobile_heads.mjs` | Run with node scripts/aquarium/mobile_heads.mjs (requires cwebp). |
 | `scripts/aquarium/neutral_skin_volume.mjs` | Neutral skin-envelope integration for offline mass generation. |
 | `scripts/aquarium/preview.py` | Loopback-only static engineering preview with a canvas-video export sink. |
 | `scripts/aquarium/projection-prompt.txt` |  |

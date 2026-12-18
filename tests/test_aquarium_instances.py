@@ -32,3 +32,12 @@ class AquariumInstancesTest(unittest.TestCase):
             cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=60,
         )
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is needed for the mobile aquarium harness")
+    def test_mobile_aquarium_load_and_rotations(self):
+        root = Path(__file__).resolve().parents[1]
+        run = subprocess.run(
+            [shutil.which("node"), str(root / "tests" / "aquarium_mobile.mjs")],
+            cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=60,
+        )
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

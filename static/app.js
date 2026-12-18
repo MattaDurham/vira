@@ -19354,6 +19354,11 @@ function openApp(id) {
   if (id === "launchpad") { openLaunchpad(); return; }
   closeLaunchpad();   // the drawer, if it sent us here
   closeReorg();       // the customize sheet, if a tap in it navigated
+  if (id === "aquarium") {
+    // Leave the shell behind while the screensaver runs on a phone.
+    location.assign("/aquarium-mobile.html");
+    return;
+  }
   document.querySelectorAll(".view").forEach((v) =>
     v.classList.toggle("active", v.id === "view-" + id));
   viewLoad(id);
@@ -24875,6 +24880,10 @@ const WINDOWS = [
   { id: "reader", title: "Reader", w: 780,
     icon: "M12 6C10.5 4.7 8.5 4 6 4H4v14h2c2.5 0 4.5.7 6 2 1.5-1.3 3.5-2 6-2h2V4h-2c-2.5 0-4.5.7-6 2zM12 6v14" },
 ];
+if (!isDesktop) WINDOWS.push({
+  id: "aquarium", title: "Aquarium",
+  icon: "M2 12Q10 1 18 10L22 6V18L18 14Q10 23 2 12ZM8 11h.1M14 7.5Q11 12 14 16.5",
+});
 // The LAYOUT engine's exclusion, and it is narrower than "companion".
 //
 // A SESSION OVERLAY is a companion that REPORTS ON Find's chat — Concepts and
