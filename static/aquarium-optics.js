@@ -85,7 +85,7 @@ export function waterOptics(renderer,scene,camera,waves,clock,habitat){
       for(const [x,y] of [[-10,-10],[10,-10],[-10,10],[10,10]]){
         far.addAssign(glow.sample(screenUV.add(vec2(x,y).div(screenSize))).level(3.45).rgb.mul(.25));
       }
-      const halo=near.mul(.21).add(far.mul(.39)).add(glow.sample(screenUV).level(4.8).rgb.mul(.25));
+      const halo=near.mul(.115).add(far.mul(.155)).add(glow.sample(screenUV).level(4.8).rgb.mul(.095));
       integral.addAssign(halo.mul(habitat.wire));
     }
     return vec4(color.rgb.add(integral).add(glint),color.a);

@@ -14,3 +14,12 @@ class AquariumInstancesTest(unittest.TestCase):
             cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=60,
         )
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is needed for the fish instance harness")
+    def test_xray_shares_the_swimmers_joints_and_fin_surfaces(self):
+        root = Path(__file__).resolve().parents[1]
+        run = subprocess.run(
+            [shutil.which("node"), str(root / "tests" / "aquarium_osteology.mjs")],
+            cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=60,
+        )
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

@@ -18,7 +18,7 @@ Pick the submodule below and open its README; each lists every file it owns, wha
 
 ### Submodules
 
-- [Koi](koi/README.md) - The articulated koi: mechanics, fins, pigment, optics, the asset pipeline, and its studies. (169 files)
+- [Koi](koi/README.md) - The articulated koi: mechanics, fins, pigment, optics, the asset pipeline, and its studies. (172 files)
 - [Backgrounds](backgrounds/README.md) - The background adapter, the pond, and the photographic landscapes. (29 files)
 
 ### Neighbours
@@ -31,6 +31,6 @@ Pick the submodule below and open its README; each lists every file it owns, wha
 
 No window of its own: it runs underneath every window.
 
-198 tracked files across 2 submodules. `python -m server.moduletree brief aquarium` prints every submodule's page in one go.
+201 tracked files across 2 submodules. `python -m server.moduletree brief aquarium` prints every submodule's page in one go.
 
 <!-- moduletree:end -->

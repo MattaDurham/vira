@@ -2,7 +2,7 @@ import * as THREE from './vendor/three.webgpu.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {mergeVertices} from './vendor/BufferGeometryUtils.js';
 import {RectAreaLightTexturesLib} from './vendor/RectAreaLightTexturesLib.js';
-import {normalView,vec2,cameraPosition,positionWorld,positionLocal,positionGeometry,output,uniform,vec3,vec4,float,max,min,step,abs,exp,sin,pow,uv,smoothstep,mx_noise_float,bumpMap,texture,triplanarTexture} from './vendor/three.tsl.js';
+import {normalView,mix,vec2,cameraPosition,positionWorld,positionLocal,positionGeometry,output,uniform,vec3,vec4,float,max,min,step,abs,exp,sin,pow,uv,smoothstep,mx_noise_float,bumpMap,texture,triplanarTexture} from './vendor/three.tsl.js';
 import {createSwimmer,waterFlow} from './aquarium-motion.js?v=92';
 import {createSourceSteeringController} from './aquarium-source-steering.js?v=95';
 import {createAxialFrame} from './aquarium-axial-frame.js?v=92';
@@ -12,26 +12,27 @@ import {createStudyRandom,createTurnStudy} from './aquarium-study.js?v=90';
 import {createGentleStudy} from './aquarium-gentle-study.js?v=90';
 import {createFinFrame,createFinController,bindFinGeometry,deformFinGeometry} from './aquarium-fins.js?v=90';
 import {createCaudalFrame,createCaudalController,bindCaudalGeometry,deformCaudalGeometry} from './aquarium-caudal.js?v=90';
-import {createMedianController,createMedianFin,deformMedianFin} from './aquarium-median.js?v=95';
+import {createMedianController,createMedianFin,deformMedianFin} from './aquarium-median.js?v=96';
 import {createFinNormalSmoother} from './aquarium-fin-normals.js?v=90';
 import {finRayContrast} from './aquarium-fin-detail.js?v=90';
 import {applySwimPose,createFacialRig} from './aquarium-rig.js?v=92';
-import {waterOptics} from './aquarium-optics.js?v=91';
+import {waterOptics} from './aquarium-optics.js?v=92';
 import {createContainment} from './aquarium-collision.js?v=90';
 import {createWaterInterface,waterExtinction} from './aquarium-water.js?v=90';
 import {waterMin,waterMax,tankCenterZ,tankDepth} from './aquarium-space.js?v=90';
 import {createResearchLayer} from './aquarium-research.js?v=95';
 import {createResearchShape} from './aquarium-research-shape.js?v=90';
-import {createKoiInstance} from './aquarium-fish-instance.js?v=96';
+import {createKoiInstance} from './aquarium-fish-instance.js?v=97';
 import {pigmentColorNode,pigmentFinPalette} from './aquarium-pigment.js?v=90';
 import {createSupportArticulation} from './aquarium-supports.js?v=90';
-import {createManeuverFootprint} from './aquarium-footprint.js?v=92';
+import {createManeuverFootprint} from './aquarium-footprint.js?v=93';
+import {bindInsertion,prepareKoi} from './aquarium-conformation.js';
 import {createAquariumEmbed,createFrameCadence,backgroundPixelRatio} from './aquarium-embed.js?v=4';
 
 import {addShoal} from './aquarium-shoal.js';
 import {createCruiser} from './aquarium-cruise.js';
 import {createHabitat,addBubbles} from './aquarium-habitat.js';
-import {pearlSkin,finSilk,createWireLook} from './aquarium-livery.js';
+import {pearlSkin,finSilk,createXRay} from './aquarium-livery.js?v=3';
 import {createWaveField} from './aquarium-sunlight.js';
 
 const $=id=>document.getElementById(id),canvas=$('aquarium'),loading=$('loading');
@@ -47,7 +48,7 @@ const waves=background?createWaveField():null;
 const rayDetail=uniform(1),rayDetailPosition=new THREE.Vector3();
 const fullRayDetail=new URLSearchParams(location.search).get('ray-detail')==='full';
 const state={paused:!background&&matchMedia('(prefers-reduced-motion: reduce)').matches,reference:false,wireframe:false,study:false,studyAxis:'combined',closeup:false,cameraAngle:'front',research:false,community:true};
-const companions=[],wireLooks=[];
+const companions=[],xRays=[];
 const swimmerFactory=background?createCruiser:createSwimmer;
 let habitatView,scalesMap;
 const companionSpecs=[
@@ -311,12 +312,19 @@ function immerse(mat,{pigment='kohaku',detail=rayDetail}={}){
     return material;
   }
   if(background&&mat.name==='Black pupil'){
-    const glint=positionGeometry.xy.sub(vec2(-.537,.008)).length();
-    material.fragmentNode=vec4(vec3(.002,.004,.008).add(smoothstep(.0015,.0035,glint).oneMinus()),1);
+    const iris=positionGeometry.xy.sub(vec2(-.534,.0035));
+    const glint=iris.sub(vec2(-.003,.0045)).mul(vec2(.7,1.8)).length();
+    material.fragmentNode=vec4(vec3(.001,.003,.005).add(smoothstep(.00065,.0026,glint).oneMinus().mul(.86)).add(vec3(.019,.032,.057).mul(smoothstep(.001,.009,iris.y))),1);
     return material;
   }
   if(background&&mat.name==='Iris stromal pigment'){
-    material.colorNode=vec3(.45,.29,.108).mul(mx_noise_float(positionGeometry.mul(530)).mul(.41).add(.8));
+    const iris=positionGeometry.xy.sub(vec2(-.534,.0035));
+    const r=iris.length(),direction=iris.div(max(r,.001));
+    const fibers=mx_noise_float(vec3(direction.mul(23),r.mul(270))).mul(.55).add(.89);
+    const ring=smoothstep(.009,.011,r).mul(smoothstep(.015,.019,r).oneMinus());
+    const shadow=smoothstep(-.008,.015,iris.y).mul(.57).oneMinus();
+    const gold=mix(vec3(.78,.47,.12),vec3(.55,.6,.44),smoothstep(.01,.014,r));
+    material.colorNode=mix(vec3(.026,.026,.019),gold,ring).mul(fibers).mul(shadow);
   }
   // Clip the complete camera-to-fragment segment to the actual tank volume.
   // Front-pane distance is wrong when looking through the surface or side.
@@ -336,7 +344,7 @@ function immerse(mat,{pigment='kohaku',detail=rayDetail}={}){
     const haze=smoothstep(.45,2.7,waterPath);
     transmitted=transmitted.mul(haze.mul(.44).oneMinus()).add(vec3(.004,.043,.049).mul(haze));
   }
-  material.outputNode=vec4(background&&finTissue?transmitted.add(vec3(.023,.019,.015)):transmitted,output.a);
+  material.outputNode=vec4(background&&finTissue?transmitted.add(vec3(.076,.072,.056)):transmitted,output.a);
   return material;
 }
 function pebbleMaterial(){
@@ -560,7 +568,7 @@ function renderFrame(now,still=false){
   };
   const caudalMotion=caudalController.sample(visualFish,finPoseKey);
   for(const fin of fins){
-    if(!fin.mesh.visible)continue;
+    if(!background&&!fin.mesh.visible)continue;
     const {points,base,paired,pectoral,geometry,pivots}=fin;
     if(paired){
       // Tissue and the combined bilateral ray mesh use the same membrane
@@ -569,6 +577,7 @@ function renderFrame(now,still=false){
         .map(item=>[item.sign,createFinFrame(item.base,item.geometry.attributes.uv.array)]));
       fin.binding??=bindFinGeometry(base,pivots.frames);
       deformFinGeometry(fin.binding,pairedMotion[pectoral?'pectoral':'pelvic'],points.array);
+      fin.pin?.();
     }else deformCaudalGeometry(fin.binding,caudalMotion,points.array);
     points.needsUpdate=true;
     geometry.computeVertexNormals();
@@ -576,7 +585,7 @@ function renderFrame(now,still=false){
   }
   // Median roots span several axial joints. Constrain their material rays in
   // the posed frame, then return positions and normals through exact skinning.
-  for(const fin of medianFins)deformMedianFin(fin,medianControllers[fin.kind].sample(visualFish,finPoseKey),fin.rays.visible);
+  for(const fin of medianFins)deformMedianFin(fin,medianControllers[fin.kind].sample(visualFish,finPoseKey),fin.rays?.visible);
   for(const {points,base} of barbels){
     const rootX=base[0],extent=Math.max(.001,Math.abs(base[(points.count-16)*3]-rootX));
     for(let i=0;i<points.count;i++){
@@ -601,7 +610,7 @@ function renderFrame(now,still=false){
   }
   if(!state.study&&!still)for(let i=0;i<3;i++){
     if(!swimmer.contain(containment.correction(background?maneuverFootprint.bounds(fish):null)))break;pose();
-    for(const fin of medianFins)deformMedianFin(fin,medianControllers[fin.kind].sample(visualFish,finPoseKey),fin.rays.visible);
+    for(const fin of medianFins)deformMedianFin(fin,medianControllers[fin.kind].sample(visualFish,finPoseKey),fin.rays?.visible);
   }
   if(state.research)researchFocus.lerp(asset.getWorldPosition(focusPoint),1-Math.exp(-4*Math.min(elapsed,.25)));
   if(state.closeup||['fish','tail','oblique'].includes(state.cameraAngle)||state.research)setCamera();
@@ -615,7 +624,7 @@ function renderFrame(now,still=false){
     companion.detail.value=fullRayDetail?1:finRayContrast({renderHeight:canvas.height,projectionScaleY:camera.projectionMatrix.elements[5],cameraDepth:depth,diameter:.00026*companion.scale});
   }
   const renderStarted=performance.now();
-  if(background&&state.wireframe)for(const look of wireLooks)look.update();
+  if(background&&state.wireframe)for(const look of xRays)look.update();
   waterInterface?.update(renderer);optics.render();
   research?.update(now);
   canvas.dataset.motionMs=(renderStarted-motionStarted).toFixed(1);
@@ -642,12 +651,12 @@ function setWireframe(active){
   state.wireframe=active;
   if(background){
     canvas.dataset.look=active?'wireframe':'natural';
-    if(!wireLooks.length){
-      wireLooks.push(createWireLook(scene,asset,fish,'kohaku',ownMaterial,ownGeometry));
-      for(const c of companions)wireLooks.push(createWireLook(scene,c.asset,c.fish,c.kind,ownMaterial,ownGeometry));
+    if(!xRays.length){
+      xRays.push(createXRay(asset,ownMaterial,ownGeometry));
+      for(const c of companions)xRays.push(createXRay(c.asset,ownMaterial,ownGeometry));
     }
     for(const c of companions){c.setInspection(active);c.pose();}
-    for(const look of wireLooks)look.set(active);
+    for(const look of xRays)look.set(active);
     if(active)supportArticulation.pose();
     return true;
   }
@@ -778,17 +787,18 @@ async function start(){
   if(disposed){cleanup();return;}
   habitat(stoneMaps);
   startupProgress('model');
-  const gltf=await new GLTFLoader().loadAsync(model.asset);if(disposed)return;asset=gltf.scene;scene.add(asset);canvas.dataset.model=model.id;
+  const gltf=await new GLTFLoader().loadAsync(model.asset);if(disposed)return;asset=gltf.scene;
+  if(background)prepareKoi(asset,massProfile);
+  scene.add(asset);canvas.dataset.model=model.id;
   startupProgress('rig');
   placement=createMassPlacement({...createAxialFrame(asset),profile:massProfile});
-  maneuverFootprint=createManeuverFootprint(asset,{massProfile});swimmer.footprint(maneuverFootprint.bounds);
+  maneuverFootprint=createManeuverFootprint(asset,{massProfile,surfaceRays:background});swimmer.footprint(maneuverFootprint.bounds);
   for(const spec of companionSpecs){
     const detail=uniform(1),materials=new Map();
     const companion=createKoiInstance(asset,{...spec,background,swimmerFactory,turnControllerFactory,massProfile,materialFor:original=>{
       if(!materials.has(original))materials.set(original,immerse(original,{pigment:spec.kind,detail}));
       return materials.get(original);
     }});
-    if(background&&!fullRayDetail)companion.setRayVisibility(false);
     Object.assign(companion,{detail,scale:spec.scale,kind:spec.kind});companions.push(companion);scene.add(companion.asset);
   }
   supportArticulation=createSupportArticulation(asset);
@@ -811,7 +821,7 @@ async function start(){
         const paired=!object.name.startsWith('Caudal');
         let z=0;for(let i=0;i<points.count;i++)z+=points.getZ(i);
         const sign=Math.sign(z)||1;
-        fins.push({mesh:object,name:object.name,points,base,paired,pectoral:object.name.startsWith('Pectoral'),sign,geometry:object.geometry,
+        fins.push({mesh:object,name:object.name,pin:background&&paired?bindInsertion(object.geometry):null,points,base,paired,pectoral:object.name.startsWith('Pectoral'),sign,geometry:object.geometry,
           reconcileNormals:object.name.includes('branched_rays')?createFinNormalSmoother(object.geometry):null,
           root:{x:points.getX(0),y:points.getY(0),z:points.getZ(0)}});
       }

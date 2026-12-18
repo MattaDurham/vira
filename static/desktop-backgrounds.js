@@ -70,14 +70,17 @@
     panel.querySelector("input").disabled = !SCENES.some(s => s.id === prefs.scene);
     const fishScene=prefs.scene==="koi"||prefs.scene==="aquarium";
     panel.querySelector(".background-look-setting").hidden=!fishScene;
-    panel.querySelector(".background-look-select").value=prefs.look;
-    panel.querySelector(".background-look-select").disabled=fishScene && !stop.look;
+    for(const field of [panel.querySelector(".background-look-select"),document.getElementById("design-pond-look")]){
+      if(!field)continue;
+      const option=field.querySelector?.('option[value="wireframe"]');
+      if(option)option.textContent=prefs.scene==="aquarium"?"Cyberpunk X-ray":"Cyberpunk wireframe";
+      field.value=prefs.look;field.disabled=fishScene && !stop.look;
+    }
     panel.querySelector(".background-habitat-setting").hidden=prefs.scene!=="aquarium";
     const habitat=panel.querySelector(".background-habitat-select");
     habitat.value=prefs.habitat;habitat.disabled=!stop.habitat;
     panel.querySelector('[data-scene="aquarium"]').querySelector("img").src=asset(aquariumPoster());
     if(host&&prefs.scene==="aquarium")host.style.backgroundImage=`url("${asset(aquariumPoster())}")`;
-    const studioLook=document.getElementById("design-pond-look");if(studioLook){studioLook.value=prefs.look;studioLook.disabled=fishScene && !stop.look;}
     const explore=panel.querySelector(".background-explore");explore.hidden=!fishScene;
     explore.textContent=prefs.scene==="aquarium"?"Open aquarium study":"Look around";
     explore.disabled=!stop.explore;

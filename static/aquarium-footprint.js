@@ -36,7 +36,7 @@ function tubeComponents(mesh){
  * displacement (<=3.02mm), ray tube transport and Float32 palette rounding.
  * These bounds are conservative navigation forecasts; actual deformed-geometry
  * containment remains the final guard. Result vectors are reused per call. */
-export function createManeuverFootprint(asset,{massProfile}={}){
+export function createManeuverFootprint(asset,{massProfile,surfaceRays=false}={}){
   const checkParent=()=>{
     if(!massProfile||!asset.parent)return;
     asset.parent.updateWorldMatrix(true,false);
@@ -94,7 +94,7 @@ export function createManeuverFootprint(asset,{massProfile}={}){
   }
   for(const family of ['Caudal','Dorsal','Anal']){
     const membrane=meshes.find(mesh=>mesh.name===`${family}_membrane`),rays=meshes.find(mesh=>mesh.name===`${family}_branched_rays`);
-    if(!membrane||!rays)throw new Error('Maneuver footprint median/caudal geometry is missing');
+    if(!membrane||(!rays&&!surfaceRays))throw new Error('Maneuver footprint median/caudal geometry is missing');
     const a=membrane.geometry.attributes,rows=new Map();
     for(let i=0;i<a.position.count;i++){const u=a.uv.getX(i);if(!rows.has(u))rows.set(u,[]);rows.get(u).push(i);}
     const anchors=[...rows.values()].map(ids=>{
@@ -102,6 +102,9 @@ export function createManeuverFootprint(asset,{massProfile}={}){
       for(let i=1;i<ids.length;i++)radius+=new Vector3().fromBufferAttribute(a.position,ids[i]).distanceTo(new Vector3().fromBufferAttribute(a.position,ids[i-1]));
       return {point:new Vector3().fromBufferAttribute(a.position,ids[0]),terms:terms(membrane,ids[0]),radius};
     });
+    // Desktop rays are sampled on these same paths. The 7 mm guard
+    // includes their radii, with no independently deforming tube tree.
+    if(surfaceRays){spheres.push(...anchors);continue;}
     // Tube branches are separate components. Resolve their actual shared root
     // onto an already rooted shaft ring before accumulating the material arc.
     const tubes=tubeComponents(rays);let remaining=tubes.length;

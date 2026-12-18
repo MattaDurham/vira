@@ -20,7 +20,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Aquarium / Backgrounds](../backgrounds/README.md)
 
-### Files (169)
+### Files (172)
 
 **Frontend**
 
@@ -36,6 +36,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-benchmark.js` |  |
 | `static/aquarium-caudal.js` | Intrinsic caudal shape control, shared by the membrane and embedded rays. |
 | `static/aquarium-collision.js` |  |
+| `static/aquarium-conformation.js` | Body sections and fin insertions for the swimming desktop koi. |
 | `static/aquarium-cruise.js` | Cruising and banking for desktop koi with a travelling bend down the spine. |
 | `static/aquarium-embed.js` | Same-origin parent controls for the aquarium background. |
 | `static/aquarium-fin-clearance.js` | Authored paired-fin coordination for this rig's tightly curved turns. |
@@ -57,6 +58,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-model.js` | Recorded mechanics keep their original immutable asset. |
 | `static/aquarium-motion.js` |  |
 | `static/aquarium-optics.js` | Single-scattering water, integrated along the actual camera ray to scene * depth. |
+| `static/aquarium-osteology.js` | Skeletal supports for the desktop koi, in the same bind space as the skin. |
 | `static/aquarium-pigment.js` |  |
 | `static/aquarium-reference-motion.js` | Source-retargeted reference ANIMATION. |
 | `static/aquarium-reference-turn-cue.js` | Observed-shape cue. Source head orientation/modeled COM are deliberately available only through reference(), never through the relative-shape sample() channels. |
@@ -135,6 +137,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/aquarium_median.mjs` |  |
 | `tests/aquarium_median_cache.mjs` |  |
 | `tests/aquarium_navigation_departure.mjs` |  |
+| `tests/aquarium_osteology.mjs` |  |
 | `tests/aquarium_pigment.mjs` |  |
 | `tests/aquarium_pitch.mjs` |  |
 | `tests/aquarium_reference_turn.mjs` | Actual-asset regression for source-guided prescribed animation and isolation. |
