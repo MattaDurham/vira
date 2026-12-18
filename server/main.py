@@ -75,7 +75,7 @@ from . import (
                textindex,
                receipts,
                research,
-               imageatlasroutes,
+               imageatlasroutes, landroutes,
                resumeviewroutes,
                resolver,
                reviewqueue,
@@ -6314,6 +6314,7 @@ app.include_router(fractallink.router)
 # chaska adapter: serves the bundled viewer + the vault-sidecar export under
 # /imageatlas/, answers query embeddings through localmodels' shared SigLIP.
 # Dormant (honest 404/503s) when chaska is absent or no vault is configured.
+app.include_router(landroutes.router)
 app.include_router(imageatlasroutes.router)
 app.include_router(resumeviewroutes.router)
 

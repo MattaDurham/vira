@@ -4,6 +4,8 @@
   "summary": "Explore saved techniques and search a private library in a walkable workshop.",
   "owns": [
     "server/lands.py",
+    "server/landgraph.py",
+    "server/landroutes.py",
     "static/lands.js",
     "static/lands.html",
     "static/lands-window.js",
@@ -18,7 +20,7 @@
     "tests/lands_models.mjs"
   ],
   "routes": ["/api/lands"],
-  "stores": [],
+  "stores": ["data/lands.sqlite", "data/land-projects.sqlite"],
   "reads": ["find/notes", "find/media", "reader/rooms"],
   "feeds": [],
   "registry": []

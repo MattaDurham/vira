@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from server import lands, localmodels, media, mediaindex, retrieval, vault
+from server import landgraph, landroutes, lands, localmodels, media, mediaindex, retrieval, vault
 from tests import vault_fixture
 
 
@@ -95,6 +95,102 @@ class Lands(unittest.TestCase):
         with mock.patch.object(vault, "source_specs", return_value=[]):
             self.assertFalse(any(i["kind"] == "note" for i in
                                  lands.explore("carpentry", near="workshop")["items"]))
+
+    def city_files(self):
+        for module, name, path in [(landgraph,"DB","city.sqlite"),(landroutes,"PROJECTS","studios.sqlite")]:
+            patch = mock.patch.object(module, name, self.root.parent / path)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_city_separates_jobs_in_one_clip(self):
+        self.city_files()
+        self.note("wiki/two.md", "A day in the studio", f"""Pricing a new job and collecting a deposit.
+- ![[{self.a}]] **00:30 - Exterior** A tree.
+- ![[{self.b}]] **01:00 - Kerf bending** Bent plywood and a concealed hinge. [Watch](https://example.org/?t=60)
+""", "tags: [workshop-design]")
+        landgraph.sync()
+        places = {}
+        for place in ("office", "lumber", "workshop", "architecture", "furniture"):
+            result = landgraph.discover(place=place)
+            places[place] = next(i for i in result["items"] if i["title"]=="A day in the studio")
+        self.assertEqual(places["office"]["lane"], "text")
+        self.assertIn("Pricing", places["office"]["match"])
+        self.assertFalse(any(i["matched"] for i in places["office"]["images"]))
+        for place in ("lumber", "workshop", "architecture", "furniture"):
+            image = places[place]["images"][0]
+            self.assertTrue(image["matched"], place)
+            self.assertEqual(image["at"], "01:00")
+            self.assertEqual(image["path"], self.b)
+        self.assertEqual(landgraph.sync()["changed"], 0)
+        self.assertEqual(landgraph.discover(label="workshop-design")["total"],1)
+        with mock.patch.object(vault,"source_specs",return_value=[]):
+            self.assertFalse(landgraph.discover(place="office")["items"])
+            self.assertFalse(landgraph.discover(label="workshop-design")["items"])
+        with closing(sqlite3.connect(vault.DB_PATH)) as con:
+            con.execute("DELETE FROM notes WHERE path='wiki/two.md'")
+            con.commit()
+        self.assertEqual(landgraph.sync()["removed"], 1)
+        self.assertEqual([r["key"] for r in landgraph.discover(place="office")["items"]],["n:wiki/joints.md"])
+
+    def test_city_graph_spans_sources_and_preserves_match_channel(self):
+        self.city_files()
+        self.note("wiki/drawer.md", "Walnut drawer", "A concealed hinge in plywood.")
+        with closing(sqlite3.connect(mediaindex.DB)) as con:
+            con.execute("UPDATE content SET caption='A concealed hinge',transcript='Pricing job estimates'")
+            con.commit()
+        landgraph.sync()
+        a, = landgraph.discover(place="office",kind="photo")["items"]
+        self.assertEqual(a["lane"],"speech")
+        self.assertNotIn("hinge",a["match"])
+        b, = landgraph.discover(query="How could I fit concealed hinges?",related=a["key"])["items"]
+        self.assertEqual(b["title"], "Walnut drawer")
+        self.assertEqual(landgraph.discover(place="archives",kind="photo")["items"][0]["key"],a["key"])
+        with closing(sqlite3.connect(mediaindex.DB)) as con:
+            con.execute("UPDATE content SET transcript=''")
+            con.commit()
+        self.assertEqual(landgraph.sync()["changed"],1)
+        self.assertFalse(landgraph.discover(place="office",kind="photo")["items"])
+
+    def test_studio_retains_exact_frame_and_detects_concurrent_edits(self):
+        from fastapi import HTTPException
+        import json
+        self.city_files()
+        ref = landroutes.Selection(key="n:wiki/joints.md",frame=self.b,annotation="Check spacing")
+        board = landroutes.Project(name="Study", selections=[ref], members=[
+            landroutes.Member(name="Top",center=(0,850,0),dimensions=(800,27,450))])
+        result = json.loads(landroutes.save("new",board).body)
+        self.assertEqual(result["version"],1)
+        self.assertEqual(json.loads(landroutes.reference(ref).body)["images"][0]["path"],self.b)
+        self.assertEqual(json.loads(landroutes.project(result["id"]).body)["members"][0]["name"],"Top")
+        with self.assertRaises(HTTPException) as stale:
+            landroutes.save(result["id"],board)
+        self.assertEqual(stale.exception.status_code,409)
+        with mock.patch.object(vault,"source_specs",return_value=[]):
+            with self.assertRaises(HTTPException) as missing:
+                landroutes.reference(ref)
+            self.assertEqual(missing.exception.status_code,404)
+        ref.frame="../elsewhere.jpg"
+        with self.assertRaises(HTTPException):
+            landroutes.save("new",board)
+
+    @unittest.skipIf(retrieval.np is None,"optional vector support")
+    def test_picture_is_only_a_query(self):
+        import io
+        import base64
+        from PIL import Image
+        image=io.BytesIO()
+        Image.new("RGB",(32,16),"white").save(image,format="PNG")
+        vector=retrieval.np.array([1.,0.],dtype="float32")
+        with closing(sqlite3.connect(mediaindex.DB)) as db:
+            db.execute("INSERT INTO vec_scene VALUES(1,?)",(retrieval.pack_vec(vector),))
+            db.commit()
+        with mock.patch.object(localmodels,"siglip_embed_images",return_value=[vector]):
+            result = landroutes.picture(landroutes.Photo(
+                image="data:image/png;base64,"+base64.b64encode(image.getvalue()).decode()))
+        import json
+        self.assertTrue(json.loads(result.body)["items"][0]["visualMatch"])
+        with closing(sqlite3.connect(mediaindex.DB)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM items").fetchone()[0],1)
 
     def test_page_and_read_scope(self):
         for i in range(lands.PAGE + 1):

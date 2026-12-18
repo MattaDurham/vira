@@ -291,7 +291,7 @@ def _note(con, spec, rel, chunk, query):
     return dict(key="n:" + path, path=path, title=row["title"] or Path(rel).stem,
                 kind="note", origin=spec["name"], url=url, tags=tags, images=images,
                 blurb=ingestfeed._blurb(body),
-                match=_excerpt(ingestfeed._plain(ingestfeed.EMBED_RE.sub("", hit[0])), query) if hit else "")
+                match=_excerpt(ingestfeed._plain(ingestfeed.EMBED_RE.sub("", ingestfeed.VIS_RE.sub("", hit[0]))), query) if hit else "")
 
 
 def _media(con, seq, query):

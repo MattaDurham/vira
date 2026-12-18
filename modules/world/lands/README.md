@@ -58,12 +58,14 @@ Each source is available at `https://polyhaven.com/a/<asset name>`.
 
 **Feeds:** no other module directly
 
-### Files (29)
+### Files (31)
 
 **Server**
 
 | File | What it is |
 |---|---|
+| `server/landgraph.py` | Private city index derived from already indexed passages, captions and media. |
+| `server/landroutes.py` | City, image queries and private, versioned studio workspaces for Lands. |
 | `server/lands.py` | Walkable search results from the existing note and shared media indexes. |
 
 **Frontend**
@@ -104,15 +106,26 @@ Each source is available at `https://polyhaven.com/a/<asset name>`.
 | `tests/lands_models.mjs` |  |
 | `tests/test_lands.py` | A small disposable vault, Atlas and shared-media index for World > Lands. |
 
-### Routes (1)
+### Routes (9)
 
 Prefixes: `/api/lands`
 
+- `GET /api/lands/city` (server/landroutes.py)
+- `POST /api/lands/refresh` (server/landroutes.py)
+- `GET /api/lands/discover` (server/landroutes.py)
+- `POST /api/lands/picture` (server/landroutes.py)
+- `GET /api/lands/projects` (server/landroutes.py)
+- `GET /api/lands/projects/{project_id}` (server/landroutes.py)
+- `POST /api/lands/reference` (server/landroutes.py)
+- `PUT /api/lands/projects/{project_id}` (server/landroutes.py)
 - `GET /api/lands`
 
-### Stores (0)
+### Stores (2)
 
-None: nothing of its own under `data/`.
+Instance state under git-ignored `data/`; never hand-edit (see `AGENTS.local.md`, section 5).
+
+- `data/lands.sqlite`
+- `data/land-projects.sqlite`
 
 ### System map
 

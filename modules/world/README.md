@@ -22,7 +22,7 @@ Pick the submodule below and open its README; each lists every file it owns, wha
 - [Graph](graph/README.md) - The temporal World graph, its semantic 3D layout, subsets, and the WebGL renderer. (13 files)
 - [Atlas](atlas/README.md) - The Contact Atlas: a face-graph of the CRM, four lenses, and the vault web joined on. (6 files)
 - [Orbits](orbits/README.md) - The network as time: a second view of the World window. (5 files)
-- [Lands](lands/README.md) - Explore saved techniques and search a private library in a walkable workshop. (29 files)
+- [Lands](lands/README.md) - Explore saved techniques and search a private library in a walkable workshop. (31 files)
 
 ### Neighbours
 
@@ -34,6 +34,6 @@ Pick the submodule below and open its README; each lists every file it owns, wha
 
 Window: `atlas` (ids from `WINDOWS` in `static/app.js`).
 
-53 tracked files across 4 submodules. `python -m server.moduletree brief world` prints every submodule's page in one go.
+55 tracked files across 4 submodules. `python -m server.moduletree brief world` prints every submodule's page in one go.
 
 <!-- moduletree:end -->
