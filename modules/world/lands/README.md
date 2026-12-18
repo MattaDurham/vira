@@ -2,32 +2,86 @@
 
 Vira > [Modules](../../README.md) > [World](../README.md) > Lands
 
-Open World and choose Lands, or follow `#lands/walk/carpentry`. Choose
-Index > Open in own window (`/lands.html`) to walk without loading the
-other desktop windows. This view resizes without the desktop layout reload
-and displays the original Markdown when reading a note. The street
-and workshop load from local assets. Only the places with something to
-explore draw on the connected library.
+Open World and choose Lands, or follow `#lands/walk/carpentry`. Index >
+Open in own window opens `/lands.html` without the rest of the desktop. The
+standalone view remembers a walking position in this browser. A direct
+carpentry link always starts on Maker Street.
 
-Drag to look, scroll to zoom, use WASD or arrow keys to move, or tap the
-floor. Choose the doorway to enter. Click a job or press E while looking
-at it to walk closer or inspect it. Index lists all the current stops and
-includes a flight above the street. Sound is optional.
+## Getting around
 
-The workshop samples up to four indexed saves per station. Its order book
-uses text. The TV cycles through matching stills from the current clip.
-The bench, jig and cabinet have working studies for supported techniques.
-Each study illustrates a method. The adjoining note, caption and original
-link provide the evidence. Next save changes one station. Surprise me
-visits a different job. Index > All carpentry opens the full paginated search.
+- Drag to turn, scroll to zoom and use WASD or the arrow keys. Hold Shift
+  to walk faster. Touch users can steer with the left thumb, drag to look
+  or tap a clear spot on the floor. Press E or select a doorway or exhibit.
+- Map shows the doors on both sides of Relay Avenue, Maker Street and Tide
+  Lane. Walk, ride a shuttle, drop in or fly above the city and select a
+  building. Drive opens the cab. Steer on the roads and choose Step out to
+  walk again. A service lift at each end of the roof garden connects the
+  street to a passage below. Choose a floor from Map > Service lift.
+- Map also controls rain and the hour. Sound starts only on request.
+  Reduced motion skips travel animations. The renderer pauses offscreen.
+  A list of saves remains available when WebGL is unavailable.
 
-Use Search or press / to change the contents. Words searches indexed text
-and wiki tags. Meaning embeds a query using the local text model. Visual
-compares a description with indexed vault frames and shared media previews
-using local SigLIP. Only a caption or visual match places a frame on a
-searched clip. Text hits show the excerpt. Open the original, follow a tag
-or find related text or visually similar images. Saved places repeat a
-search in this browser. The index also works without WebGL.
+## Finding things
+
+The initial workshop samples up to four saves at each of nine stations.
+The order book uses text. The TV cycles through matching stills. The bench,
+bending jig and cabinet have working studies for supported techniques.
+These are illustrations of a method. The adjoining note, caption and
+original link identify the evidence. Use Next save to change a station,
+Index to see the full list, and Workshop collection for additional pages.
+
+Other destinations group techniques, materials, tools, objects and
+problems. Recurring wiki tags can claim eleven additional storefronts.
+A collection keeps its address while at least three readable notes share
+its tag. Open collection also accepts a tag typed by the owner. The
+Archives can filter indexed memories by year.
+
+Open Search or press / to change what is on view. The following search
+modes use only connected, indexed material.
+
+- Ideas looks for concepts in a question. It falls back to Words and then
+  Meaning for questions outside the city vocabulary.
+- Words searches indexed chunks, titles and wiki tags. Meaning compares a
+  local text embedding with indexed text.
+- Visual compares a description to indexed frames and media previews.
+  Use photo compares a temporary query picture locally with SigLIP.
+  The reference image is never added to the library.
+- Select a result to inspect it, visit its physical station or walk the
+  populated stops in sequence. Matching doors light up. Follow the ideas
+  on one save to see other evidence from the same source or other sources
+  that share a concept. Saved places repeat a search in this browser.
+
+Only a caption or visual match presents a still as evidence for a searched
+clip. Text hits show the relevant excerpt. Use Watch from here when a deep
+link is available, or open the original. Locally available indexed videos
+can play on the station surface. External clips open at their source.
+Coverage depends on the actual frames, captions, transcripts and vectors
+available in the connected indexes.
+
+## Projects
+
+Bring to studio keeps the selected source and frame or text reference.
+Arrange the references on a board, compare two, add notes, and build a
+scale model from rectangular parts. Dimensions and offsets are millimetres
+and rotations are degrees. Save project writes to this Vira instance.
+Unsaved drafts remain in the page until it is reloaded. A stale version
+cannot overwrite a newer project. Visit studio puts the saved model on a
+physical worktable. Reopening a reference checks current source access.
+
+## Local data and checks
+
+`server.landgraph` derives a private SQLite index from Vira's existing
+note and shared-media indexes. Opening Lands enables the first build.
+Vault scans schedule incremental work, a daily catch-up for late captions
+and a weekly full review. Map > Refresh index requests an incremental pass.
+Originals stay with their existing providers. The city and studio databases
+are separate, so rebuilding the index leaves the projects intact.
+
+Run `.venv/bin/python -m unittest tests.test_lands` for the server and
+`node tests/lands_models.mjs` for the physical studies and navigation.
+For a manual check, enter a shop, inspect a result, follow a connection
+to another district, bring a frame to a project, save, and reopen it.
+Resize during a walk and verify that the camera stays in place.
 
 ## Art sources
 

@@ -163,6 +163,22 @@ class Lands(unittest.TestCase):
         self.assertEqual(landgraph.sync()["changed"],1)
         self.assertFalse(landgraph.discover(place="office",kind="photo")["items"])
 
+    def test_collections_stay_at_their_address(self):
+        self.city_files()
+        for i in range(3):
+            self.note(f"wiki/star{i}.md","Observatory","Lenses.","tags: [astronomy]")
+        landgraph.sync()
+        overview = landgraph.overview()
+        slot = next(k for k,v in overview["storefronts"].items() if v=="astronomy")
+        for i in range(5):
+            self.note(f"wiki/tide{i}.md","Water","Waves.","tags: [oceanography]")
+        landgraph.sync()
+        self.assertEqual(landgraph.overview()["storefronts"][slot],"astronomy")
+        self.assertEqual(landgraph.discover(label="oceanography")["total"],5)
+        self.assertNotIn("astronomy",landgraph._addresses([],[(0,"astronomy")]).values())
+        with mock.patch.object(vault,"source_specs",return_value=[]):
+            self.assertFalse(landgraph.overview().get("storefronts"))
+
     def test_specific_evidence_beats_a_long_generic_list(self):
         self.city_files()
         self.note("wiki/roundup.md", "Crafts", "Cabinet, kerf, bent plywood.")

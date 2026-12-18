@@ -127,6 +127,8 @@ CREATE TABLE IF NOT EXISTS labels(
  label TEXT NOT NULL, PRIMARY KEY(node,label)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS by_label ON labels(label,node);
 CREATE TABLE IF NOT EXISTS generations(src TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS storefronts(
+ slot INTEGER PRIMARY KEY, label TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS progress(k TEXT PRIMARY KEY,v REAL NOT NULL);
 """
 
@@ -285,6 +287,38 @@ def _sync_media(out, con, known):
     return changed
 
 
+STOREFRONTS = 11
+
+
+def _themes(con, sources):
+    if not sources:
+        return []
+    return [dict(label=label, total=n) for label,n in con.execute(f"""
+        SELECT label,count(*) AS total FROM labels JOIN nodes ON node=id
+        WHERE src IN {_in(sources)} GROUP BY label HAVING total>=3
+        ORDER BY total DESC,label""", list(sources))]
+
+
+def _addresses(topics, previous):
+    # Once assigned, keep the storefront while the collection exists. An
+    # owner is free to have interests outside the built-in place vocabulary.
+    names = {t["label"] for t in topics}
+    addresses = {k:name for k,name in previous if name in names and 0<=k<STOREFRONTS}
+    existing = set(addresses.values())
+    pool = iter(t["label"] for t in topics if t["label"] not in existing
+                and t["label"].replace("-"," ") not in _TERMS)
+    for i in range(STOREFRONTS):
+        if i not in addresses and (label := next(pool,None)):
+            addresses[i] = label
+    return addresses
+
+
+def _tenants(con, topics):
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE name='storefronts'").fetchone():
+        return _addresses(topics,[])
+    return _addresses(topics,con.execute("SELECT slot,label FROM storefronts"))
+
+
 def sync(force=False):
     """Incremental import. Only a completed source pass may remove missing rows."""
     with _LOCK, closing(_connect()) as out:
@@ -318,6 +352,9 @@ def sync(force=False):
                 out.rollback()
                 counts["unavailable"] += 1
         if not counts["unavailable"]:
+            addresses = _tenants(out,_themes(out,_active(out)))
+            out.execute("DELETE FROM storefronts")
+            out.executemany("INSERT INTO storefronts VALUES(?,?)",addresses.items())
             out.execute("INSERT OR REPLACE INTO progress VALUES('updated',?)", (time.time(),))
             if force:
                 out.execute("INSERT OR REPLACE INTO progress VALUES('reviewed',?)", (time.time(),))
@@ -412,10 +449,12 @@ def overview():
                     WHERE src IN {_in(sources)} GROUP BY place""", list(sources)))
                 # Repeated author tags create their own destinations outside
                 # the hand-built trades. Never send a private label to a model.
-                result["topics"] = [dict(label=label, total=n) for label,n in con.execute(f"""
-                    SELECT label,count(*) AS total FROM labels JOIN nodes ON node=id
-                    WHERE src IN {_in(sources)} GROUP BY label HAVING total>=3
-                    ORDER BY total DESC,label LIMIT 32""", list(sources))]
+                topics = _themes(con, sources)
+                result["topics"] = topics[:64]
+                addresses = _tenants(con,topics)
+                totals = {t["label"]:t["total"] for t in topics}
+                result["storefronts"] = {f"collection{i}":name for i,name in addresses.items()}
+                result["counts"].update({f"collection{i}":totals[name] for i,name in addresses.items()})
     except sqlite3.Error:
         result["warning"] = "City index is being prepared."
     return result
@@ -478,16 +517,13 @@ def _enrich(con, row, sources, place="", terms=()):
                 reason=term, facets=_hints(con, row["id"]), moment=row["moment"])
     if spec:
         for image in item["images"]:
-            image["matched"] = (lane == "frame" and
-                                image["path"] == vault._public_path(spec, fact["frame"]) and
+            image["matched"] = (lane=="frame" and
                                 term in concepts(image["label"]+" "+image["caption"]))
-        item["images"].sort(key=lambda im: not im["matched"])
-        if lane == "frame" and not any(i["matched"] for i in item["images"]):
-            # A public caption may be truncated or the preferred image
-            # removed. Only a fresh, independently matching frame can fill in.
-            for image in item["images"]:
-                image["matched"] = term in concepts(image["label"]+" "+image["caption"])
-            item["images"].sort(key=lambda im: not im["matched"])
+        # Keep all corroborating stills on a clip. The exact indexed frame
+        # comes first even when a second illustration uses the same term.
+        if lane == "frame":
+            original = vault._public_path(spec, fact["frame"])
+            item["images"].sort(key=lambda im: (not im["matched"], im["path"] != original))
             if not any(i["matched"] for i in item["images"]):
                 if term not in concepts(item["title"]+" "+item["blurb"]):
                     return None

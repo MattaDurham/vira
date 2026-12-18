@@ -44,7 +44,7 @@ function soundscape() {
       level.gain.setTargetAtTime(paused?0:(rain?.074:.013)*(1-.82*inside),now,.17);
       filter.frequency.setTargetAtTime(3300-2770*inside,now,.13);
       const [x,z]=(room||byId.workshop).point(1.85,-7.8),dx=x-p.x,dz=z-p.z,d=Math.max(.01,Math.hypot(dx,dz));
-      const chord=[[59,119,180],[110,165,220],[64,96,144],[81,163,247],[46,69,93],[196,294,392],[74,112,148],[97,146,194],[131,165,196]][room?.district||0];
+      const chord=[[59,119,180],[110,165,220],[64,96,144],[81,163,247],[46,69,93],[196,294,392],[74,112,148],[97,146,194],[131,165,196],[123,184,246]][room?.district||0];
       voices.forEach((v,i)=>v.frequency.setTargetAtTime(chord[i],now,.25));
       machine.gain.setTargetAtTime(paused?0:(room?.district===0?.067:.031)/(1+d),now,.16);
       pan.pan.setTargetAtTime(clamp((dx*Math.cos(yaw)-dz*Math.sin(yaw))/d,-1,1),now,.13);
@@ -105,6 +105,30 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     }
     refresh();
   }
+  // The left thumb steers independently of a look gesture on the canvas.
+  const pad=document.createElement("div"),stick=document.createElement("span");
+  pad.className="land-steer";pad.append(stick);pad.setAttribute("aria-label","Move");
+  canvas.after(pad);
+  let touch=null;
+  function steer(e){
+    if(touch!==e.pointerId)return;
+    const box=pad.getBoundingClientRect();
+    const x=e.clientX-box.left-box.width*.5,y=e.clientY-box.top-box.height*.5;
+    const gain=Math.min(1,31/Math.max(.1,Math.hypot(x,y)));
+    stick.style.transform="translate("+x*gain+"px,"+y*gain+"px)";
+    for(const [k,v] of [["a",-x],["d",x],["w",-y],["s",y]]){
+      if(v*gain>10)keys.add(k);else keys.delete(k);
+    }
+    refresh();
+  }
+  pad.onpointerdown=e=>{
+    canvas.focus({preventScroll:true});pad.setPointerCapture(e.pointerId);touch=e.pointerId;steer(e);
+  };
+  pad.onpointermove=steer;
+  pad.onpointercancel=pad.onpointerup=pad.onlostpointercapture=e=>{
+    if(touch!==e.pointerId)return;
+    touch=null;keys.clear();stick.style.transform="";
+  };
   const flight=document.createElement("div");flight.className="land-flight";
   const labels=places.map(p=>{
     const b=document.createElement("button");b.type="button";b.textContent=p.name;
@@ -120,7 +144,7 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
       const pt=new V(p.x,0,p.z-p.side*4).project(camera),b=labels[i];
       b.hidden=pt.z>1||pt.z< -1||Math.abs(pt.x)>.96||Math.abs(pt.y)>.94;
       const separation=Math.max(45,4.93*canvas.clientHeight/(Math.tan(camera.fov*Math.PI/360)*pos.y));
-      b.style.width=(separation-3)+"px";
+      b.style.width=(separation-3)+"px";b.title=p.name;
       b.style.left=((pt.x+1)*50)+"%";b.style.top=((1-pt.y)*50)+"%";
     }
   }
@@ -186,7 +210,9 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
   function travel(id,instant=false) {
     const p=byId[id];
     if(!p)return;
-    const eye=new V(p.x,1.61,p.z-p.side*1.53),look=new V(p.x,1.38,p.z-p.side*5.8);
+    const eye=new V(p.x,1.61,p.z-p.side*(id==="workshop"?1.53:.81));
+    const side=id==="workshop"||id==="cinema"?0:(p.lot%2?1:-1)*1.06;
+    const look=new V(p.x+side*p.side,1.36,p.z-p.side*5.46);
     if(instant){reset();pos.copy(eye);aimAt(look);refresh();}
     else visit({eye,pos:look,door:true});
   }
@@ -461,6 +487,13 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
       for(const [id,m] of markers)m.visible=ids.includes(id);
       labels.forEach((b,i)=>b.classList.toggle("found",ids.includes(places[i].id)));
       refresh();
+    },
+    storefronts(){
+      places.forEach((p,i)=>{
+        if(p.collection){
+          p.relabel?.(p.name);labels[i].textContent=p.name;doors[i].name="Enter "+p.name;
+        }
+      });refresh();
     },
     room(){return current?.id;},
     pose(){return lifting||flying||driving?null:{x:pos.x,z:pos.z,yaw,pitch,level};},

@@ -71,7 +71,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   prompt.hidden=panel.hidden=true;
   const pinKey="vira-lands-destinations";
   let pins=lsGet(pinKey,[]),state={},history=[],entries=[],scene,cleanup,token=0,controller;
-  let response={},spots=[],current=null,guide,studio;
+  let response={},spots=[],current=null,guide,studio,tour=[];
   const exploring=()=>workshop()||!!(state.place&&!state.key&&!state.q&&!state.related);
   const openStudio=()=>studio.open();
   function arrive(id){
@@ -93,6 +93,8 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   });
   const enter=button("Enter shop",()=>{close();scene.visit();});
   const shuffle=button("Surprise me",()=>surprise());
+  const nextStop=button("Next stop");
+  nextStop.hidden=true;
   const find=button("Search  /",()=>toggleSearch(true));
   const reset=button("",()=>go(home));
   reset.hidden=true;
@@ -105,7 +107,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   full.title="Toggle fullscreen";full.setAttribute("aria-label",full.title);
   full.hidden=!document.fullscreenEnabled;
   const map=button("Map",()=>guide.map()),projects=button("Studio",openStudio);
-  nav.append(find,reset,map,index,projects,shuffle,sound,full);bar.append(button("Close",()=>toggleSearch(false)));
+  nav.append(find,reset,map,index,projects,nextStop,shuffle,sound,full);bar.append(button("Close",()=>toggleSearch(false)));
   hud.append(nav,bar);
   root.replaceChildren(canvas,hud,prompt,message,help,panel);
   try {
@@ -161,6 +163,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   function placeName(s) {
     if(s.image)return "Similar pictures";
     if(s.related)return "Connected to "+s.from;
+    if(s.place&&byId[s.place]?.collection)return byId[s.place].name;
     if(s.place)return byId[s.place].name+(s.label?" · "+s.label:s.q?" · "+s.q:"");
     if(s.near==="ideas")return s.q;
     if(s.home||s.near==="workshop")return "Carpentry workshop";
@@ -172,6 +175,16 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
     close();dismiss();
     if(s.item!==item)s.show(item);
     scene.show();scene.visit(s);
+  }
+  function visitStop(i){
+    const job=tour[i];
+    nextStop.hidden=false;
+    nextStop.textContent=i===tour.length-1?"End tour":"Next stop · "+(i+2)+"/"+tour.length;
+    nextStop.onclick=()=>{
+      if(i<tour.length-1)visitStop(i+1);
+      else {nextStop.hidden=true;list();}
+    };
+    reveal(job.spot,job.item);
   }
   function surprise() {
     const populated=spots.filter(s=>s.queue?.length);
@@ -187,6 +200,13 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
     sheet(placeName(state));
     const actions=el("div","land-actions");
     if(scene&&entries.length)actions.append(button("Surprise me",surprise));
+    if(tour.length>1)actions.append(button("Walk "+tour.length+" stops",()=>visitStop(0),"land-primary"));
+    if(exploring()&&response.total>response.size){
+      actions.append(button("Rediscover",()=>{
+        const page=(response.page+1+Math.floor(Math.random()*(Math.ceil(response.total/response.size)-1)))%Math.ceil(response.total/response.size);
+        go({...state,page},true,!panel.hidden&&current===state.place);
+      }));
+    }
     if(history.length)actions.append(button("Back",()=>go(history.pop(),false)));
     if(!workshop())actions.append(button("Workshop",()=>go(home)));
     else actions.append(button("All carpentry",()=>go({q:"carpentry"})));
@@ -368,6 +388,20 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
       const s=spots.find(s=>s.id===location);
       s.queue.push(item);
     }
+    // Build one walk through the best result at each occupied station.
+    // Alternate subjects across buildings before repeating an address.
+    const used=new Set(),buildings=new Map();
+    for(const item of entries){
+      const spot=spots.find(s=>s.queue.includes(item));
+      if(!spot||used.has(spot))continue;
+      used.add(spot);
+      if(!buildings.has(spot.place))buildings.set(spot.place,[]);
+      buildings.get(spot.place).push({spot,item});
+    }
+    tour=[];
+    for(let pass=0;pass<used.size;pass++){
+      for(const choices of buildings.values())if(choices[pass])tour.push(choices[pass]);
+    }
     for(const s of spots)if(s.queue.length)s.show(s.queue[0]);
     scene?.highlight(exploring()?[]:entries.map(i=>i.address));
     scene?.show();
@@ -392,7 +426,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
     state={q:"",kind:"all",page:0,near:"",...next};
     filter.value=state.kind;input.value=workshop()?"":state.q;
     find.textContent="Search  /";find.onclick=()=>toggleSearch(true);
-    reset.hidden=shuffle.hidden=true;
+    reset.hidden=shuffle.hidden=nextStop.hidden=true;tour=[];
     entries=[];response={};
     for(const s of spots){s.queue=[];s.visited=false;if(s.item)s.show(null);}
     scene?.highlight([]);
@@ -410,7 +444,17 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
         if(next.image)return api("/api/lands/picture",{...options,...json({image:next.image,kind,page})});
         if(state.place||state.related||near==="ideas"){
           const graph=new URLSearchParams({kind,page,q});
-          for(const k of ["key","year","label","place","related"])if(state[k]&&state[k]!=="gallery")graph.set(k,state[k]);
+          for(const k of ["key","year","label","place","related"]){
+            if(k==="place"&&(state.place==="gallery"||byId[state.place]?.collection))continue;
+            if(state[k])graph.set(k,state[k]);
+          }
+          if(byId[state.place]?.collection&&!state.label){
+            await guide.update();
+            if(id!==token)return;
+            const label=byId[state.place].label;
+            if(!label)return {items:[],total:0,warnings:["This address is waiting for a recurring tag."]};
+            graph.set("label",label);state.label=label;
+          }
           if(state.place==="gallery"&&!state.label&&!q)return api("/api/lands?"+params,options);
           const result=await api("/api/lands/discover?"+graph,options);
           if(near!=="ideas"||result.total||id!==token)return result;
@@ -474,7 +518,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   const first=destination();
   const resume=scene&&!location.hash&&lsGet("vira-city-location",null);
   const lastPlace=resume&&scene.restore(resume);
-  go(lastPlace&&lastPlace!=="studio"?guide.selection(lastPlace):first,false,true);
+  go(lastPlace&&lastPlace!=="studio"?guide.selection(lastPlace):first,false,!!lastPlace);
   if(lastPlace==="studio")studio.visit();
   if(scene){
     const remember=()=>{

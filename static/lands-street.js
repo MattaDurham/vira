@@ -150,7 +150,7 @@ export function street(scene,refresh) {
       signCache.set(key,new T.MeshBasicMaterial({map,color:new T.Color(color).multiplyScalar(power),
         transparent:true,depthWrite:false}));
     }
-    card(signCache.get(key),x,y,z,w,h,ry);
+    return card(signCache.get(key),x,y,z,w,h,ry);
   }
   function blade(text,x,y,z,w,h,color) {
     box(steel,x,y,z,.24,h+.14,w+.08);
@@ -610,11 +610,11 @@ function installWork(scene,stations,tv,refresh,grain) {
     dot.position.copy(id==="screen"?new V(-.957,1.14,-7.85):print.position);
     if(id!=="screen")dot.position.add(new V(-print.scale.x*.45,print.scale.y*.41,.008).applyQuaternion(print.quaternion));
     dot.visible=false;scene.add(dot);
-    const z0=print.position.z,z1=dot.position.z;
+
     if(s.drawer)s.move=t=>{
       const delta=s.drawer.direction*.52*t;
       s.drawer.part.position.z=delta;
-      print.position.z=z0+delta;dot.position.z=z1+delta;
+
     };
     s.face=id==="screen"?tv:print;
     s.show=(item)=>{

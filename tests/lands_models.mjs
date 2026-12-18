@@ -25,7 +25,7 @@ import {places,clear,roomAt,routeBetween,direct} from "../static/lands-map.js";
 import {build,release} from "../static/lands-design.js";
 import {Box3,Vector3} from "../static/vendor/three.module.js";
 const origin=[-6,5.9];
-assert.equal(new Set(places.map(p=>p.id)).size,18);
+assert.equal(new Set(places.map(p=>p.id)).size,29);
 for(const dest of places){
   const entrance=dest.point(0,-1.53);
   assert.equal(roomAt(...entrance),dest);

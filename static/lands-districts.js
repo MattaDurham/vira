@@ -120,8 +120,8 @@ export function districts(kit) {
     const G=(a,h,b,c,w,t,o)=>glow(X(a),h,Z(b),c,w,t,o);
     const S=(text,a,h,b,w,t,c=color,power=2)=>sign(text,X(a),h,Z(b),w,t,c,ry,false,power);
     const L=(a,h,b,c,intensity,range)=>lights.push([X(a),h,Z(b),c,intensity,range]);
-    const industrial=["machine","lumber","robotics","lab"].includes(id);
-    const contemporary=p.district===1||p.district===8;
+    const industrial=["machine","lumber","robotics","lab"].includes(id)||(p.collection&&p.street<0);
+    const contemporary=p.district===1||p.district===8||(p.collection&&p.lot%2===0);
     const streetColor=lit(color,3.4);
     const frame=contemporary?brass:industrial?steel:iron;
     const surface=contemporary?white:industrial?cement:walnut;
@@ -148,7 +148,25 @@ export function districts(kit) {
     B(frame,0,3.1,.28,9.61,.19,.79);
     B(streetColor,0,2.97,.46,3.12,.039,.065);
     B(iron,0,4.41,.22,9.78,.17,.89);
-    S(p.name.toUpperCase(),0,3.76,.26,6.88,.77,color,3.2);
+    const lettering=S(p.name.toUpperCase(),0,3.76,.26,6.88,.77,color,3.2);
+    if(p.collection){
+      const texture=lettering.material.map;
+      p.relabel=name=>{
+        const c=texture.image.getContext("2d");
+        c.clearRect(0,0,1024,192);
+        c.fillText(name.toUpperCase(),512,104,963);
+        texture.needsUpdate=true;
+      };
+      B(p.street<0?steel:walnut,0,3.143,1.01,10.33,.12,1.28,0,.099);
+      for(let k=-11;k<=11;k++){
+        B(k%2?streetColor:iron,k*.43,2.95,1.63,.42,.174,.071);
+      }
+      for(const a of [-1,1]){
+        P("potted_plant_01",a*3.61,0,.38,.32,1.51);
+        C(iron,a*4.37,2.87,1.14,.025,.54);
+        C(streetColor,a*4.37,2.44,1.14,.145,.29);
+      }
+    }
     S(String(17+p.lot*2+(d<0?1:0)),-4,3.76,.26,.72,.39);
     G(0,3.36,.61,color,7,1.75,.35);
     L(0,2.81,.91,color,24,7.4);
@@ -166,8 +184,15 @@ export function districts(kit) {
       C(lit(lampColor,3.1),a,2.85,-3.84,.149,.053);
       G(a,2.79,-3.84,lampColor,1.61,1.21,.42);
       L(a,2.72,-3.84,lampColor,18,6.63);
-      B(iron,a,3.11,-8.15,3.92,.11,.29);
-      B(streetColor,a,3.044,-8.15,3.37,.05,.16);
+      if(industrial||id==="studio"){
+        B(iron,a,3.54,-8.15,3.92,.11,.29);
+        B(streetColor,a,3.479,-8.15,3.37,.05,.16);
+        for(const v of [-1,1])C(steel,a+v*1.43,3.89,-8.15,.013,.72);
+      }else{
+        P("industrial_caged_sconce",a,2.81,-8.59,0,.83);
+        C(streetColor,a,2.972,-8.43,.057,.16);
+        G(a,2.93,-8.42,color,.94,1.28,.52);
+      }
     }
     L(0,2.85,-6.92,color,21,6.92);
     for(const a of [-1,1]){
@@ -187,7 +212,7 @@ export function districts(kit) {
     }
     for(const s of [-1,1]){
       const a=3.97*s;
-      if(!["garden","lab","lumber","machine","robotics"].includes(id)){
+      if(p.collection||["archives","studio","office","gallery","architecture"].includes(id)){
         P("wooden_bookshelf_worn",a,0,-8.49,0,1.22);
         for(let j=0;j<23;j++) {
           const h=.21+rand()*.16;
@@ -206,7 +231,24 @@ export function districts(kit) {
       motors.push({o,axis,detailed,p});
     };
     const manual=(a,b)=>P("binder_notebook",a,.94,b,.13);
-    switch(id){
+    if(p.collection){
+      const shelf=p.lot<0?-1:1;
+      for(let j=0;j<4;j++){
+        B(walnut,4.67*shelf,.72+j*.49,-5.96,.82,.076,2.13);
+        for(let k=0;k<10;k++){
+          B([steel,oak,white,ink,rust][(j+k)%5],4.52*shelf,.952+j*.49,-6.82+k*.193,.44,.343,.172);
+        }
+      }
+      for(const a of [-1,1]){
+        P("desk_lamp_arm_01",3.77*a,.94,-3.71,.57*a,1.02);
+        B(steel,a*2.31,1.75,-8.63,.082,3.44,.29);
+        B(streetColor,a*2.31,1.81,-8.44,.036,2.93,.027);
+        for(let j=0;j<6;j++)B(j%3?white:pine,a*2.31,.951+.043*j,-3.88,.55,.04,.41,a*.094*j);
+      }
+      P(["classic_laptop","vintage_radio_transceiver","vintage_video_camera","boombox","filmstrip_projector_8mm"][p.lot+2],
+        -2.85,.944,-3.93,.22,1.31);
+      manual(2.92,-3.84);
+    }else switch(id){
       case "lumber":
         for(let k=0;k<18;k++){
           const t=k%3;
@@ -329,11 +371,119 @@ export function districts(kit) {
         for(let j=0;j<4;j++)P("standing_picture_frame_01",-3.49+j*.43,.945,-4.07,half+.083*j,1.58);
         P("filmstrip_projector_8mm",3.54,.94,-3.94,-.71,1.61);
     }
+    // Dress the back of each room for its use. Keep the clear centre aisle
+    // and the same safe standing distance for inspecting a saved reference.
     const wide=id==="cinema"||id==="studio"||id==="archives";
+    const paper=["lumber","office","architecture","garden","travel","darkroom","kitchen"].includes(id);
+    const folder=paper||p.collection&&p.street>0;
+    if(id==="garden"){
+      for(let j=0;j<12;j++){
+        const a=-4.62+j*.84,b=-7.64+.13*Math.sin(j),y=2.17+.42*Math.sin(j*2);
+        if(Math.abs(a)<1.7)continue;
+        C(brass,a,(4.23+y)/2,b,.012,4.23-y);
+        P("potted_plant_02",a,y-.31,b,.84*j,1.21+.53*rand());
+        B(iron,a,y-.32,b,.45,.027,.39);
+      }
+      for(let k=0;k<6;k++)for(const a of [-4.74,4.74]){
+        P("potted_plant_04",a,.049,-2.72-k*.793,k*.31,1.98+rand()*1.21);
+      }
+      for(let j=0;j<9;j++){
+        B(steel,-4.32+j*1.08,4.04,-4.52,.051,.093,7.86);
+        B(lit(0x90c4c1,.66),-4.32+j*1.08,4.12,-4.52,.98,.04,7.86);
+      }
+    }
+    for(const a of [-1,1]){
+      const x=3.51*a;
+      if(["cinema","darkroom"].includes(id)){
+        for(let j=-8;j<=8;j++){
+          const f=.5+.5*Math.sin(j*2);
+          B(j%2?ink:rust,x+j*.174,1.98,-8.39+f*.13,.18,3.94,.22,.21*j);
+        }
+        for(let k=0;k<4;k++){
+          B(iron,4.82*a,1.76,-2.1-1.58*k,.48,3.44,.94);
+          B(streetColor,4.56*a,.19,-2.09-1.58*k,.042,.051,.69);
+        }
+        B(iron,x,1.211,-7.77,.72,2.42,.53);
+        for(const y of [.56,1.39,1.98]){
+          C(steel,x,y,-7.473,.27,.12,half);
+          C(black,x,y,-7.399,.232,.041,half);
+        }
+      }
+      if(id==="machine"||id==="lumber"){
+        B(rust,a*4.81,1.98,-5.62,.28,3.96,.34);
+        B(steel,a*4.81,3.82,-4.82,.33,.41,8.6);
+        for(let k=0;k<3;k++){
+          C(k===1?brass:iron,a*(3.13+k*.36),3.92,-4.69,.123,8.66,half);
+          C(steel,a*1.93,1.81,-8.23+k*.23,.07,3.62);
+        }
+        P("tool_cart",a*3.12,0,-7.87,.25*a,1.08);
+        P(a>0?"metal_toolbox":"small_oil_can_01",a*3.14,.785,-7.81,.45*a,1.32);
+        B(brass,2.54*a,.007,-5.25,3.22,.008,.047);
+        B(brass,.97*a,.007,-4.12,.047,.008,2.26);
+      }
+      if(["furniture","lighting"].includes(id)){
+        for(let k=0;k<16;k++)B(k%3?oak:walnut,a*(1.86+k*.21),2.09,-8.67,.16,4.17,.24);
+        B(ink,x,.106,-7.92,2.73,.215,1.12);
+        P(a<0?"modern_arm_chair_01":"mid_century_lounge_chair",x,.217,-7.91,-a*.56,1.08);
+        P("lantern_chandelier_01",x,2.16,-7.72,0,1.11);
+        C(warm,x,2.41,-7.73,.086,.29);
+        C(brass,x,3.542,-7.75,.013,1.38);
+        G(x,2.41,-7.73,0xff9e4e,2,2.11,.51);
+      }
+      if(id==="kitchen"){
+        for(let j=0;j<5;j++){
+          B(walnut,x,.63+j*.643,-8.35,2.62,.087,.69);
+          for(let k=0;k<8;k++){
+            const t=x-1.082+k*.308,h=.21+rand()*.184;
+            C(j%2?steel:pine,t,.68+j*.643+h*.5,-8.28,.126,h);
+            C(j%3?brass:rust,t,.692+j*.643+h,-8.28,.13,.031);
+          }
+        }
+        for(let j=0;j<6;j++){
+          const y=3.25-.11*(j%2),b=-1.99-j*.66;
+          C(iron,1.24*a,3.82,b,.011,.82);
+          C(lit(0xff6828,2.4),1.24*a,y,b,.172,.482);
+          for(const d of [-1,1])C(iron,1.24*a,y+d*.24,b,.162,.044);
+          G(1.24*a,y,b,0xff7f3f,1.32,1.38,.39);
+        }
+      }
+      if(["office","travel","exchange"].includes(id)){
+        if(id!=="office"){
+          for(let j=0;j<3;j++){
+            B(steel,x,.65+j*.94,-8.48,2.69,.088,.72);
+            for(let k=0;k<4;k++){
+              const t=x-.96+k*.63;
+              B(j%2?rust:ink,t,1.067+j*.94,-8.36,.582,.741,.62);
+              B(brass,t,1.08+j*.94,-8.042,.294,.089,.025);
+            }
+          }
+        }
+        for(let j=0;j<17;j++)B(steel,4.93*a,1.27+j*.131,-4.68,.32,.046,5.96,0,0,.4*a);
+        B(lit(0x92c0d1,.52),5.13*a,2.35,-4.68,.066,2.33,5.89);
+        P("potted_plant_04",x,0,-7.439,.44,1.62);
+      }
+    }
+    if(id==="architecture"||id==="studio"){
+      for(const a of [-1,1]){
+        for(let j=0;j<11;j++){
+          const x=a*(3.28+j*.123),y=1.05+.031*Math.sin(j*4);
+          C(white,x,y,-7.72,.056,2*y,0,.041*Math.sin(j*3));
+          C(brass,x,1.13,-7.72,.059,.034);
+        }
+        B(walnut,a*3.9,.32,-7.76,1.54,.64,.43);
+      }
+    }
     const width=wide?4.85:2.78,height=wide?2.62:1.71;
-    screen(0,1.94,-8.53,width,height);
+    if(folder){
+      B(walnut,0,1.94,-8.562,width+.31,height+.37,.17);
+      B(pine,0,1.94,-8.448,width+.142,height+.164,.087);
+      for(const a of [-1,1]){
+        B(brass,a*.92,2.826,-8.36,.092,.23,.041);
+        B(iron,a*.92,2.711,-8.331,.07,.087,.025);
+      }
+    }else screen(0,1.94,-8.53,width,height);
     for(let i=0;i<3;i++){
-      const a=(i-1)*2.79,b=-3.32;
+      const b=-3.32;
       const rear=i===2,local=rear?0:i===0?-2.72:2.72;
       const ht=rear?1.94:1.035;
       if(!rear){
@@ -343,12 +493,12 @@ export function districts(kit) {
         B(iron,local,.035,-2.72,.33,.068,.31);
       }
       const pos=new V(X(local),rear?ht:1.21,Z(rear?-8.32:b));
-      const eye=new V(X(local*.84),1.59,Z(rear?-5.86:-1.54));
+      const eye=new V(X(local*.81),1.55,Z(rear?-5.86:-1.27));
       const print=[X(local),rear?ht:ht+.024,Z(rear?-8.386:-2.715),ry,rear?0:-half+.49,
         rear?width:.62,rear?height:.438];
       const bounds=new T.Box3().setFromCenterAndSize(pos,new V(rear?width+1.25:3.56,2.81,rear?1.17:2.38));
       let drawer;
-      if(!rear&&["archives","office","exchange","studio","architecture","gallery","travel"].includes(id)){
+      if(!rear&&(p.collection||["archives","office","exchange","studio","architecture","gallery","travel"].includes(id))){
         // A pull-out print tray attached to the front of the counter.
         const part=new T.Group();detailed.add(part);drawer={part,direction:d};
         B(walnut,local,.618,-2.865,1.39,.617,.341);
@@ -362,9 +512,11 @@ export function districts(kit) {
         }
         B(oak,local,.731,-2.541,1.232,.277,.061);
         B(brass,local,.736,-2.412,.378,.04,.04);
+        B(white,local,.724,-2.815,.51,.013,.32,.13);
+        for(let j=0;j<6;j++)B(ink,local-.047,.732,-2.946+j*.032,.323,.002,.007,.13);
         batch(detailed);
       }
-      stations.push({id:id+"-"+i,place:id,name:p.jobs[i],eye,pos,print,bounds,screen:rear,drawer});
+      stations.push({id:id+"-"+i,place:id,name:p.jobs[i],eye,pos,print,bounds,screen:rear&&!folder,drawer});
     }
     batch(null);
   }

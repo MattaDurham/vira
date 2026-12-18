@@ -3,7 +3,7 @@
 export const districts=[
   ["Fabrication",0xff9b56],["Design Quarter",0xffd481],["The Exchange",0x9bc4ff],
   ["Technology",0x44e6fa],["Cinematheque",0xff647c],["Greenhouse",0x89ed9e],
-  ["Night Market",0xff704a],["Archives",0xd8b7ff],["Your studio",0xffe7a4]
+  ["Night Market",0xff704a],["Archives",0xd8b7ff],["Your studio",0xffe7a4],["Personal collections",0xc1d8cf]
 ];
 export const streets=[-36,0,36];
 export const streetNames=["Relay Avenue","Maker Street","Tide Lane"];
@@ -25,11 +25,15 @@ export const places=[
   ["travel","Passage office",6,0,36,1,"Travel desk","Baggage counter","Destinations"],
   ["archives","The Archives",7,1,36,1,"Photographs","Home cinema","Reading room"],
   ["gallery","Open collection",7,2,36,1,"New arrivals","Collection desk","Catalogue"],
-  ["studio","Project studio",8,0,0,-1,"Reference desk","Material studies","Model shop"]
+  ["studio","Project studio",8,0,0,-1,"Reference desk","Material studies","Model shop"],
+  ...Array.from({length:11},(_,i)=>["collection"+i,"Collection "+(i+1),9,i===5?0:i<5?i-2:i-8,
+    i<=5?-36:36,i<5?1:-1,"Reading table","Printer’s drawer","Collection highlights"])
 ].map(([id,name,district,lot,street,side,...jobs])=>{
   const x=lot*10.8,z=street+(side===1?0:9);
   const point=(a,b)=>[x+a*side,z+b*side];
-  return {id,name,district,lot,street,side,x,z,point,jobs,color:districts[district][1],
+  const collection=district===9;
+  const color=collection?[0x69cdf1,0xe97569,0xfbc96e,0xe1adf9,0x75dcb9][lot+2]:districts[district][1];
+  return {id,name,district,lot,street,side,x,z,point,jobs,color,collection,
     address:streetNames[streets.indexOf(street)]+" · "+(17+lot*2+(side<0?1:0))};
 });
 export const byId=Object.fromEntries(places.map(p=>[p.id,p]));

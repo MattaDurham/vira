@@ -6,12 +6,20 @@ export const json=(data,method="POST")=>({method,headers:{"Content-Type":"applic
 export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,openStudio}){
   let city={},busy;
   async function update(){
-    if(!busy)busy=api("/api/lands/city").then(d=>city=d)
+    if(!busy)busy=api("/api/lands/city").then(d=>{
+      city=d;
+      for(const p of places)if(p.collection){
+        p.label=d.storefronts?.[p.id]||"";
+        p.name=p.label?.replaceAll("-"," ")||"Collection "+(1+Number(p.id.slice(10)));
+      }
+      scene?.storefronts();return d;
+    })
       .catch(()=>city={warning:"City index unavailable."}).finally(()=>busy=null);
     return busy;
   }
   update();
   function selection(id){
+    if(byId[id]?.collection)return {place:id,label:byId[id].label||""};
     if(id==="workshop")return {near:"workshop",q:"carpentry"};
     if(id==="gallery")return {place:id,label:city.topics?.[0]?.label||""};
     return {place:id};
@@ -77,8 +85,9 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
           const row=el("div","land-block");
           for(let i=-2;i<=2;i++){
             const p=places.find(p=>p.street===z&&p.side===dir&&p.lot===i);
-            if(!p){row.append(el("span"));continue;}
-            const b=button(p.name,()=>select(p),"land-lot");
+            if(!p||(p.collection&&!p.label)){row.append(el("span"));continue;}
+            const b=button("",()=>select(p),"land-lot");
+            b.title=p.name;b.append(el("span","",p.name));
             b.dataset.place=p.id;b.style.setProperty("--district","#"+p.color.toString(16).padStart(6,"0"));
             const count=counts.get(p.id)||city.counts?.[p.id];
             b.classList.toggle("match",counts.has(p.id));
@@ -111,6 +120,14 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
   }
   function topics(target){
     const buttons=el("div","land-actions");
+    const form=el("form","land-actions"),name=el("input");
+    name.placeholder="Any indexed tag";name.maxLength=64;name.setAttribute("aria-label",name.placeholder);
+    const find=button("Open tag",null);find.type="submit";
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(name.value.trim())go({place:"gallery",label:name.value.trim()});
+    };
+    form.append(name,find);target.append(form);
     for(const t of city.topics||[])buttons.append(button(t.label+" · "+t.total,()=>go({place:"gallery",label:t.label})));
     target.append(buttons.childElementCount?buttons:el("p","","Collections appear when at least three indexed notes share a tag."));
   }

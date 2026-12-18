@@ -138,5 +138,15 @@ body.lands-window {margin:0;overflow:hidden;color:#e5eeeb;background:#091215;fon
   text-align:center;box-shadow:0 3px 16px #07131b88;pointer-events:auto;overflow-wrap:anywhere}
 #lands-stage .land-flight button:is(:hover,.found) {color:#172326;background:#ffc279}
 @container (max-width:650px){
-  #lands-stage .land-flight button {max-width:17cqw;font-size:10px}
+  #lands-stage .land-flight button {max-width:17cqw;font-size:9px}
+}
+
+#lands-stage .land-flight button,.land-lot span {display:-webkit-box;-webkit-box-orient:vertical;
+  -webkit-line-clamp:2;overflow:hidden;line-height:1.2}
+#lands-stage .land-flight button {font-size:10px;padding:4px}
+.land-steer {display:none}
+@media (pointer:coarse) {
+  .land-steer {position:absolute;left:16px;bottom:110px;width:94px;height:94px;display:grid;
+    place-items:center;background:#09161d55;border:var(--edge);border-radius:50%;touch-action:none;user-select:none}
+  .land-steer span {width:34px;height:34px;border-radius:50%;border:1px solid #bce6e8;background:#bce6e831}
 }
