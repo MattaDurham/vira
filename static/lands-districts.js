@@ -189,9 +189,10 @@ export function districts(kit) {
         B(streetColor,a,3.479,-8.15,3.37,.05,.16);
         for(const v of [-1,1])C(steel,a+v*1.43,3.89,-8.15,.013,.72);
       }else{
-        P("industrial_caged_sconce",a,2.81,-8.59,0,.83);
-        C(streetColor,a,2.972,-8.43,.057,.16);
-        G(a,2.93,-8.42,color,.94,1.28,.52);
+        const jamb=id==="cinema"||id==="archives"?a*1.24:a;
+        P("industrial_caged_sconce",jamb,2.81,-8.59,0,.83);
+        C(streetColor,jamb,2.972,-8.43,.057,.16);
+        G(jamb,2.93,-8.42,color,.94,1.28,.52);
       }
     }
     L(0,2.85,-6.92,color,21,6.92);
@@ -338,7 +339,7 @@ export function districts(kit) {
         P("vintage_video_camera",2.74,.952,-3.83,-.74,2.83);
         P("boombox",3.57,.942,-4.09,-.19);
         for(const a of [-3.34,-2.14,2.12,3.47])P("modern_arm_chair_01",a,0,-4.83,Math.PI,.8);
-        for(let j=0;j<6;j++)B(ink,-3.25+j*.24,1.72,-8.39,.19,3.21,.18);
+        for(let j=0;j<6;j++)B(ink,-4.03+j*.24,1.72,-8.39,.19,3.21,.18);
         break;
       case "garden":
         for(const s of [-1,1]){
@@ -397,7 +398,7 @@ export function districts(kit) {
       if(["cinema","darkroom"].includes(id)){
         for(let j=-8;j<=8;j++){
           const f=.5+.5*Math.sin(j*2);
-          B(j%2?ink:rust,x+j*.174,1.98,-8.39+f*.13,.18,3.94,.22,.21*j);
+          B(j%2?ink:rust,x+(id==="cinema" ? .55*a : 0)+j*.174,1.98,-8.39+f*.13,.18,3.94,.22,.21*j);
         }
         for(let k=0;k<4;k++){
           B(iron,4.82*a,1.76,-2.1-1.58*k,.48,3.44,.94);

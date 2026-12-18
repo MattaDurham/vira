@@ -2,6 +2,7 @@
 import {createScene, inspect, examine} from "./lands-scene.js";
 import {study} from "./lands-models.js";
 
+import {counter} from "./lands-exhibits.js";
 import {byId} from "./lands-map.js";
 import {cityGuide,json} from "./lands-city.js";
 import {studios} from "./lands-studio.js";
@@ -65,9 +66,9 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   const nav=el("div","land-tools"),panel=el("div","land-panel");
   const message=el("div","land-message");message.setAttribute("role","status");
   const prompt=el("div","land-prompt"),inspectButton=button(""),demo=button(""),another=button("Next save");
-  const playLocal=button("Play here");
-  prompt.append(inspectButton,demo,another,playLocal);
-  const help=el("div","land-help","WASD to walk   ·   Drag to look   ·   Click to explore");
+  const playLocal=button("Play here"),allPosts=button(""),approach=button("Walk closer");
+  prompt.append(inspectButton,allPosts,approach,demo,another,playLocal);
+  const help=el("div","land-help","WASD to walk   ·   Drag to look   ·   Scroll to zoom   ·   Click a post");
   prompt.hidden=panel.hidden=true;
   const pinKey="vira-lands-destinations";
   let pins=lsGet(pinKey,[]),state={},history=[],entries=[],scene,cleanup,token=0,controller;
@@ -99,6 +100,8 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   const reset=button("",()=>go(home));
   reset.hidden=true;
   const index=button("Index",list);
+  const tiles=button("Tiles",()=>gallery({name:placeName(state),queue:entries},true));
+  tiles.hidden=true;
   const full=button("⛶",async ()=>{
     if(document.fullscreenElement===root)await document.exitFullscreen();
     else await root.requestFullscreen();
@@ -107,17 +110,27 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   full.title="Toggle fullscreen";full.setAttribute("aria-label",full.title);
   full.hidden=!document.fullscreenEnabled;
   const map=button("Map",()=>guide.map()),projects=button("Studio",openStudio);
-  nav.append(find,reset,map,index,projects,nextStop,shuffle,sound,full);bar.append(button("Close",()=>toggleSearch(false)));
+  nav.append(find,reset,map,index,tiles,projects,nextStop,shuffle,sound,full);bar.append(button("Close",()=>toggleSearch(false)));
   hud.append(nav,bar);
   root.replaceChildren(canvas,hud,prompt,message,help,panel);
   try {
-    scene=createScene(canvas,detail,(text,fn,spot)=>{
+    scene=createScene(canvas,(item,spot)=>spot.queue.length>1?gallery(spot):detail(item,spot),(text,fn,spot)=>{
       inspectButton.textContent=text;prompt.hidden=!fn;inspectButton.onclick=fn;
+      const board=spot?.board||(spot?.sheet?spot:null);
+      allPosts.hidden=!(spot?.board&&board.queue.length>1);
+      allPosts.textContent="All "+(board?.queue.length||0);
+      allPosts.onclick=()=>gallery(board);
+      approach.hidden=!(spot?.eye||board?.eye);
+      approach.onclick=()=>{scene.visit(board||spot);focus();};
       demo.hidden=!spot?.sample&&!spot?.drawer;
-      playLocal.hidden=!(spot?.item?.kind==="video"&&spot.item.thumb);
+      playLocal.hidden=!((spot?.face||board)&&spot.item?.kind==="video"&&spot.item.thumb);
       playLocal.textContent=spot?.stopVideo?"Stop video":"Play here";
-      playLocal.onclick=()=>{scene.playHere(spot,media(spot.item));focus();};
-      another.hidden=!(spot?.queue?.length>1);
+      playLocal.onclick=()=>{
+        const screen=board||spot;
+        if(screen.item!==spot.item)screen.show(spot.item);
+        scene.playHere(screen,media(spot.item));focus();
+      };
+      another.hidden=!(spot?.show&&spot.queue.length>1);
       another.onclick=()=>reveal(spot,spot.queue[(spot.queue.indexOf(spot.item)+1)%spot.queue.length]);
       const play=spot?.drawer?"Open drawer":spot?.id==="cabinet"?"Fold down":spot?.id==="bend"?"Straighten":"Pull apart";
       demo.textContent=spot?.open?"Restore":play;
@@ -199,6 +212,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   function list() {
     sheet(placeName(state));
     const actions=el("div","land-actions");
+    if(entries.length)actions.append(button("View tiles",()=>tiles.click()));
     if(scene&&entries.length)actions.append(button("Surprise me",surprise));
     if(tour.length>1)actions.append(button("Walk "+tour.length+" stops",()=>visitStop(0),"land-primary"));
     if(exploring()&&response.total>response.size){
@@ -227,7 +241,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
       actions.append(button("Save place",()=>{pins.push({...state,page:0});lsSet(pinKey,pins);savedList();}));
     }
     panel.append(actions);
-    const {page=0,total=0,size=12,warnings=[],scanned}=response;
+    const {page=0,total=0,size=36,warnings=[],scanned}=response;
     const pages=el("div","land-actions");
     if(page>0)pages.append(button("Previous",()=>go({...state,page:page-1},false)));
     pages.append(el("small","",workshop()?entries.length+" workshop saves":
@@ -238,7 +252,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
     if(warnings.length)panel.append(el("p","",warnings.join(" ")));
     if(!scene)panel.append(el("p","","3D unavailable. Open a result here to explore."));
     for(const item of entries) {
-      const s=spots.find(s=>s.queue?.includes(item));
+      const s=spots.find(s=>!s.sheet&&s.queue.includes(item))||spots.find(s=>s.queue.includes(item));
       const row=el("div","land-result");
       const b=button("",()=>detail(item,s),"land-row");
       if(item.thumb) {
@@ -253,11 +267,82 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
       panel.append(row);
     }
   }
-  function detail(item,spot) {
+  function gallery(group,paged=false,restore=0,columns=0) {
+    sheet(group.name+" · "+group.queue.length+" posts");
+    const header=panel.firstChild,controls=el("div","land-grid-controls"),grid=el("div","land-grid");
+    const out=button("−",()=>resize(1)),into=button("+",()=>resize(-1));
+    out.setAttribute("aria-label","Smaller tiles");into.setAttribute("aria-label","Bigger tiles");
+    const label=el("small");
+    const natural=()=>Math.min(group.queue.length,5,Math.max(2,Math.round(panel.clientWidth/325)));
+    let count=columns||natural();
+    function resize(delta){
+      count=Math.max(1,Math.min(8,group.queue.length,count+delta));
+      grid.style.setProperty("--columns",count);
+      label.textContent=count+" across";
+      out.disabled=count===Math.min(8,group.queue.length);into.disabled=count===1;
+    }
+    controls.append(out,label,into);
+    if(group.show&&group.sheet&&group.queue.length>12){
+      for(let n=0;n<group.queue.length;n+=12){
+        const item=group.queue[n];
+        const btn=button((n+1)+"–"+Math.min(n+12,group.queue.length),()=>reveal(group,item));
+        btn.title="Show these posts on the room display";
+        controls.append(btn);
+      }
+    }
+    if(paged&&response.total>response.size){
+      const change=async step=>{
+        const next={...state,page:response.page+step},expected=token+1;
+        await go(next,false,true);
+        if(token===expected&&entries.length)gallery({name:placeName(state),queue:entries},true,0,count);
+      };
+      if(response.page>0)controls.append(button("Previous",()=>change(-1)));
+      if((response.page+1)*response.size<response.total)controls.append(button("Next",()=>change(1)));
+    }
+    header.insertBefore(controls,header.lastChild);
+    panel.append(grid);resize(0);
+    for(const [j,item] of group.queue.entries()){
+      const spot=group.show||group.object?group:spots.find(s=>!s.sheet&&s.queue.includes(item))||group;
+      const tile=button("",()=>{
+        const scroll=panel.scrollTop;
+        detail(item,spot,()=>gallery(group,paged,scroll,count));
+      },"land-tile");
+      const type=el("small","",String(j+1).padStart(2,"0")+"  /  "+item.byline);
+      if(item.thumb){
+        const img=el("img");img.alt="";img.loading="lazy";img.decoding="async";
+        img.onerror=()=>{if(img.getAttribute("src")!==item.thumb)img.src=item.thumb;else img.remove();};
+        img.src=item.images[0]?asset(item.images[0].path):item.kind==="photo"?media(item):item.thumb;
+        tile.append(img);
+      }else{
+        tile.classList.add("paper");
+        tile.append(el("span","land-quote",item.match||item.blurb||item.title));
+      }
+      tile.append(type,el("strong","",item.title));
+      grid.append(tile);
+    }
+    panel.scrollTop=restore;
+    let distance=0;
+    grid.addEventListener("touchmove",e=>{
+      if(e.touches.length!==2)return;
+      e.preventDefault();
+      const [a,b]=e.touches,d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+      if(!distance)distance=d;
+      if(Math.abs(distance-d)>32){resize(Math.sign(distance-d));distance=d;}
+    },{passive:false});
+    grid.ontouchend=()=>distance=0;
+    grid.onwheel=e=>{
+      if(!e.ctrlKey&&!e.metaKey)return;
+      e.preventDefault();resize(Math.sign(e.deltaY));
+    };
+  }
+  function detail(item,spot,back) {
     if(spot)spot.visited=true;
     const st=study(item);
     const query=workshop()?"":state.q;
     sheet(kindName(item)+" · "+item.origin);
+    const parent=spot?.board||spot;
+    const returnTo=back||(parent?.queue?.length>1?()=>gallery(parent):null);
+    if(returnTo)panel.firstChild.prepend(button("‹ Tiles",returnTo));
     const main=el("div","land-detail"),side=el("div","land-evidence");
     panel.append(el("h2","",item.title),main);
     if(st && scene) {
@@ -271,7 +356,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
       catch { box.replaceChildren(el("p","","3D model unavailable.")); }
     }
     if(!st&&scene&&spot){
-      const object=scene.objectAt(spot);
+      const object=spot.object;
       if(object){
         const b=button("Examine "+object.name.replace(/_\d+$/,"").replaceAll("_"," "),()=>{
           const box=el("div","land-model"),cv=el("canvas");
@@ -293,11 +378,11 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
         side.prepend(video);video.play().catch(()=>{});
       }));
     }
-    if(spot?.queue?.length>1){
+    if(spot?.show&&spot.queue.length>1){
       const group=spot.queue;
       const next=group[(group.indexOf(item)+1)%group.length];
       actions.append(button("Next at "+spot.name,()=>{
-        spot.show(next);scene.show();detail(next,spot);
+        spot.show(next);scene.show();detail(next,spot,back);
       }));
     }
     if(item.path)actions.append(button("Read note",async ()=>{
@@ -322,7 +407,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
         img.alt=im.label||im.caption||"Saved frame";img.src=asset(im.path);
         img.onerror=()=>img.replaceWith(el("p","","Frame unavailable."));
         const why=im.matched?"Caption match":item.visualMatch&&current===0?"Visual match":
-          state.q?"Saved frame · match in note":"Saved frame";
+          state.q&&!workshop()?"Saved frame · match in note":"Saved frame";
         frame.replaceChildren(el("small","",why),img,el("strong","",[im.at,im.label].filter(Boolean).join(" · ")),el("p","",im.caption));
         strip.replaceChildren();
         if(item.images.length>1) strip.append(button("Previous",()=>select(current-1)),el("small","",(current+1)+" / "+item.images.length),button("Next",()=>select(current+1)));
@@ -364,35 +449,28 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
   function render(d,silent,forceList) {
     response=d;
     entries=d.items||[];
+    tiles.hidden=!entries.length;
+    const browse=exploring()&&!state.image;
     for(const item of entries){
-      prepare(item,!!(state.q||state.near||state.image||item.lane));
+      // Allow covers for browsing. A spoken or message match stays text.
+      const cover=browse&&(workshop()||!item.lane||["tag","title","collection"].includes(item.lane));
+      prepare(item,!cover);
       const id=workshop()?"workshop":state.place||item.address||(mediaKind(item)?"archives":"gallery");
       item.address=id;
       if(!scene)continue;
-      if(id!=="workshop"){
-        const options=spots.filter(s=>s.place===id);
-        if(options.length) {
-          options.sort((a,b)=>a.queue.length-b.queue.length||Number(b.screen)-Number(a.screen));
-          options[0].queue.push(item);
-        }
-        continue;
-      }
-      const studyName=study(item)?.[1]||"";
-      const location=item.station||(/bend/i.test(studyName)?"bend":
-        /joint|tenon|joinery/i.test(studyName+" "+item.title)?"bench":
-        /cabinet|shelv/i.test(studyName)?"cabinet":
-        /casing|baseboard|window trim/i.test(studyName+" "+item.title)?"trim":
-        /beam/i.test(studyName)?"rack":
-        /saw|drill|router|chisel/i.test(item.title)?"tools":
-        item.thumb?"screen":"desk");
-      const s=spots.find(s=>s.id===location);
-      s.queue.push(item);
+      const s=spots.find(s=>s.id===counter(item,id));
+      if(s&&!s.sheet)s.queue.push(item);
     }
+    for(const s of spots)if(s.sheet){
+      // Preserve the order on each contact sheet while a save is open.
+      s.queue=entries.filter(i=>i.address===s.place).sort((a,b)=>Number(!!b.thumb)-Number(!!a.thumb));
+    }
+    const homeSpot=item=>spots.find(s=>!s.sheet&&s.queue.includes(item))||spots.find(s=>s.queue.includes(item));
     // Build one walk through the best result at each occupied station.
     // Alternate subjects across buildings before repeating an address.
     const used=new Set(),buildings=new Map();
     for(const item of entries){
-      const spot=spots.find(s=>s.queue.includes(item));
+      const spot=homeSpot(item);
       if(!spot||used.has(spot))continue;
       used.add(spot);
       if(!buildings.has(spot.place))buildings.set(spot.place,[]);
@@ -426,7 +504,7 @@ export function load(root, {api,openNote,lsGet,lsSet}) {
     state={q:"",kind:"all",page:0,near:"",...next};
     filter.value=state.kind;input.value=workshop()?"":state.q;
     find.textContent="Search  /";find.onclick=()=>toggleSearch(true);
-    reset.hidden=shuffle.hidden=nextStop.hidden=true;tour=[];
+    reset.hidden=shuffle.hidden=nextStop.hidden=tiles.hidden=true;tour=[];
     entries=[];response={};
     for(const s of spots){s.queue=[];s.visited=false;if(s.item)s.show(null);}
     scene?.highlight([]);

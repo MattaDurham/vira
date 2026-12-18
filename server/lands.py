@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from . import admission, ingestfeed, mediaindex, retrieval, vault
 
-PAGE = 12  # One page in the workshop. Paging reaches every text match.
+PAGE = 36  # Three contact sheets per visit. Older saves remain pageable.
 NEAREST = 36  # A local neighbourhood, also reported to the viewer.
 # Words used for the same craft in notes and captions. The workshop appears
 # only when there is evidence for it in the connected library.
@@ -527,9 +527,10 @@ def _explore(q, kind, page, near, overview, query_vector):
         pools = {}
         for row in results:
             pools.setdefault(stations[row[1], row[3]], []).append(row)
-        results = [pool[i] for i in range(4) for pool in pools.values() if i < len(pool)]
+        results = [pool[i] for i in range(max(map(len, pools.values()), default=0))
+                   for pool in pools.values() if i < len(pool)]
     total = len(results)
-    size = max(1, total) if workshop else PAGE
+    size = min(PAGE, max(1, total)) if workshop else PAGE
     page = min(max(0, page), max(0, (total - 1) // size))
     items = []
     for _, sid, k, key, chunk in results[page * size:(page + 1) * size]:
