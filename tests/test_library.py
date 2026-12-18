@@ -258,6 +258,8 @@ class TheBuild(Base):
             self.build()
         idx = self.idx()
         i = self.rel_of(idx)["wiki/dump.md"]
+        self.assertEqual(idx["pages"]["mtime"][i],
+                         (self.root / "wiki/dump.md").stat().st_mtime_ns // 1_000_000_000)
         self.assertGreater(idx["pages"]["words"][i], 1900, "scaled from the part read")
         self.assertEqual([idx["pages"]["rel"][j] for j in idx["links"][i]], ["wiki/garden-00.md"])
 

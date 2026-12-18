@@ -3,7 +3,7 @@ inference is on-device: SigLIP2 (MPS) for scene embeddings, Apple Vision
 for OCR, InsightFace for face identity, Ollama (resident daemon) for text
 embeddings + captions, mlx-whisper for transcripts.
 
-Each loader initializes once per process behind a lock; callers in the
+On macOS, SigLIP runs in one shared worker that exits when idle. Callers in the
 indexer treat failures as skip-and-resume, so a missing daemon or a
 still-downloading model never wedges a backfill stage.
 """
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import settings
+from . import settings, visionworker
 
 SIGLIP_MODEL = "google/siglip2-so400m-patch14-384"
 OLLAMA = "http://localhost:11434"
@@ -27,9 +27,8 @@ WHISPER_REPO = "mlx-community/whisper-large-v3-turbo"
 _lock = threading.Lock()          # guards one-time model loading
 # Serializes SigLIP forward passes. torch-MPS kernel dispatch is NOT
 # thread-safe — two threads in a Metal shader-library lookup at once corrupt
-# its shared cache (SIGBUS). The query path (search.py, on an anyio worker
-# thread) and the background Indexer's scene stage both embed on MPS, so every
-# forward pass must hold this lock.
+# its shared cache (SIGBUS). All forward passes, including those in
+# the shared vision worker, hold this lock.
 _infer_lock = threading.Lock()
 _siglip = {}
 _insight = {}
@@ -53,46 +52,61 @@ def _load_siglip():
             import torch
             from transformers import AutoModel, AutoProcessor
             dev = "mps" if torch.backends.mps.is_available() else "cpu"
-            _siglip["model"] = AutoModel.from_pretrained(
+            model = AutoModel.from_pretrained(
                 SIGLIP_MODEL, dtype=torch.float32).to(dev).eval()
-            _siglip["proc"] = AutoProcessor.from_pretrained(SIGLIP_MODEL)
-            _siglip["dev"] = dev
+            proc = AutoProcessor.from_pretrained(SIGLIP_MODEL)
+            _siglip.update(model=model, proc=proc, dev=dev)
     return _siglip
 
 
 def siglip_embed_images(paths):
     """List of unit vectors (or None per unreadable file)."""
-    import torch
-    s = _load_siglip()
     Image = _pil()
-    imgs, ok = [], []
-    for p in paths:
+    out = []
+    batch = []
+    positions = []
+
+    def flush():
+        vectors = (visionworker.images(batch) if settings.IS_MAC else _images_local(batch))
+        for position, vector in zip(positions, vectors, strict=True):
+            out[position] = vector
+        batch.clear()
+        positions.clear()
+
+    for path in paths:
+        out.append(None)
         try:
-            im = Image.open(p).convert("RGB")
-            im.thumbnail((1024, 1024))
-            imgs.append(im)
-            ok.append(True)
-        except Exception:  # noqa: BLE001 — corrupt/unsupported file
-            ok.append(False)
-    out = [None] * len(paths)
-    if imgs:
-        with _infer_lock:                     # serialize MPS dispatch (see _infer_lock)
-            with torch.no_grad():
-                inp = s["proc"](images=imgs, return_tensors="pt").to(s["dev"])
-                v = s["model"].get_image_features(**inp)
-                if hasattr(v, "pooler_output"):
-                    v = v.pooler_output
-                v = v / v.norm(dim=-1, keepdim=True)
-            v = v.float().cpu().numpy()
-        j = 0
-        for i, good in enumerate(ok):
-            if good:
-                out[i] = v[j]
-                j += 1
+            with Image.open(path) as src:
+                image = src.convert("RGB")
+            image.thumbnail((1024, 1024))
+        except Exception:  # unreadable input, distinct from a backend failure
+            continue
+        positions.append(len(out) - 1)
+        batch.append(image)
+        if len(batch) == visionworker.BATCH:
+            flush()
+    if batch:
+        flush()
     return out
 
 
+def _images_local(imgs):
+    import torch
+    s = _load_siglip()
+    with _infer_lock, torch.no_grad():
+        inp = s["proc"](images=imgs, return_tensors="pt").to(s["dev"])
+        v = s["model"].get_image_features(**inp)
+        if hasattr(v, "pooler_output"):
+            v = v.pooler_output
+        v = v / v.norm(dim=-1, keepdim=True)
+        return v.float().cpu().numpy()
+
+
 def siglip_embed_text(q):
+    return visionworker.text(q) if settings.IS_MAC else _text_local(q)
+
+
+def _text_local(q):
     import torch
     s = _load_siglip()
     with _infer_lock:                         # serialize with the indexer's scene stage
@@ -270,6 +284,14 @@ def query_embedding(text, deadline=None):
 def query_scene_embedding(q, deadline=None):
     """Only an already-loaded vision model may serve an interactive query."""
     from . import retrieval
+    if settings.IS_MAC:
+        wait = retrieval.remaining(deadline, maximum=0.25)
+        if not wait:
+            return None
+        try:
+            return visionworker.text(q, warm=True, timeout=wait)
+        except (OSError, RuntimeError, ValueError):
+            return None  # text search still works if the optional model is busy
     if not scene_ready():
         return None
     wait = retrieval.remaining(deadline, maximum=0.25)
@@ -292,7 +314,8 @@ def query_scene_embedding(q, deadline=None):
 
 def scene_ready():
     """Interactive text retrieval never needs to cold-load a vision model."""
-    return bool(_siglip.get("model"))
+    return visionworker.ready() if settings.IS_MAC else bool(_siglip.get("model"))
+
 
 def ollama_caption(path, prompt):
     """One dense caption via the local VLM, or None when unreachable."""

@@ -13,6 +13,14 @@ The text index is the fourth corpus: message and mail bodies. One rule holds
 the whole thing together - one SQLite build per FTS5 index, the venv's -
 and `ftsguard.py` is the self-heal every index runs on open.
 
+On macOS, explicit image and text similarity requests, Image Atlas builds
+and background media indexing use one local SigLIP worker per user. The
+worker accepts thumbnails and text over a private Unix socket, runs one
+batch at a time and exits after two minutes without inference. The next
+visual request starts it again. Ordinary hybrid text search only queries
+an already warm worker and keeps lexical results if it is busy. A failed
+embedding request leaves the batch available to retry.
+
 ## What lives here
 
 Everything below is generated from `module.json` and the files themselves. Scripts, assets, tests and documents that belong to this submodule are listed here even while they still sit in the shared top-level folders; see "Moving code" in the root README.
@@ -23,7 +31,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Find / Search](../search/README.md), [People / CRM](../../people/crm/README.md), [Image Atlas / Galaxy](../../imageatlas/galaxy/README.md)
 
-### Files (14)
+### Files (16)
 
 **Server**
 
@@ -37,6 +45,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `server/photosfaces.py` | Harvest Apple Photos' named-face intelligence into the media-index face gallery. |
 | `server/search.py` | Hybrid search over the media index: exact text (FTS5/bm25), scene similarity (SigLIP), text similarity (nomic), face identity, and deterministic filters (per... |
 | `server/textindex.py` | Message and mail BODIES as a searchable corpus — the fourth database. |
+| `server/visionworker.py` | One local SigLIP process per Mac user, shared by servers and indexing jobs. |
 
 **Tests**
 
@@ -48,6 +57,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/test_mediaindex_fts.py` | The media index's FTS5 table stays sound under every writer Vira has, and heals itself when it is not. |
 | `tests/test_textindex.py` | Message and mail bodies: the chat.db backfill (including the attributedBody decode that carries almost every message), the deterministic filters, and the row... |
 | `tests/test_textindex_sources.py` | Exact local message references and additive email resource indexing. |
+| `tests/test_visionworker.py` | Use real IPC and child lifetimes, with synthetic images and no model downloads. |
 
 ### Routes (6)
 
