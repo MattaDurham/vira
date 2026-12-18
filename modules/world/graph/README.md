@@ -19,7 +19,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Image Atlas / Galaxy](../../imageatlas/galaxy/README.md)
 
-### Files (12)
+### Files (13)
 
 **Server**
 
@@ -47,12 +47,14 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/test_worldgraph_ui.py` | Static wiring contract for the World window and temporal renderer. |
 | `tests/test_worldlayout.py` | Existing local retrieval vectors drive deterministic World coordinates. |
 | `tests/test_worldsubsets.py` | World subsets: saved recipes, a layout fitted to the subset, its clusters. |
+| `tests/world_subsets_harness.mjs` | Exercise the real Galaxy loader, Library handoff and filters on the flat canvas. |
 
-### Routes (8)
+### Routes (9)
 
 Prefixes: `/api/world`
 
 - `GET /api/world`
+- `GET /api/world/display`
 - `GET /api/world/node/{node_id}`
 - `POST /api/world/refresh`
 - `GET /api/world/subsets`

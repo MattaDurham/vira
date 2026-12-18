@@ -25,16 +25,21 @@ or a second knowledge system.
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
+import io
 import json
+import os
 import re
+import stat as statmode
 import threading
+import uuid
 from collections import Counter, defaultdict
 from copy import deepcopy
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import atlas, data as crm, settings, vault, worldlayout
+from . import admission, atlas, data as crm, settings, vault, worldlayout
 
 _WIKILINK_RE = re.compile(r"\[\[([^\]|#^]+)(?:\|[^\]]+)?\]\]")
 _NAME_RE = re.compile(r"[^a-z0-9]+")
@@ -75,7 +80,8 @@ DATE_KEYS = {
     "to": ("valid_to", "end_date", "ends", "end"),
 }
 
-_page_cache = {"fingerprint": None, "pages": [], "total": 0, "sources": 0}
+_page_cache = {}
+_compose_lock = threading.Lock()
 _page_cache_lock = threading.Lock()
 _graph_cache = {"key": None, "result": None}
 _graph_cache_lock = threading.Lock()
@@ -201,32 +207,56 @@ def _public_ref(spec, rel):
 
 
 def _note_paths(spec):
-    root = Path(spec["root"]).expanduser()
+    if not spec.get("read_enabled", True):
+        return []
+    root = Path(spec["root"]).expanduser().resolve()
     if not root.is_dir():
         return []
+    excluded = {name.lower() for name in vault.exclude_names(spec)}
+
+    def skip(name):
+        return name.startswith(".") or name.lower() in excluded
+
     dirs = spec.get("dirs")
     bases = [root] if dirs is None else [root / str(item) for item in dirs]
     seen, rows = set(), []
     for base in bases:
-        if not base.is_dir():
+        try:
+            base = base.resolve()
+            if any(map(skip, base.relative_to(root).parts)):
+                continue
+        except (OSError, ValueError, RuntimeError):
             continue
-        for path in base.rglob("*.md"):
-            try:
-                resolved = path.resolve()
-                rel = resolved.relative_to(root.resolve())
-                stat = resolved.stat()
-            except (OSError, ValueError):
-                continue
-            key = rel.as_posix().lower()
-            if key in seen or any(part.startswith(".") for part in rel.parts):
-                continue
-            seen.add(key)
-            learned = getattr(stat, "st_birthtime", None)
-            learned_source = "file_birthtime"
-            if learned is None:
-                learned = getattr(stat, "st_ctime", stat.st_mtime)
-                learned_source = "file_ctime"
-            rows.append((stat.st_mtime, learned, learned_source, resolved, rel))
+        # Prune before descent. Archived working files can be many times
+        # larger than the notes themselves. walk does not follow dir links.
+        for folder, children, files in os.walk(base):
+            children[:] = [name for name in children if not skip(name)]
+            for name in files:
+                if name.startswith(".") or not name.lower().endswith(".md"):
+                    continue
+                path = Path(folder) / name
+                try:
+                    stat = path.lstat()
+                    if statmode.S_ISLNK(stat.st_mode):
+                        path = path.resolve()
+                        stat = path.stat()
+                    if not statmode.S_ISREG(stat.st_mode):
+                        continue
+                    rel = path.relative_to(root)
+                    if rel.name.startswith(".") or any(map(skip, rel.parts[:-1])):
+                        continue
+                except (OSError, ValueError, RuntimeError):
+                    continue
+                key = rel.as_posix().lower()
+                if key in seen:
+                    continue
+                seen.add(key)
+                learned = getattr(stat, "st_birthtime", None)
+                learned_source = "file_birthtime"
+                if learned is None:
+                    learned = getattr(stat, "st_ctime", stat.st_mtime)
+                    learned_source = "file_ctime"
+                rows.append((stat.st_mtime, learned, learned_source, path, rel))
     # Stable newest-first ordering makes rebuilds deterministic.  World does
     # not truncate this list: the user asked for the actual connected vault,
     # and scale is the renderer's problem rather than a reason to hide data.
@@ -294,39 +324,31 @@ def _read_note(spec, row):
     }
 
 
-def _vault_pages():
-    """Cached Markdown projection, invalidated by count, names, or mtime.
-
-    A node-detail click must not reread hundreds of notes.  We still stat the
-    configured roots on every composition so edits land without a restart;
-    only parsing and link extraction are cached.
-    """
+def _vault_pages(progress):
+    """Reuse unchanged notes, even when another note has just arrived."""
     specs = vault.source_specs()
-    source_rows, fingerprints, total = [], [], 0
-    for spec in specs:
-        rows = _note_paths(spec)
-        total += len(rows)
-        names = "\n".join(row[4].as_posix() for row in rows)
-        fingerprints.append((
-            spec["id"], str(Path(spec["root"]).expanduser()), len(rows),
-            max((row[0] for row in rows), default=0),
-            hashlib.sha1(names.encode("utf-8")).hexdigest(),
-        ))
-        source_rows.append((spec, rows))
-    fingerprint = tuple(fingerprints)
     with _page_cache_lock:
-        if _page_cache["fingerprint"] == fingerprint:
-            return (deepcopy(_page_cache["pages"]), _page_cache["total"],
-                    _page_cache["sources"])
-        pages = []
-        for spec, rows in source_rows:
-            for row in rows:
-                note = _read_note(spec, row)
+        previous = _page_cache.get("entries", {})
+        entries, pages = {}, []
+        digest = hashlib.sha256()
+        total = 0
+        for spec in specs:
+            source = (spec["id"], spec.get("name"), str(spec["root"]),
+                      spec.get("primary"))
+            digest.update(repr(source).encode("utf-8"))
+            for row in _note_paths(spec):
+                if total % 1000 == 0:
+                    progress(f"Reading notes ({total:,} checked)")
+                total += 1
+                key = (source, row[4].as_posix(), row[0], row[1])
+                note = previous.get(key) or _read_note(spec, row)
                 if note:
+                    entries[key] = note
                     pages.append(note)
-        _page_cache.update(fingerprint=fingerprint, pages=pages,
-                           total=total, sources=len(specs))
-        return deepcopy(pages), total, len(specs)
+                    digest.update(repr(key[1:]).encode("utf-8"))
+        fingerprint = (digest.digest(), total)
+        _page_cache.update(entries=entries, fingerprint=fingerprint)
+        return pages, total, len(specs), fingerprint
 
 
 def _crm_time(pid, cache):
@@ -502,16 +524,22 @@ def _timeline(nodes, edges):
                                        n.get("recorded_at")) for n in nodes)}
 
 
-def compose(at=None, axis="valid", kinds=None):
+def compose(at=None, axis="valid", kinds=None, *, progress=lambda message: None):
     """Compose the current World graph, optionally replayed at one date."""
+    # A retry or second window must not build another full graph in parallel.
+    with _compose_lock:
+        return _compose(at, axis, kinds, progress)
+
+
+def _compose(at, axis, kinds, progress):
     if axis not in {"valid", "recorded"}:
         raise ValueError("axis must be valid or recorded")
     base = _crm_graph()
     nodes, edges = list(base["nodes"]), list(base["edges"])
-    all_pages, total_notes, source_count = _vault_pages()
+    all_pages, total_notes, source_count, fingerprint = _vault_pages(progress)
     kind_filter = {str(kind).strip().lower() for kind in (kinds or [])
                    if str(kind).strip()}
-    cache_key = (base.get("generated"), _page_cache.get("fingerprint"),
+    cache_key = (base.get("generated"), fingerprint,
                  worldlayout.source_fingerprint())
     if not at and not kind_filter:
         with _graph_cache_lock:
@@ -544,10 +572,12 @@ def compose(at=None, axis="valid", kinds=None):
                     node["time_source"][key] = page["time_source"][key]
             page_to_node[page["id"]] = node["id"]
         else:
-            kept_pages.append(page)
+            # Position and degree belong to this graph, not the cached note.
+            kept_pages.append(page.copy())
             page_to_node[page["id"]] = page["id"]
     nodes.extend(kept_pages)
 
+    progress(f"Connecting {len(all_pages):,} notes")
     indexes = _indexes(all_pages)
     edge_by_key = {(min(e["a"], e["b"]), max(e["a"], e["b"]),
                     e.get("relation")): e for e in edges}
@@ -644,6 +674,7 @@ def compose(at=None, axis="valid", kinds=None):
             edges.append(edge)
             edge_by_key[pair] = edge
 
+    progress(f"Placing {len(nodes):,} items")
     positions, layout = worldlayout.positions(nodes, edges, page_to_node)
     for node in nodes:
         node["position"] = positions[node["id"]]
@@ -688,7 +719,7 @@ def compose(at=None, axis="valid", kinds=None):
         # fingerprint and the completed vector read.  Store the finished
         # graph under the post-read fingerprint so request two is a real
         # cache hit even on a completely cold process.
-        cache_key = (base.get("generated"), _page_cache.get("fingerprint"),
+        cache_key = (base.get("generated"), fingerprint,
                      worldlayout.source_fingerprint())
         with _graph_cache_lock:
             _graph_cache.update(key=cache_key, result=result)
@@ -747,8 +778,92 @@ def node_detail(node_id):
     return detail
 
 
+def _display_bytes(graph):
+    """All items and ties, leaving source evidence to the node inspector.
+
+    Encode in batches so one non-BMP character cannot turn the entire
+    response into a four-byte-per-character temporary Python string.
+    """
+    def encode(value):
+        return json.dumps(value, ensure_ascii=False,
+                          separators=(",", ":")).encode("utf-8")
+
+    output = io.BytesIO()
+    stream = gzip.GzipFile(fileobj=output, mode="wb", compresslevel=1)
+    metadata = {k: v for k, v in graph.items() if k not in ("nodes", "edges")}
+    stream.write(encode(metadata)[:-1])
+    for field, omit in (
+        ("nodes", {"links", "receipts", "time_source", "rel"}),
+        ("edges", {"receipts", "id", "source", "target", "label"}),
+    ):
+        stream.write(b',' + encode(field) + b':[')
+        items = graph[field]
+        # Bound temporary dictionaries and JSON strings, never membership.
+        batch = 2048
+        for start in range(0, len(items), batch):
+            if start:
+                stream.write(b',')
+            rows = [{k: v for k, v in item.items() if k not in omit}
+                    for item in items[start:start + batch]]
+            stream.write(encode(rows)[1:-1])
+        stream.write(b']')
+    stream.write(b'}')
+    stream.close()
+    return output.getvalue()
+
+
+class DisplayBuild:
+    """One shared build. A slow vault must not need a long-lived HTTP connection."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.ticket = None
+        self.payload = None
+        self.error = None
+        self.running = False
+
+    def poll(self, ticket):
+        with self.lock:
+            # A late poll from a different window joins the most recent
+            # build. Only a new open (or the first poll after restart)
+            # starts a scan.
+            if not self.running and (not ticket or self.ticket is None):
+                self.ticket = uuid.uuid4().hex
+                self.error = None
+                self.message = "Reading contacts"
+                worker = threading.Thread(target=self._build, daemon=True,
+                                          name="world-display")
+                worker.start()
+                self.running = True
+            if self.running:
+                return {"status": "building", "ticket": self.ticket,
+                        "message": self.message}
+            if self.error:
+                return {"status": "error", "message": self.error}
+            return self.payload
+
+    def _progress(self, message):
+        with self.lock:
+            self.message = message
+
+    def _build(self):
+        try:
+            with admission.cpu("world.display"):
+                graph = compose(progress=self._progress)
+                self._progress(f"Preparing {len(graph['edges']):,} connections")
+                self.payload = _display_bytes(graph)
+        except Exception as exc:
+            self.error = str(exc) or type(exc).__name__
+        finally:
+            with self.lock:
+                self.running = False
+
+
+display = DisplayBuild()
+
+
 def encoded(at=None, axis="valid", kinds=None):
-    """Serialized API payload, cached for the 75 MB full-vault response.
+    """Full API response, including links and receipts for external callers.
 
     Returning a dict makes FastAPI recursively convert the whole graph before
     JSON encoding it on every request.  The graph is already JSON-native and

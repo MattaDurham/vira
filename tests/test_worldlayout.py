@@ -82,6 +82,9 @@ class WorldLayoutTests(unittest.TestCase):
         again, again_meta = worldlayout.positions(nodes, edges, {})
         self.assertEqual(positions, again)
         self.assertEqual(meta, again_meta)
+        changed, _ = worldlayout.positions(
+            nodes, [{"a": "topic", "b": beta}], {})
+        self.assertNotEqual(changed["topic"], positions["topic"])
 
 
 if __name__ == "__main__":

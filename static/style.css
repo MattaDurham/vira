@@ -3598,10 +3598,13 @@ body.nd-drag { user-select: none; -webkit-user-select: none; }
    the panel's reach changes, since 380px of card on a 402px screen leaves
    no web to look at behind it. */
 @media (max-width: 1099px) {
+  #view-atlas .section-head { flex-wrap: wrap; row-gap: 4px; }
+  #atlas-meta { order: 1; flex: 1 0 100%; font-size: 11px; }
   .atlas-stage { height: calc(100dvh - 190px - var(--mdock-h)); }
   .atlas-chrome { width: calc(100% - 24px); max-height: calc(100% - 76px); }
   .atlas-legend { max-height: 34vh; }
-  .world-time { gap: 5px; padding: 6px; }
+  .world-time { flex-wrap: wrap; gap: 5px; padding: 6px; }
+  .world-time-track { order: 1; flex: 1 0 100%; }
   .world-speed span { display: none; }
   .world-speed select { width: 45px; }
   .world-axis-btn { font-size: 9px; padding: 3px 5px; }

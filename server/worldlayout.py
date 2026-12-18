@@ -200,6 +200,12 @@ def positions(nodes, edges, page_to_node):
         if raw_id != canonical:
             digest.update(f"{raw_id}>{canonical}".encode("utf-8"))
             digest.update(b"\0")
+    # A changed link can move a tag or an unembedded note even if the
+    # membership and all the vectors stayed the same.
+    for edge in edges:
+        a, b = edge["a"], edge["b"]
+        if a not in grouped or b not in grouped:
+            digest.update(f"{a}\0{b}\0".encode("utf-8"))
     key = (fingerprint, digest.hexdigest())
     with _lock:
         if _layout_cache["key"] == key:

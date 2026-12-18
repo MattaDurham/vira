@@ -77,7 +77,8 @@
     colorOverrides: {},
     physics: { enabled: true, center: 0.08, repel: 0.30, link: 0.25,
                distance: 1, semantic: 0.18 },
-    loading: false,
+    loading: null,
+    requestedSubset: null,
     loadedGen: null,
     // subsets (see "subsets" below): the full payload stays in `world`
     // while `graph` holds whatever is on screen
@@ -198,39 +199,66 @@
 
   // ---------- data ----------
 
-  async function atlasLoad(force) {
-    if (S.loading) return;
+  // Library and the stage observer often arrive together. Share the load
+  // and go straight to the requested slice, even on a cold vault scan.
+  function atlasLoad(force) {
+    if (S.loading) return S.loading;
     if (S.graph && !force && S.graph.generated === S.loadedGen) {
       resize(); wake(); return;
     }
-    S.loading = true;
+    S.loading = loadWorld().finally(() => { S.loading = null; });
+    return S.loading;
+  }
+
+  async function fetchWorld() {
+    let path = "/api/world/display";
+    for (;;) {
+      const result = await api(path);
+      if (result.status === "error") throw new Error(result.message);
+      if (result.status !== "building") return result;
+      showEmpty(true, result.message);
+      path = "/api/world/display?ticket=" + encodeURIComponent(result.ticket);
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+  }
+
+  async function loadWorld() {
+    showEmpty(true, "Opening Galaxy…");
     try {
       await ensure3D();
       const [g, saved] = await Promise.all([
-        api("/api/world"),
-        api("/api/world/subsets").catch(() => ({ subsets: [] })),
+        fetchWorld(),
+        api("/api/world/subsets").catch((e) => {
+          toast("Could not load saved subsets: " + errText(e));
+          return { subsets: S.subsets };
+        }),
       ]);
       if (g.status === "empty") {
         showEmpty(false);
-        return;
+        return false;
       }
       emptyEl.style.display = "none";
-      S.loadedGen = g.generated;
+      worldIdx = null;
       S.world = g;
       S.subsets = saved.subsets || [];
       const remembered = lsGet(SUBSET_KEY, "");
-      const reopen = S.subset
+      const reopen = S.requestedSubset || S.subset
         || S.subsets.find((row) => row.id && row.id === remembered);
-      if (!(reopen && await openSubset(reopen))) {
+      const opened = reopen && await openSubset(reopen);
+      if (reopen === S.requestedSubset) S.requestedSubset = null;
+      if (!opened) {
         S.subset = null;
         S.subsetStash = null;
+        paintSubsetBar();
         initGraph(g);
       }
+      S.loadedGen = g.generated;
       renderSubsets();
+      return true;
     } catch (e) {
-      showEmpty(false, "Network unavailable — " + e.message);
-    } finally {
-      S.loading = false;
+      S.loadedGen = null;
+      showEmpty(false, "Could not open Galaxy. " + errText(e));
+      return false;
     }
   }
   window.atlasLoad = atlasLoad;
@@ -240,7 +268,11 @@
     emptyEl.appendChild(el("div", "subsviz-empty-title",
       msg || (building ? "Building the network…"
                        : "No connected knowledge is available yet")));
-    if (!msg && !building) {
+    if (msg && !building) {
+      const retry = el("button", "btn small primary", "Try again");
+      retry.addEventListener("click", () => atlasLoad(true));
+      emptyEl.appendChild(retry);
+    } else if (!building) {
       const b = el("button", "btn small primary", "Build the graph");
       b.textContent = "Scan sources";
       b.addEventListener("click", async () => {
@@ -251,7 +283,8 @@
       emptyEl.appendChild(b);
     } else if (building) {
       emptyEl.appendChild(el("div", "hint",
-        "Refreshing the CRM projection and connected local vaults."));
+        S.requestedSubset ? "Opening " + S.requestedSubset.name + " when ready"
+          : "You can leave this window while Galaxy loads."));
     }
     emptyEl.style.display = "";
     $("#atlas-meta").textContent = "";
@@ -410,17 +443,20 @@
     }
 
     S.sel.clear();
+    S.hover = null;
     S.iso = { ids: new Set(), ring: 0 };
     S.shown = null;
     editorId = null;
+    applyLens(false);
+    initTimeline(g.timeline || {});
+    recomputeIso();
     recomputeSel();
     card.style.display = "none";
-    applyLens(false);
     renderKindFilters();
     renderSearchResults();
     syncControlInputs();
     updateIsoBar();
-    initTimeline(g.timeline || {});
+    paintFilterCount();
     const missing = g.scope?.unreadable
       ? ` · ${g.scope.unreadable} unreadable notes` : "";
     const semantic = g.layout?.semantic_nodes
@@ -428,7 +464,8 @@
     const fallback = g.layout?.fallback_nodes
       ? ` · ${g.layout.fallback_nodes} deterministic fallback` : "";
     $("#atlas-meta").textContent =
-      `${g.nodes.length} items · ${g.edges.length} relations${semantic}${fallback}${missing}`
+      `${g.nodes.length} ${g.nodes.length === 1 ? "item" : "items"}`
+      + ` · ${g.edges.length} relations${semantic}${fallback}${missing}`
       + ` · composed ` + fmtTime(g.generated);
 
     if (R3) {
@@ -846,11 +883,13 @@
   }
 
   function fitShown() {
-    const pts = S.nodes.filter((p) => S.shown.has(p.id));
-    if (!pts.length) return;
-    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
-    const minX = Math.min(...xs), maxX = Math.max(...xs);
-    const minY = Math.min(...ys), maxY = Math.max(...ys);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const p of S.nodes) {
+      if (!S.shown.has(p.id)) continue;
+      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+    }
+    if (minX === Infinity) return;
     S.cam.x = (minX + maxX) / 2;
     S.cam.y = (minY + maxY) / 2;
     const w = Math.max(140, maxX - minX + 200);
@@ -1185,18 +1224,25 @@
   // unsaved, with the subset bar's Save to keep it. Waits for the World
   // to finish loading, since the caller has just opened this window.
   window.worldOpenSubset = async ({ name, ids, worldSubset } = {}) => {
-    if (!S.world && !S.loading) await atlasLoad();
-    for (let t = 0; (S.loading || !S.world) && t < 600; t++)
-      await new Promise((done) => setTimeout(done, 100));
-    if (!S.world) return null;
-    let sub = null;
+    setWorldView("galaxy", { load: false });
+    let sub;
     if (worldSubset) {
-      S.subsets = (await api("/api/world/subsets").catch(() => ({ subsets: S.subsets }))).subsets || [];
-      sub = S.subsets.find((row) => row.id === worldSubset) || null;
+      S.subsets = (await api("/api/world/subsets")).subsets || [];
+      sub = S.subsets.find((row) => row.id === worldSubset);
     }
+    if (!sub && !ids?.length) return null;
     sub = sub || { id: null, name: String(name || "Library set").slice(0, 80),
-                   recipe: { steps: [{ seeds: (ids || []).slice(), hops: 0 }] },
-                   dirty: true };
+                   recipe: { steps: [{ seeds: ids.slice(), hops: 0 }] } };
+    if (S.loading || !S.world) {
+      S.requestedSubset = sub;
+      try {
+        if (!await atlasLoad()) return null;
+        if (S.subset?.recipe === sub.recipe) return { id: S.subset.id };
+        if (S.requestedSubset !== sub) return null;
+      } finally {
+        if (S.requestedSubset === sub) S.requestedSubset = null;
+      }
+    }
     return (await openSubset(sub)) ? { id: S.subset?.id || null } : null;
   };
 
@@ -1388,7 +1434,7 @@
     label.title = describeRecipe(sub.recipe);
     label.appendChild(el("b", null, sub.name));
     label.appendChild(el("span", "atlas-subset-meta",
-      `${sub.count.toLocaleString()} items · `
+      `${sub.count.toLocaleString()} ${sub.count === 1 ? "item" : "items"} · `
       + `${sub.links.toLocaleString()} links · ${sub.clusters} `
       + (sub.clusters === 1 ? "cluster" : "clusters")
       + (!sub.id ? " · not saved" : sub.dirty ? " · changed" : "")));

@@ -1,7 +1,10 @@
 """Static wiring contract for the World window and temporal renderer."""
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
+from tests.child_timeout import child_timeout
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -115,8 +118,16 @@ class WorldGraphUiTests(unittest.TestCase):
         self.assertIn('uniform float uSphere;', self.renderer)
         self.assertIn('S.display.sphericalNodes', self.renderer)
 
+    @unittest.skipUnless(shutil.which("node"), "needs Node")
+    def test_library_handoff_during_slow_load_and_retry(self):
+        run = subprocess.run(
+            [shutil.which("node"), "tests/world_subsets_harness.mjs"],
+            cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+            timeout=child_timeout(30))
+        self.assertEqual(run.returncode, 0, run.stderr or run.stdout)
+
     def test_world_api_replaces_atlas_only_for_this_window(self):
-        self.assertIn('api("/api/world")', self.atlas)
+        self.assertIn('"/api/world/display"', self.atlas)
         self.assertIn('api("/api/world/node/"', self.atlas)
         self.assertIn('post("/api/world/refresh"', self.atlas)
         self.assertIn('@app.get("/api/world")', self.main)
