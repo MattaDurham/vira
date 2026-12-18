@@ -14,7 +14,8 @@
     "tests/test_worldgraph_ui.py",
     "tests/test_worldgraph.py",
     "tests/test_worldlayout.py",
-    "tests/test_worldsubsets.py"
+    "tests/test_worldsubsets.py",
+    "tests/world_subsets_harness.mjs"
   ],
   "routes": [
     "/api/world"

@@ -5,6 +5,7 @@ Run: .venv/bin/uvicorn server.main:app --host 0.0.0.0 --port 8377
 """
 import asyncio
 import base64
+import gzip
 import json
 import mimetypes
 import os
@@ -5720,12 +5721,26 @@ def api_orphanwork_discard(req: OrphanDiscardReq):
 def api_world(at: str | None = None, axis: str = "valid",
               kinds: str = ""):
     try:
-        return Response(content=worldgraph.encoded(
-            at=at, axis=axis,
-            kinds=[part for part in kinds.split(",") if part.strip()]),
-            media_type="application/json")
+        with admission.cpu("world.graph"):
+            return Response(content=worldgraph.encoded(
+                at=at, axis=axis,
+                kinds=[part for part in kinds.split(",") if part.strip()]),
+                media_type="application/json")
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+
+
+@app.get("/api/world/display")
+def api_world_display(request: Request, ticket: str = ""):
+    result = worldgraph.display.poll(ticket)
+    headers = {"Cache-Control": "no-store", "Vary": "Accept-Encoding"}
+    if isinstance(result, dict):
+        return JSONResponse(result, headers=headers)
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        headers["Content-Encoding"] = "gzip"
+    else:
+        result = gzip.decompress(result)
+    return Response(content=result, media_type="application/json", headers=headers)
 
 
 @app.get("/api/world/node/{node_id}")
