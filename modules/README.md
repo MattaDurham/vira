@@ -97,7 +97,7 @@ branch; the suite and `check` say when it is whole.
 - [Design](design/README.md) - The Design Studio hosted from the design-foundation repo, and the skins Vira can wear.  
   Studio, Skins (21 files)
 - [Aquarium](aquarium/README.md) - The desktop's living backgrounds: a metre-scaled koi pond with articulated fish, and photographic landscapes.  
-  Koi, Backgrounds (201 files)
+  Koi, Backgrounds (202 files)
 
 ### Rhythm
 

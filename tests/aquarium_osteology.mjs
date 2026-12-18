@@ -47,6 +47,26 @@ const rays=fish.asset.getObjectByName('Anatomy_principal_fin_rays');
 assert.equal(rays.skeleton,skin.skeleton);
 
 
+// The solid skull replaces the old lip tubes and the duplicate orbital
+// ring. Each moving plate follows exactly one anatomical articulation.
+const skull=fish.asset.getObjectByName('Anatomy_cranium');
+assert.equal(skull.skeleton,skin.skeleton);
+assert.ok(!skull.material.transparent);
+for(const name of ['Anatomy_mandibular_ramus','Anatomy_premaxillary_arch','Anatomy_cranial_complex']){
+  assert.equal(fish.asset.getObjectByName(name),undefined);
+}
+const parts=new Map();
+const cranium=skull.geometry.attributes;
+for(let i=0;i<cranium.position.count;i++){
+  const joint=skull.skeleton.bones[cranium.skinIndex.getX(i)].name;
+  assert.equal(cranium.skinWeight.getX(i),1);
+  if(!parts.has(joint))parts.set(joint,i);
+}
+assert.deepEqual([...parts.keys()].sort(),['jaw_lower','jaw_upper','operculum_L','operculum_R','spine_00']);
+assert.ok(cranium.normal.array.every(Number.isFinite));
+const jawOpening=()=>point(skull,parts.get('jaw_lower')).distanceTo(point(skull,parts.get('jaw_upper')));
+const openings=[];
+
 // Count distinct tooth crowns from the mesh, independent of vertex order.
 const teeth=fish.asset.getObjectByName('Anatomy_pharyngeal_teeth');
 assert.equal(teeth.skeleton,skin.skeleton);
@@ -122,6 +142,7 @@ for(let frame=0;frame<55;frame++){
   fish.step(1/60);look.update();
   if(frame%9)continue;
   fish.asset.updateMatrixWorld(true);
+  openings.push(jawOpening());
   const a=rays.geometry.attributes;
   assert.ok(a.position.array.every(Number.isFinite)&&a.normal.array.every(Number.isFinite));
   let i=0;
@@ -140,6 +161,7 @@ for(let frame=0;frame<55;frame++){
   }
   assert.equal(i,a.position.count);
 }
+assert.ok(Math.max(...openings)-Math.min(...openings)>.0001,'mouth opens on the moving skull');
 const pose=fish.joints.map(j=>j.quaternion.toArray());
 fish.setInspection(false);look.set(false);
 assert.deepEqual(fish.joints.map(j=>j.quaternion.toArray()),pose);

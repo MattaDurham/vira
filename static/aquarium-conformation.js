@@ -8,7 +8,7 @@ function smooth(a,b,x){
 
 // Shape-preserving cubic through samples in metres. Independent tangents
 // for the back, belly and flanks prevent a shoulder at the narrow wrist.
-function sections(rows){
+export function sections(rows){
   const slope=(i,k)=>(rows[i+1][k]-rows[i][k])/(rows[i+1][0]-rows[i][0]);
   const derivatives=rows.map((row,i)=>row.map((_,k)=>{
     if(!i)return slope(0,k);
@@ -141,14 +141,21 @@ function shapeVertebra(mesh,profile){
       return [x+length*t*(.62+.38*t),y+sign*reach*t,0,2.5-1.23*t];
     });
   }
+  // Shallow waist between the two expanded articular ends of a centrum.
+  const mid=(p.getX(0)+p.getX(160))*.5,span=Math.abs(p.getX(160)-mid),axis=p.getY(0);
+  for(let i=0;i<180;i++){
+    const f=Math.abs(p.getX(i)-mid)/span;
+    const gain=.88+.12*f*f;
+    p.setY(i,axis+(p.getY(i)-axis)*gain);p.setZ(i,p.getZ(i)*gain);
+  }
   spine(513,1);
   if(ribs){
     for(const start of [594,747]){
       sweep(start,153,(t,[x,y,z],center)=>{
         const taper=smooth(12,18,number);
-        const slide=(.058-.018*taper)*t+.017*Math.sin(Math.PI*t);
+        const slide=(.075-.013*taper)*t+.009*Math.sin(Math.PI*t);
         const endY=profile(x+slide)[1]+.022+.04*taper;
-        return [x+slide,mix(y,endY,t),center[2]*(1-.1*taper),2.32-1.56*t];
+        return [x+slide,mix(y,endY,t),center[2]*(1-.14*taper-.044*t),2.22-1.37*t];
       });
     }
   }else if(number>=18)spine(747,-1);
@@ -182,7 +189,7 @@ export function prepareKoi(asset,massProfile){
   asset.traverse(mesh=>{
     if(!mesh.isSkinnedMesh)return;
     const {name,geometry}=mesh,a=geometry.attributes,p=a.position;
-    if(name.includes('branched_rays')||name==='Anatomy_cranial_complex'){obsolete.push(mesh);return;}
+    if(name.includes('branched_rays')||/^Anatomy_(cranial_complex|mandibular_ramus|premaxillary_arch|opercular_plate)/.test(name)){obsolete.push(mesh);return;}
     // A broad, blunt rostrum. Move all matching surfaces together,
     // including oral linings, the jaw bones and the barbel insertions.
     const snout=geometry.boundingBox.min.x<-.565;
@@ -202,15 +209,6 @@ export function prepareKoi(asset,massProfile){
         const dz=(small?.013:.007)*(1-t)**2+.015*t*t;
         p.setXYZ(i,p.getX(i)+dx,p.getY(i)-dy,p.getZ(i)-side*dz);
       }
-    }else if(name.startsWith('Anatomy_mandibular_ramus')){
-      for(let i=0;i<p.count;i++){
-        const x=p.getX(i),y=p.getY(i);
-        const depth=1-smooth(.49,.64,-x);
-        p.setZ(i,p.getZ(i)*(.49+.32*depth));
-        p.setY(i,y+.014*smooth(.046,.08,-y)*(1-.45*depth));
-      }
-    }else if(name==='Anatomy_premaxillary_arch'){
-      for(let i=0;i<p.count;i++)p.setZ(i,p.getZ(i)*.74);
     }else if(name.includes('_membrane')){
       const kind=name.split('_')[0],side=Math.sign(p.getZ(0))||1;
       const tail=kind==='Caudal',paired=kind==='Pectoral'||kind==='Pelvic';

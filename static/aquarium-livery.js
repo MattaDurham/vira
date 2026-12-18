@@ -1,7 +1,7 @@
 /* Pearl scales, translucent fins and a luminous view of the articulated koi. */
 import {addOsteology} from './aquarium-osteology.js';
 import {MeshBasicNodeMaterial,DoubleSide,Matrix4,Vector3} from './vendor/three.webgpu.js';
-import {positionGeometry,positionWorld,normalView,uv,abs,max,mix,vec2,vec3,vec4,
+import {attribute,positionGeometry,positionWorld,normalView,uv,abs,max,mix,vec2,vec3,vec4,
   uniform,floor,smoothstep,texture,fract,fwidth,mx_noise_float} from './vendor/three.tsl.js';
 
 // One pixel in projected space, fading out before adjacent lines alias.
@@ -111,10 +111,16 @@ export function createXRay(asset,own,ownGeometry){
   const foreground=smoothstep(-.121,.042,positionGeometry.z.mul(side));
   const depth=smoothstep(-1,.52,positionWorld.z).mul(.58).add(.48)
     .mul(mix(vec3(.095,.23,.39),vec3(1.09,1.16,1.12),foreground));
-  const cold=vec3(.003,.027,.096),ice=vec3(.55,1.13,1.43);
-  const grain=mx_noise_float(positionGeometry.mul(390));
-  const boneColor=mix(cold,ice,light.pow(1.94)).add(vec3(.03,.22,.39).mul(rim))
-    .mul(grain.mul(.13).add(.97));
+  // Scattered ivory in the overhead light, cool bounced light on the
+  // underside. Sparse mineral pores break up the smooth specular lobe.
+  const cold=vec3(.035,.104,.156),ice=vec3(1.12,.995,.705);
+  const grain=mx_noise_float(positionGeometry.mul(612));
+  const mineral=mx_noise_float(positionGeometry.mul(89));
+  const ref=n.dot(vec3(-.23,.85,.47)).mul(.49).add(.51);
+  const bounce=vec3(.029,.121,.155).mul(n.y.negate().max(0));
+  const highlight=vec3(.29,.32,.29).mul(ref.max(0).pow(16));
+  const boneColor=mix(cold,ice,ref.pow(2.24)).add(vec3(.036,.21,.31).mul(rim))
+    .add(bounce).add(highlight).mul(grain.mul(.094).add(mineral.mul(.1)).add(.96));
   function tissue(color,alpha=1){
     const mat=own(new MeshBasicNodeMaterial({side:DoubleSide,transparent:alpha!==1,depthWrite:alpha===1}));
     mat.forceSinglePass=true;
@@ -122,11 +128,21 @@ export function createXRay(asset,own,ownGeometry){
     return mat;
   }
   const bone=tissue(boneColor);
-  const ray=tissue(boneColor.mul(.76).add(vec3(.015,.21,.29)));
+  const relief=attribute('mineral','vec2');
+  const pores=smoothstep(.27,.54,grain.add(mineral.mul(.28)));
+  const grainColor=vec3(1,.96,.85).mul(grain.mul(.099).add(mineral.mul(.17)).add(1));
+  const aged=mix(vec3(1),vec3(.74,.53,.31),pores.mul(.38).add(relief.y.mul(.2)));
+  const ivory=mix(vec3(.088,.098,.086),vec3(.91,.817,.615),ref.pow(2.44))
+    .add(bounce.mul(.46)).add(highlight.mul(.34)).add(vec3(.048,.154,.19).mul(rim));
+  const weathering=mx_noise_float(positionGeometry.mul(42).add(grain.mul(.25)));
+  const skull=tissue(ivory.mul(grainColor).mul(aged).mul(relief.x.max(0).pow(1.48))
+    .mul(weathering.mul(.19).add(.87)));
+  const internal=tissue(boneColor.mul(vec3(.36,.43,.51)));
+  const ray=tissue(boneColor.mul(.83).add(vec3(.034,.15,.223)));
   const enamel=tissue(mix(vec3(.065,.021,.005),vec3(1.65,1.16,.46),light.pow(2.1).mul(.92).add(.05))
     .add(rim.mul(vec3(.22,.14,.056))));
   const lamina=tissue(mix(vec3(.009,.08,.151),boneColor,light.mul(.76)).add(rim.mul(.21)),.61);
-  const cartilage=tissue(vec3(1.8,.53,.065).mul(light.mul(.95).add(.54)));
+  const cartilage=tissue(vec3(1.16,.72,.27).mul(light.mul(.95).add(.54)));
   const chord=tissue(vec3(.04,1.26,.91));
   const plate=tissue(boneColor.mul(.81),rim.mul(.36).add(.22));
   const entries=[];
@@ -141,7 +157,7 @@ export function createXRay(asset,own,ownGeometry){
     }
     entries.push({mesh,original:mesh.material,visible:mesh.visible,xray});
   });
-  const supports=addOsteology(asset,{bone,ray,cartilage,lamina,enamel},ownGeometry);
+  const supports=addOsteology(asset,{bone,ray,cartilage,lamina,enamel,skull,internal},ownGeometry);
   return {
     update(){
       for(let j=0;j<stations.length;j++){

@@ -16,7 +16,7 @@ import {createMedianController,createMedianFin,deformMedianFin} from './aquarium
 import {createFinNormalSmoother} from './aquarium-fin-normals.js?v=90';
 import {finRayContrast} from './aquarium-fin-detail.js?v=90';
 import {applySwimPose,createFacialRig} from './aquarium-rig.js?v=92';
-import {waterOptics} from './aquarium-optics.js?v=92';
+import {waterOptics} from './aquarium-optics.js?v=93';
 import {createContainment} from './aquarium-collision.js?v=90';
 import {createWaterInterface,waterExtinction} from './aquarium-water.js?v=90';
 import {waterMin,waterMax,tankCenterZ,tankDepth} from './aquarium-space.js?v=90';
@@ -32,7 +32,7 @@ import {createAquariumEmbed,createFrameCadence,backgroundPixelRatio} from './aqu
 import {addShoal} from './aquarium-shoal.js';
 import {createCruiser} from './aquarium-cruise.js';
 import {createHabitat,addBubbles} from './aquarium-habitat.js';
-import {pearlSkin,finSilk,createXRay} from './aquarium-livery.js?v=3';
+import {pearlSkin,finSilk,createXRay} from './aquarium-livery.js?v=4';
 import {createWaveField} from './aquarium-sunlight.js';
 
 const $=id=>document.getElementById(id),canvas=$('aquarium'),loading=$('loading');

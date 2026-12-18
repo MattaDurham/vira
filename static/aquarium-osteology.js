@@ -2,6 +2,7 @@
  * Carp radiograph, fig. 3 https://edepot.wur.nl/207237#page=30
  * Axial and caudal anatomy https://doi.org/10.26842/binhm.7.2026.19.1.0139
  * Anatomical illustration. Landmarks are fitted to this rig, not CT data. */
+import {cranium} from './aquarium-cranium.js';
 import {BufferGeometry,Float32BufferAttribute,Uint16BufferAttribute,SkinnedMesh,
   CatmullRomCurve3,Vector3} from './vendor/three.webgpu.js';
 
@@ -130,14 +131,14 @@ function finSkeleton(fins){
     for(let row=1;row<rows.length;row+=2){
       const shaft=rows[row],last=shaft.length-1,branch=Math.round(last*.625);
       const simple=median?row===1:row===1||(caudal&&row===rows.length-2);
-      const width=simple?(median?.0033:.0026):.0017;
+      const width=simple?(median?.0036:.003):.00235;
       function path(start,end,side){
         const rings=[];
         for(let j=start;j<=end;j++){
           const i=shaft[j],k=rows[row+side][j],point=new Vector3();
           const t=j/last,w=side?.50*(j-start)/(end-start):0;
           samples.push({point,p:a.position,i,k,w});
-          const radius=width*(1-.54*t)*(side?.78:1)*(simple||j%3?.99:.82);
+          const radius=width*(1-.52*t)*(side?.74:1)*(simple||j%3?.99:.78);
           rings.push({...vertex(a,i),point,radius});
         }
         rays.add(rings);
@@ -227,7 +228,7 @@ export function addOsteology(asset,materials,own){
     return {joints:[index.get(name),0,0,0],weights:[1,0,0,0]};
   };
   const plates=laminae();
-  const head=rigid('spine_00'),jaw=rigid('jaw_lower'),snout=rigid('jaw_upper');
+  const head=rigid('spine_00');
   function rod(anchor,r,points,group=bones){
     const curve=new CatmullRomCurve3(points.map(p=>new Vector3(...p)));
     const path=curve.getPoints((points.length-1)*(r>.003?7:4));
@@ -258,101 +259,29 @@ export function addOsteology(asset,materials,own){
 
   const throat=tubes(),shelves=laminae();
   const teeth=dentition(head,shelves,throat,plates,rod);
-  rod(jaw,.005,[[-.637,-.048,-.025],[-.642,-.051,0],[-.637,-.048,.025]]);
-  // The opercular plates and mandible have their own breathing bones.
-  // Bridge the orbital roof to the premaxilla, leaving the orbit open.
   for(const s of [-1,1]){
-    const cheek=rigid(s>0?'operculum_R':'operculum_L');
     const line=(anchor,r,points,group)=>rod(anchor,r,points.map(([x,y,z])=>[x,y,z*s]),group);
-    // Roof and paired walls of the braincase meet at the midline.
-    // Leave a lateral window between the orbit and branchial skeleton.
-    plates.plate(head,s,.005,
-      [[-.593,.028,0],[-.534,.075,0],[-.476,.107,0],[-.442,.12,0]],
-      [[-.592,.018,.038],[-.522,.067,.048],[-.481,.091,.043],[-.444,.107,.042]]);
-    plates.plate(head,s,.009,
-      [[-.442,.12,0],[-.411,.131,0],[-.382,.108,0]],
-      [[-.444,.107,.042],[-.414,.111,.056],[-.382,.088,.05]]);
-    plates.plate(head,s,.01,
-      [[-.47,.086,.047],[-.421,.101,.051],[-.383,.085,.05]],
-      [[-.46,.024,.024],[-.426,.018,.045],[-.386,.036,.016]]);
-    plates.plate(head,s,.005,
-      [[-.539,.035,.036],[-.492,.047,.054],[-.415,.048,.028]],
-      [[-.532,.025,.023],[-.476,.006,.018],[-.41,.022,.018]]);
-    // Paired frontal, lacrimal and suspensorial plates leave a round
-    // opening over the orbit. The dentary rides with the lower jaw.
-    plates.plate(head,s,.012,
-      [[-.592,.018,.038],[-.522,.067,.048],[-.444,.107,.042],[-.391,.111,.03]],
-      [[-.592,.014,.055],[-.54,.035,.083],[-.48,.046,.094],[-.399,.06,.086]]);
-    plates.plate(head,s,.007,
-      [[-.637,-.016,.026],[-.605,.013,.034],[-.569,.021,.077],[-.563,-.001,.081]],
-      [[-.633,-.021,.029],[-.605,-.021,.053],[-.568,-.026,.079],[-.542,-.027,.087]]);
-    plates.plate(head,s,.011,
-      [[-.506,.016,.09],[-.483,.051,.09],[-.439,.048,.078]],
-      [[-.524,-.054,.078],[-.494,-.06,.082],[-.451,.016,.096]]);
-    plates.plate(jaw,s,.009,
-      [[-.639,-.049,.024],[-.574,-.057,.054],[-.515,-.05,.079],[-.493,-.068,.071]],
-      [[-.638,-.057,.026],[-.579,-.07,.043],[-.532,-.076,.068],[-.497,-.073,.066]]);
-    plates.plate(cheek,s,.009,
-      [[-.485,.021,.097],[-.453,.055,.113],[-.402,.066,.113],[-.383,.04,.126]],
-      [[-.49,-.051,.084],[-.452,-.086,.075],[-.414,-.065,.099],[-.388,-.017,.122]]);
-    plates.plate(head,s,.006,
-      [[-.409,-.095,.063],[-.373,-.051,.098],[-.35,-.026,.107]],
-      [[-.412,-.107,.052],[-.374,-.104,.073],[-.34,-.086,.089]]);
-    // Subopercular and preopercular flanges and the angular portion
-    // of the mandible join the gill fan to the jaw suspension.
-    plates.plate(cheek,s,.006,
-      [[-.476,-.03,.093],[-.448,-.049,.109],[-.403,-.028,.115]],
-      [[-.465,-.084,.062],[-.432,-.093,.066],[-.396,-.05,.091]]);
-    plates.plate(cheek,s,.004,
-      [[-.492,.032,.095],[-.473,.064,.097],[-.426,.056,.095]],
-      [[-.493,-.041,.083],[-.479,-.079,.071],[-.467,-.068,.091]]);
-    plates.plate(jaw,s,.004,
-      [[-.562,-.064,.053],[-.521,-.041,.076],[-.498,-.06,.071]],
-      [[-.564,-.072,.049],[-.522,-.074,.063],[-.495,-.072,.063]]);
-    plates.plate(head,s,.006,
-      [[-.517,-.032,.085],[-.487,.004,.093],[-.469,.046,.087]],
-      [[-.51,-.055,.078],[-.496,-.066,.071],[-.468,-.01,.093]]);
-    line(head,.0038,[[-.51,-.042,.083],[-.496,-.057,.074],[-.497,-.066,.068]]);
-    // Infraorbitals form a scalloped bony rim following the eye socket.
-    for(let j=0;j<5;j++){
-      const arc=radius=>Array.from({length:5},(_,i)=>{
-        const angle=(j+.244*i)*Math.PI*.4;
-        return [-.534+radius*Math.cos(angle),.004+radius*Math.sin(angle),.088+.008*Math.cos(angle)];
-      });
-      plates.plate(head,s,.002,arc(.027),arc([.035,.033,.034,.037,.039][j]));
-    }
-    plates.plate(snout,s,.005,
-      [[-.642,-.015,.024],[-.616,-.017,.046],[-.578,-.038,.062]],
-      [[-.637,-.023,.029],[-.606,-.035,.054],[-.577,-.05,.059]]);
-    const orbital=[];
-    for(let i=0;i<=14;i++){
-      const angle=i*Math.PI/7;
-      orbital.push([-.534+.030*Math.cos(angle),.004+.029*Math.sin(angle),.087+.009*Math.cos(angle)]);
-    }
-    line(head,.0029,orbital);
-    line(head,.0035,[[-.494,.056,.039],[-.458,.051,.025],[-.423,.037,.015],[-.391,.044,.006]]);
-    line(head,.004,[[-.632,-.016,.019],[-.594,.018,.038],[-.536,.058,.051],[-.448,.101,.04],[-.39,.11,.03]]);
-    line(head,.004,[[-.625,-.016,.025],[-.563,-.025,.081],[-.516,-.029,.095],[-.491,.015,.095],[-.434,.054,.068],[-.394,.05,.019]]);
-    line(head,.004,[[-.584,.008,.038],[-.533,.037,.078],[-.476,.051,.09],[-.435,.04,.057],[-.407,.048,0]]);
-    line(head,.004,[[-.522,-.062,.069],[-.495,-.011,.095],[-.47,.039,.085],[-.451,.083,.054]]);
-    line(snout,.0035,[[-.642,-.015,.028],[-.614,-.028,.048],[-.573,-.051,.067]]);
-    line(jaw,.004,[[-.64,-.047,.025],[-.581,-.063,.05],[-.516,-.058,.067],[-.495,-.071,.062]]);
-    line(jaw,.006,[[-.501,-.068,.065],[-.496,-.058,.07]],cartilage);
-    line(cheek,.004,[[-.495,.032,.09],[-.437,.036,.115],[-.397,.005,.125],[-.407,-.06,.103],[-.458,-.086,.062]]);
     // Hyoid and branchial arches under the gill cover.
     for(let i=0;i<4;i++){
       const x=-.486+i*.019;
       line(head,.002,[[x,.032,.039],[x+.008,.002,.077],[x+.018,-.049,.088],[x-.004,-.084,.053],[x-.034,-.097,.011]]);
     }
-    line(head,.003,[[-.542,-.082,.03],[-.51,-.084,.051],[-.459,-.084,.072]]);
-    line(head,.003,[[-.535,-.086,.024],[-.504,-.092,.042],[-.461,-.096,.049]]);
-    line(head,.005,[[-.557,-.087,.016],[-.513,-.087,.043],[-.465,-.064,.069],[-.449,.022,.069]]);
+    plates.plate(head,s,.003,
+      [[-.549,-.067,.031],[-.495,-.07,.066],[-.459,-.049,.077]],
+      [[-.541,-.07,.021],[-.506,-.081,.034],[-.461,-.083,.042]]);
+    line(head,.0027,[[-.549,-.067,.016],[-.513,-.073,.034],[-.465,-.064,.069],[-.449,.022,.069]]);
     // Cleithrum wraps down behind the gill cover to the coracoid.
-    line(head,.0055,[[-.419,.098,.054],[-.379,.071,.086],[-.356,-.006,.111],[-.371,-.071,.1],[-.405,-.107,.056],[-.459,-.11,.004]]);
-    line(head,.006,[[-.416,-.106,.042],[-.358,-.1,.063],[-.339,-.076,.089],[-.356,-.01,.111]]);
+    plates.plate(head,s,.007,
+      [[-.419,.098,.054],[-.379,.071,.086],[-.356,-.006,.111],[-.371,-.071,.1],[-.405,-.107,.056],[-.459,-.11,.004]],
+      [[-.409,.076,.047],[-.39,.048,.075],[-.374,-.014,.106],[-.384,-.058,.089],[-.408,-.088,.052],[-.454,-.103,.006]]);
+    plates.plate(head,s,.005,
+      [[-.414,-.086,.042],[-.36,-.086,.069],[-.343,-.061,.086],[-.357,-.007,.111]],
+      [[-.416,-.098,.042],[-.358,-.099,.063],[-.337,-.076,.089],[-.351,-.015,.11]]);
     // The first four vertebrae form a short, specialised Weberian region.
     line(head,.004,[[-.393,.056,.008],[-.366,.077,.018],[-.348,.084,.017],[-.327,.078,.009]]);
-    line(head,.004,[[-.341,.051,.013],[-.336,.026,.045],[-.353,.001,.063]]);
+    plates.plate(head,s,.004,
+      [[-.37,.035,.028],[-.335,.052,.017],[-.324,.046,.012]],
+      [[-.37,-.003,.048],[-.345,.009,.051],[-.326,.036,.019]]);
   }
 
   for(const fin of fins){
@@ -399,7 +328,8 @@ export function addOsteology(asset,materials,own){
     attach(skin,throat.finish().geometry,'Anatomy_pharyngeal_arch',materials.bone,own),
     attach(skin,shelves.finish(),'Anatomy_pharyngeal_plates',materials.lamina,own),
     attach(skin,teeth,'Anatomy_pharyngeal_teeth',materials.enamel,own),
-    attach(skin,plates.finish(),'Anatomy_facial_plates',materials.lamina,own),
+    attach(skin,plates.finish(),'Anatomy_girdle_and_basioccipital_plates',materials.internal,own),
+    attach(skin,cranium(rigid),'Anatomy_cranium',materials.skull,own),
     attach(skin,cartilage.finish().geometry,'Anatomy_articular_cartilage',materials.cartilage,own),
     attach(skin,rays.geometry,'Anatomy_principal_fin_rays',materials.ray,own)];
   return {meshes,update:rays.update};

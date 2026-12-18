@@ -20,7 +20,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Aquarium / Backgrounds](../backgrounds/README.md)
 
-### Files (172)
+### Files (173)
 
 **Frontend**
 
@@ -37,6 +37,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-caudal.js` | Intrinsic caudal shape control, shared by the membrane and embedded rays. |
 | `static/aquarium-collision.js` |  |
 | `static/aquarium-conformation.js` | Body sections and fin insertions for the swimming desktop koi. |
+| `static/aquarium-cranium.js` | Bony head of the desktop fish. |
 | `static/aquarium-cruise.js` | Cruising and banking for desktop koi with a travelling bend down the spine. |
 | `static/aquarium-embed.js` | Same-origin parent controls for the aquarium background. |
 | `static/aquarium-fin-clearance.js` | Authored paired-fin coordination for this rig's tightly curved turns. |
