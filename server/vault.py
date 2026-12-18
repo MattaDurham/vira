@@ -1245,8 +1245,12 @@ class VaultIndexer(threading.Thread):
         time.sleep(5)                    # let the server finish booting
         while not self._stop.is_set():
             try:
-                scan_once()
+                changes = scan_once()
                 embed_pending()
+                # Existing Lands installs pick up new saves after indexing.
+                # No extra worker or index until the owner opens the city.
+                from . import landgraph
+                landgraph.schedule(changed=bool(changes["changed"] or changes["removed"]))
             except Exception:  # noqa: BLE001 — the indexer never dies
                 pass
             self._stop.wait(VAULT_RESCAN_S)

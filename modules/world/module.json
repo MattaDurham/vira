@@ -10,6 +10,7 @@
   "submodules": [
     "graph",
     "atlas",
-    "orbits"
+    "orbits",
+    "lands"
   ]
 }

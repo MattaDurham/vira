@@ -75,7 +75,7 @@ from . import (
                textindex,
                receipts,
                research,
-               imageatlasroutes,
+               imageatlasroutes, landroutes,
                resumeviewroutes,
                resolver,
                reviewqueue,
@@ -90,7 +90,7 @@ from . import (
                fractallink, genreroutes,
                scanroutes, scans,
                skins,
-               subs_visuals, worldgraph, worldsubsets,
+               subs_visuals, worldgraph, worldsubsets, lands,
                subscriptions, suggest, threadread, triage, uistate, update, vault,
                doctags, walkthroughs,
                whatsapp, workers,
@@ -5717,6 +5717,16 @@ def api_orphanwork_discard(req: OrphanDiscardReq):
 
 # ---------- World (the temporal graph over every local source) ----------
 
+@app.get("/api/lands")
+def api_lands(q: str = "", kind: str = "all", page: int = 0,
+              near: str = "", overview: bool = False):
+    if kind not in ("all", *lands.KINDS) or len(q) > 160 or len(near) > 4096:
+        raise HTTPException(400, "Invalid World search")
+    result = lands.explore(q, kind, page, near, overview)
+    return JSONResponse(landroutes.landgraph.locate(result, q),
+                        headers={"Cache-Control": "private, no-store"})
+
+
 @app.get("/api/world")
 def api_world(at: str | None = None, axis: str = "valid",
               kinds: str = ""):
@@ -6305,6 +6315,7 @@ app.include_router(fractallink.router)
 # chaska adapter: serves the bundled viewer + the vault-sidecar export under
 # /imageatlas/, answers query embeddings through localmodels' shared SigLIP.
 # Dormant (honest 404/503s) when chaska is absent or no vault is configured.
+app.include_router(landroutes.router)
 app.include_router(imageatlasroutes.router)
 app.include_router(resumeviewroutes.router)
 

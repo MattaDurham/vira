@@ -50,6 +50,9 @@ def _job(jid, cwd, idea_id=None, started="2026-07-11T20:30:00"):
 
 class ChangelogScopeTests(unittest.TestCase):
     def setUp(self):
+        vault = mock.patch("server.sessionvault.vault_root", return_value=None)
+        vault.start()
+        self.addCleanup(vault.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         sessions = Path(self.tmp.name)
@@ -174,6 +177,9 @@ class DayLedgerTests(unittest.TestCase):
     retros are overlays, nothing is ever unfiled."""
 
     def setUp(self):
+        vault = mock.patch("server.sessionvault.vault_root", return_value=None)
+        vault.start()
+        self.addCleanup(vault.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.sessions = Path(self.tmp.name)

@@ -91,6 +91,9 @@ class _Case(unittest.TestCase):
     no test can call out."""
 
     def setUp(self):
+        vault = mock.patch("server.sessionvault.vault_root", return_value=None)
+        vault.start()
+        self.addCleanup(vault.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         root = Path(self.tmp.name)
