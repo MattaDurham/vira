@@ -83,7 +83,7 @@ class Lands(unittest.TestCase):
         data = lands.explore("carpentry", near="workshop")
         items = data["items"]
         self.assertEqual(data["size"], len(items))
-        self.assertEqual(sum(i["station"] == "bench" for i in items), 4)
+        self.assertEqual(sum(i["station"] == "bench" for i in items), 8)
         jobs = {i["station"]: i for i in items}
         self.assertEqual(jobs["desk"]["title"], "Carpentry pricing")
         self.assertEqual(jobs["tools"]["title"], "Miter saw use (a contractor)")
@@ -91,7 +91,14 @@ class Lands(unittest.TestCase):
         demo = next(i for i in items if i["title"] == "Shop class")
         self.assertTrue(demo["images"][0]["matched"])
         self.assertEqual(demo["images"][0]["at"], "00:46")
-        self.assertGreater(lands.explore("carpentry")["total"], len(items))
+        self.assertGreaterEqual(lands.explore("carpentry")["total"], len(items))
+        for i in range(lands.PAGE):
+            self.note(f"wiki/more{i}.md", f"Tenon joint {i}", "Woodworking demo.")
+        first, more = [lands.explore("carpentry", near="workshop", page=p) for p in (0, 1)]
+        self.assertEqual(len(first["items"]), 36)
+        self.assertIn("desk", {i["station"] for i in first["items"]})
+        self.assertTrue(more["items"])
+        self.assertEqual(len({i["key"] for i in first["items"] + more["items"]}), first["total"])
         with mock.patch.object(vault, "source_specs", return_value=[]):
             self.assertFalse(any(i["kind"] == "note" for i in
                                  lands.explore("carpentry", near="workshop")["items"]))

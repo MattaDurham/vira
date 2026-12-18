@@ -78,3 +78,38 @@ for(let x=-32;x<=32;x+=.1){
   for(const level of [0,2])assert(upstairs(x,liftZ,level));
   assert(Math.abs(elevation(x,2)-elevation(x+.1,2))<.05);
 }
+
+// A tool opens a repeatable group from this page, never a nearby result.
+// Covers can represent several posts without turning text into visual evidence.
+import {collections,wallGroups,connection,counter,sheetItems,sheetLayout,tileAt} from "../static/lands-exhibits.js";
+const saw={title:"Choosing a track saw",tags:["cut lists"],thumb:"cover"};
+const second={title:"Accuracy tips",match:"A saw guide for narrow stock",tags:["cut lists"]};
+const joint={title:"Mortise and tenon",images:[{matched:false,caption:"A saw on a bench"}]};
+const press={title:"Setup",reason:"drill press"};
+const pricing={title:"Pricing a contract",lane:"speech",match:"Allow for travel time."};
+const saves=[second,press,saw,joint,pricing];
+const groups=collections(saves);
+assert.deepEqual(groups.forProp("handsaw_wood").queue,[second,saw]);
+assert.deepEqual(groups.forProp("drill_press_01").queue,[press]);
+assert.equal(groups.forProp("wooden_ladder"),undefined);
+assert.equal(collections([pricing]).forProp("handsaw_wood"),undefined);
+const wall=wallGroups(saves,groups.distinct);
+assert.equal(wall.find(g=>g.queue.includes(saw)).item,saw);
+assert.deepEqual(wall.find(g=>g.method).queue,[joint]);
+assert.equal(connection({item:joint,queue:[joint]},{item:saw,queue:[saw]}),undefined);
+assert.deepEqual(connection({item:saw,queue:[saw]},{item:second,queue:[second]}).queue,[saw,second]);
+assert.equal(counter(pricing,"office"),"office-0");
+assert.equal(counter(joint,"workshop"),"bench");
+assert.equal(counter(press,"machine"),"machine-0");
+const posts=Array.from({length:36},(_,i)=>({title:"Save "+i}));
+for(const n of [1,2,5,10,12,13,24,36]){
+  const queue=posts.slice(0,n);
+  for(const [i,post] of queue.entries()){
+    const sheet=sheetItems(queue,post);
+    const {cols,rows}=sheetLayout(sheet.length);
+    assert(sheet.length<=12);
+    const index=i%12;
+    assert.equal(tileAt(sheet,{x:(index%cols+.5)/cols,y:1-(Math.floor(index/cols)+.5)/rows}),post);
+    assert.equal(tileAt(sheet,{x:0,y:.5}),undefined);
+  }
+}

@@ -7,6 +7,8 @@
     "server/landgraph.py",
     "server/landroutes.py",
     "static/lands.js",
+    "static/lands-exhibits.js",
+    "static/lands-displays.js",
     "static/lands-map.js",
     "static/lands-districts.js",
     "static/lands-city.js",

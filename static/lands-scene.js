@@ -180,7 +180,7 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     const jobs=stations.filter(s=>s.place==="studio");
     const label={title:project?.name||"Start a project",match:project?.description||"Open the studio",byline:"Studio",stills:[],studio:open};
     for(const [i,s] of jobs.entries()){
-      s.queue=i===0?[label]:items.filter((_,j)=>j%2===2-i);
+      s.queue=i===0?[label]:i===1?items.filter(i=>i.thumb):items.slice();
       s.show(s.queue[0]||label);
     }
     focus=null;refresh(true);
@@ -219,7 +219,17 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
   function visit(spot) {
     streetLevel();
     keys.clear();hover=false;
-    const end=spot?.eye||entry;
+    const end=(spot?.eye||entry).clone();
+    // Stand far enough back to include both edges of the physical screen.
+    fov=spot&&!spot.door?53:65;
+    const display=spot?.sheet&&spot.print;
+    if(display){
+      const room=byId[spot.place];
+      const needed=Math.max(display[5]/Math.max(.25,camera.aspect),display[6]);
+      const distance=Math.max(2.53,needed*.73);
+      end.z=display[2]+room.side*Math.min(6.94,distance);
+      fov=clamp(360/Math.PI*Math.atan(.58*needed/Math.abs(end.z-display[2]))/effectiveFov(1),42,82);
+    }
     route=path(pos,end);target=spot?.pos||shopView;
     if(reduced||!route.length){
       pos.copy(end);aimAt(target);route=[];target=null;
@@ -227,7 +237,7 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     if(!route.length){
       camera.position.copy(pos);camera.rotation.set(pitch,yaw,0,"YXZ");camera.updateMatrixWorld();
     }
-    fov=spot&&!spot.door?53:65;refresh();
+    refresh();
   }
   let playing;
   async function playHere(s,url){
@@ -237,20 +247,25 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     const video=document.createElement("video");
     video.playsInline=true;video.src=url;
     const original=s.face.material.map;
+    const playback=art(1280,960,()=>{});
+    s.face.material.map=playback;
+    if(s.face.material.emissiveMap)s.face.material.emissiveMap=playback;
     s.stopVideo=()=>{
       if(playing!==s)return;
       playing=null;video.pause();video.removeAttribute("src");video.load();
-      s.stopVideo=null;focus=null;refresh();
+      s.face.material.map=original;
+      if(s.face.material.emissiveMap)s.face.material.emissiveMap=original;
+      playback.dispose();s.stopVideo=null;focus=null;refresh();
     };
     playing=s;
     video.onended=video.onerror=s.stopVideo;
     const frame=()=>{
       if(playing!==s||video.paused)return;
-      const ctx=original.image.getContext("2d");
-      const scale=Math.min(768/video.videoWidth,576/video.videoHeight);
+      const ctx=playback.image.getContext("2d");
+      const scale=Math.min(1280/video.videoWidth,960/video.videoHeight);
       const w=video.videoWidth*scale,h=video.videoHeight*scale;
-      ctx.fillStyle="#071115";ctx.fillRect(0,0,768,576);
-      ctx.drawImage(video,(768-w)/2,(576-h)/2,w,h);original.needsUpdate=true;
+      ctx.fillStyle="#071115";ctx.fillRect(0,0,1280,960);
+      ctx.drawImage(video,(1280-w)/2,(960-h)/2,w,h);playback.needsUpdate=true;
       refresh();
       if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(frame);else requestAnimationFrame(frame);
     };
@@ -289,22 +304,14 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
       }
       return choice;
     }
-    for(const s of stations) {
-      if(s.place!==active.id||!s.item)continue;
-      const p=ray.ray.intersectBox(s.bounds,new V());
-      if(!p)continue;
-      const d=p.distanceTo(origin);
-      if(d<dist){dist=d;choice=s;}
-    }
-    return choice;
+    return set.pick(ray);
   }
   function activate(s) {
     if(s===exitCab){streetLevel();fov=65;refresh();}
     else if(s===elevator||floors.includes(s))liftMenu();
     else if(s?.fromSky)travel(s.place,true);
     else if(s?.door)travel(s.place);
-    else if(!s)visit();
-    else if(pos.distanceTo(s.pos)>2.84)visit(s);
+    else if(!s)return;
     else if(s.item.studio)s.item.studio();
     else onPick(s.item,s);
   }
@@ -372,19 +379,18 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     }
     if(moved&&!reduced&&!flying&&!driving&&!lifting)camera.position.y+=.018*Math.sin(bob);
     camera.rotation.set(pitch,yaw,0,"YXZ");camera.updateMatrixWorld();
-    camera.aspect=w/h;camera.fov=fov+clamp(1.13-w/h,0,.7)*23;
+    set.furnish(inside);
+    camera.aspect=w/h;camera.fov=effectiveFov(fov);
     camera.updateProjectionMatrix();aerial();
-    // Aim keeps the action strip steady as the pointer crosses the canvas
-    // toward it. The cursor and direct taps always follow the actual ray.
-    const aimed=route.length?null:hit(center);
-    const pointed=hover&&!route.length?hit(pointer):aimed;
-    const pick=flying?pointed:aimed||pointed;
-    canvas.style.cursor=pointed?"pointer":"grab";
+    // The prompt and the click must select exactly the same object.
+    const pick=route.length?null:hit(hover?pointer:center);
+    canvas.style.cursor=pick?"pointer":"grab";
     if(pick!==focus||moved) {
       focus=pick;
-      const close=pick?.item&&pos.distanceTo(pick.pos)<=2.84;
-      const text=pick&&!pick.item?pick.name:pick?.item?(close?pick.name+"   /   "+pick.item.title:"Walk to "+pick.name):"";
-      prompt(text,pick?()=>activate(pick):null,close?pick:null);
+      const text=!pick?.item?pick?.name||"":pick.queue.length>1?
+        pick.name+"   /   "+pick.queue.length+" posts":pick.name===pick.item.title?
+        pick.name:pick.name+"   /   "+pick.item.title;
+      prompt(text,pick?()=>activate(pick):null,pick?.item?pick:null);
     }
     let moving=false;
     for(const s of stations){
@@ -407,15 +413,45 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     const r=canvas.getBoundingClientRect();
     pointer.set((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2);
   }
+  const fingers=new Map();
+  let pinch;
+  function effectiveFov(value){
+    return value*(1+clamp(1.13-camera.aspect,0,.7)*.35);
+  }
+  function zoom(value,at=center){
+    const next=clamp(value,10,82);
+    const angle=f=>Math.tan(effectiveFov(f)*Math.PI/360);
+    const offset=n=>Math.atan(n*angle(fov))-Math.atan(n*angle(next));
+    if(!flying){
+      yaw-=offset(at.x*camera.aspect);
+      pitch=clamp(pitch+offset(at.y),-1.37,1.39);
+    }
+    fov=next;refresh();
+  }
+  const span=()=>{const [a,b]=fingers.values();return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));};
   canvas.onpointerdown=e=>{
+    if(e.button!==0)return;
     canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(fingers.size>=2){
+      drag=null;hover=false;pinch=span();return;
+    }
     drag={x:e.clientX,y:e.clientY,yaw,pitch};route=[];target=null;rideTo=null;
   };
   canvas.onpointermove=e=>{
+    if(fingers.has(e.pointerId))fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(fingers.size>1){
+      const [a,b]=fingers.values(),distance=span();
+      point({clientX:(a.x+b.x)/2,clientY:(a.y+b.y)/2});
+      zoom(fov*pinch/distance,pointer);pinch=distance;return;
+    }
     point(e);hover=!drag&&e.pointerType==="mouse";
     if(drag){
-      yaw=drag.yaw-(e.clientX-drag.x)*.005;
-      pitch=clamp(drag.pitch-(e.clientY-drag.y)*.005,flying?-1.56:-1.37,flying?-.49:1.39);
+      const gain=.005*Math.min(1,fov/55);
+      if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;
+      drag.moved=true;
+      yaw=drag.yaw-(e.clientX-drag.x)*gain;
+      pitch=clamp(drag.pitch-(e.clientY-drag.y)*gain,flying?-1.56:-1.37,flying?-.49:1.39);
       refresh();
     }else schedule();
   };
@@ -423,10 +459,10 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     if(e.relatedTarget?.closest?.(".land-prompt"))return;
     hover=false;refresh();
   };
-  canvas.onpointercancel=()=>{drag=null;};
+  canvas.onpointercancel=e=>{fingers.delete(e.pointerId);drag=null;};
   canvas.onpointerup=e=>{
-    if(!drag)return;
-    const click=Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6;drag=null;
+    if(!fingers.delete(e.pointerId)||!drag)return;
+    const click=!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6;drag=null;
     if(!click)return;
     point(e);
     const s=hit(pointer);
@@ -440,6 +476,7 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
       refresh();return;
     }
     if(s){activate(s);return;}
+    if(s===null)return;
     const p=ray.ray.intersectPlane(floor,new V());
     if(!p)return;
     p.y=1.61;
@@ -447,10 +484,17 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     if(reduced&&route.length){pos.copy(p);route=[];}
     hover=false;refresh();
   };
-  canvas.onwheel=e=>{e.preventDefault();fov=clamp(fov+Math.sign(e.deltaY)*3,31,79);refresh();};
+  canvas.onwheel=e=>{
+    e.preventDefault();point(e);hover=true;
+    const delta=e.deltaY*(e.deltaMode?18:e.ctrlKey?6:1);
+    zoom(fov*Math.exp(clamp(delta*.002,-.32,.32)),pointer);
+  };
   canvas.onkeydown=e=>{
     const k=e.key.toLowerCase();
     if(e.metaKey||e.ctrlKey||e.altKey)return;
+    if(["+","=","-","0"].includes(k)){
+      e.preventDefault();e.stopPropagation();zoom(k==="0"?65:fov*(k==="-"?1.25:.8));return;
+    }
     if(["w","a","s","d","shift","arrowup","arrowdown","arrowleft","arrowright","e","enter"].includes(k)){
       e.preventDefault();e.stopPropagation();
       if(k==="e"||k==="enter"){
@@ -482,7 +526,7 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     active();
   }).observe(canvas);
   new ResizeObserver(()=>refresh()).observe(canvas);
-  return {stations,reset,objectAt:set.objectAt,playHere,fly,visit,drive,lift,weather,settings,travel,manipulate,sound:audio.toggle,displayProject,
+  return {stations,reset,playHere,fly,visit,drive,lift,weather,settings,travel,manipulate,sound:audio.toggle,displayProject,
     highlight(ids){
       for(const [id,m] of markers)m.visible=ids.includes(id);
       labels.forEach((b,i)=>b.classList.toggle("found",ids.includes(places[i].id)));

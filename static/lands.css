@@ -150,3 +150,23 @@ body.lands-window {margin:0;overflow:hidden;color:#e5eeeb;background:#091215;fon
     place-items:center;background:#09161d55;border:var(--edge);border-radius:50%;touch-action:none;user-select:none}
   .land-steer span {width:34px;height:34px;border-radius:50%;border:1px solid #bce6e8;background:#bce6e831}
 }
+
+/* Fit twelve contact prints on a desktop, with room to read a note at a
+   larger scale. The grid scrolls vertically even at a single column. */
+.land-grid-controls {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.land-grid {display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:clamp(5px,1cqw,14px);padding-top:14px}
+#lands-stage .land-tile {
+  overflow:hidden;display:flex;flex-direction:column;align-items:stretch;padding:0;text-align:left;
+  background:#101e22;color:#eee8d8;border-color:#30474a;container-type:inline-size;
+}
+#lands-stage .land-tile:hover {color:#ffce8b;border-color:#ffbf72;background:#1d3033}
+.land-tile img,.land-tile .land-quote {display:block;width:100%;height:min(52cqw,48dvh);object-fit:contain;background:#060d10}
+.land-tile .land-quote {overflow:hidden;padding:6%;font:clamp(12px,5.3cqw,23px)/1.42 Georgia,serif;color:#32261b;background:linear-gradient(135deg,#f2e9cd,#d5c5a5)}
+#lands-stage .land-tile small {font:550 clamp(9px,3.6cqw,13px)/1.15 monospace;letter-spacing:.06em;color:#efb477;margin:10px 5% 4px;text-transform:uppercase}
+.land-tile strong {font:550 clamp(11px,4.5cqw,19px)/1.24 system-ui;margin:0 5% 10px;display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#lands-stage .land-grid-controls button:disabled {opacity:.42;cursor:default}
+#lands-stage .land-bar:first-child strong {flex:1;overflow-wrap:anywhere}
+@container (max-width:650px) {
+  .land-grid-controls {order:3;flex-basis:100%}
+  #lands-stage .land-grid-controls button {min-width:36px}
+}

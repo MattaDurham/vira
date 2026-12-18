@@ -23,12 +23,25 @@ carpentry link always starts on Maker Street.
 
 ## Finding things
 
-The initial workshop samples up to four saves at each of nine stations.
-The order book uses text. The TV cycles through matching stills. The bench,
-bending jig and cabinet have working studies for supported techniques.
-These are illustrations of a method. The adjoining note, caption and
-original link identify the evidence. Use Next save to change a station,
-Index to see the full list, and Workshop collection for additional pages.
+Each page holds up to 36 saves. The initial workshop alternates among the
+nine jobs to keep rarer topics in view. Index includes the next and previous
+pages. Workshop collection browses the wider set of indexed concepts.
+
+Select a tool, print or model to inspect its save. A series opens together
+as tiles. The screen or rear board shows up to twelve posts at a time.
+Select a tile to read it, or use All to see the whole page for that display.
+The numbered ranges in this view put another set on the screen. Tiles in
+the toolbar shows the full results page, including matches in other rooms.
+Use the plus and minus controls to change tile size. Use the wheel or
+pinch to zoom in the room. Keyboard + and - zoom and 0 resets the lens.
+
+Physical displays use only the current room's results. A tool can be
+matched by title, tags, indexed excerpt or matched caption. A photo can
+stand for a series. Threads connect overlapping groups or shared topics.
+Blueprints are projected from the built-in studies and illustrate a method
+without estimating dimensions from an image. The bench, bending jig and
+cabinet have working studies for supported techniques. Select Walk closer
+to approach a station, or Next save to change its example.
 
 Other destinations group techniques, materials, tools, objects and
 problems. Recurring wiki tags can claim eleven additional storefronts.
@@ -127,7 +140,7 @@ Each source is available at `https://polyhaven.com/a/<asset name>`.
 
 **Feeds:** no other module directly
 
-### Files (39)
+### Files (41)
 
 **Server**
 
@@ -162,7 +175,9 @@ Each source is available at `https://polyhaven.com/a/<asset name>`.
 | `static/lands-art/worn_brick_wall.webp` |  |
 | `static/lands-city.js` | City directory and journeys. |
 | `static/lands-design.js` | Shared millimetre model for the project editor and the physical model table. |
+| `static/lands-displays.js` | A contact sheet, physical prints and miniature studies. |
 | `static/lands-districts.js` | Street and room construction. |
+| `static/lands-exhibits.js` | Bind a room to its own evidence. |
 | `static/lands-life.js` | The raincoats and transit shells are lofted from measured sections. |
 | `static/lands-light.js` | Static shadow atlas, planar wet street, rain and a small HDR finishing pass. |
 | `static/lands-map.js` | Streets run east to west. |

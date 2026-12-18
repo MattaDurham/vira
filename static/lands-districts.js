@@ -397,7 +397,7 @@ export function districts(kit) {
       if(["cinema","darkroom"].includes(id)){
         for(let j=-8;j<=8;j++){
           const f=.5+.5*Math.sin(j*2);
-          B(j%2?ink:rust,x+j*.174,1.98,-8.39+f*.13,.18,3.94,.22,.21*j);
+          B(j%2?ink:rust,x+(id==="cinema"?.55*a:0)+j*.174,1.98,-8.39+f*.13,.18,3.94,.22,.21*j);
         }
         for(let k=0;k<4;k++){
           B(iron,4.82*a,1.76,-2.1-1.58*k,.48,3.44,.94);

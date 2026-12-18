@@ -2,7 +2,9 @@
    runs along +X and the open bay looks into the shop towards -Z. */
 import * as T from "./vendor/three.module.js";
 import {districts} from "./lands-districts.js";
-import {buildingAt} from "./lands-map.js";
+import {displays,contactSheet} from "./lands-displays.js";
+import {tileAt} from "./lands-exhibits.js";
+import {buildingAt,roomAt} from "./lands-map.js";
 import {GLTFLoader} from "./vendor/GLTFLoader.js";
 import {mergeGeometries} from "./vendor/BufferGeometryUtils.js";
 import {study,model,parts} from "./lands-models.js";
@@ -58,11 +60,16 @@ export function street(scene,refresh) {
     glass=new T.MeshStandardMaterial({color:0x68818e,transparent:true,opacity:.24,depthWrite:false,roughness:.16}),
     black=lit(0x07090b),warm=lit(0xffb85e,5),blue=lit(0x54dfff,4);
   const batches=new Map(),cube=new T.BoxGeometry(),pole=new T.CylinderGeometry(1,1,1,12);
-  let owner=scene;
+  let owner=scene,collectShop=false;
+  const shopSurfaces=[];
   function batch(next){
     for(const [m,sets] of batches)sets.forEach((geos,k)=>{
       if(!geos.length)return;
       const group=mesh(mergeGeometries(geos),m,0,0,0);
+      if(!m.transparent){
+        group.userData.solid=true;
+        if(collectShop)shopSurfaces.push(group);
+      }
       group.castShadow=group.receiveShadow=!!k&&m.isMeshStandardMaterial&&!m.transparent;
       geos.forEach(g=>g.dispose());
     });
@@ -107,11 +114,14 @@ export function street(scene,refresh) {
   }
   const shade=new T.MeshBasicMaterial({color:0,map:halo,transparent:true,opacity:.95,depthWrite:false});
   function shadow(x,y,z,w,d) { return card(shade,x,y+.004,z,w,d,0,-half); }
-  const props=[],objects=[];
+  const props=[],objects=[],libraryModels=new Map();
+  let revision=0;
   function prop(name,x,y,z,ry=0,scale=1,rx=0,rz=0) {
     props.push({name,x,y,z,ry,scale,rx,rz,parent:owner});
   }
   for(const file of ["props","districts"])new GLTFLoader().load("/lands-art/"+file+".glb",({scene:library})=>{
+    for(const child of library.children)libraryModels.set(child.name,child);
+    revision++;
     for(const {name,x,y,z,ry,scale,rx,rz,parent} of props) {
       const source=library.children.find(c=>c.name===name);
       if(!source)continue;
@@ -127,7 +137,8 @@ export function street(scene,refresh) {
         c.castShadow=inside;c.receiveShadow=inside;
       });
       parent.add(holder);
-      if(y<1.7&&y>=0)objects.push({name,holder,x,z});
+      const room=roomAt(x,z);
+      if(room)objects.push({name,holder,room});
       const size=b.getSize(new V());
       if(y<1.1){
         const shade=shadow(x,y,z,size.x*2.2,size.z*2.4);
@@ -338,6 +349,7 @@ export function street(scene,refresh) {
     glow(x,3.12,7.74,0x5bcaff,2.26,1.31,.62);
   }
 
+  batch(null);collectShop=true;
   // Recessed shopfront, rolled door and transom. Sight lines from outside
   // run through the windows to the bench, tool wall and rear counter.
   box(oak,0,-.098,-4.48,10.8,.2,9);
@@ -548,6 +560,7 @@ export function street(scene,refresh) {
     box(j%2?pine:oak,-3.14,2.68+j*.047,-1.26,w+.19,.061,.106+j*.047);
   }
   batch(null);
+  collectShop=false;
   const city=districts({scene,roof,box,cyl,prop,glow,sign,shadow,lit,mat,rand,card,batch,
     cement,brick,dark,rust,glass,iron,steel,brass,trim,oak,pine,walnut,shutter,warm,black,blue});
   batch(null);
@@ -566,22 +579,81 @@ export function street(scene,refresh) {
     return {id,name,pos,eye,place:"workshop",bounds:new T.Box3().setFromCenterAndSize(pos,new V(w,h,id==="rack"?2.88:.68))};
   });
   stations.push(...city.stations);
-  const timer=installWork(scene,stations,monitor,refresh,texture("rough_wood"));
-  function objectAt(s){
-    let pick,distance=1.48;
-    for(const item of objects){
-      const d=Math.hypot(item.x-s.pos.x,item.z-s.pos.z);
-      if(d<distance){pick=item;distance=d;}
-    }
-    return pick;
+  const kit=parts(texture("rough_wood"));
+  for(const s of stations){
+    s.sheet=s.id==="screen"||s.id===s.place+"-2";
+    if(s.id==="screen")s.screen=true;
   }
-  return {stations,road,wet,timer,glow,city,objectAt};
+  const timer=installWork(scene,stations,monitor,refresh,kit);
+  const walls=displays(scene,art,kit,libraryModels,{iron,brass,walnut,warm},refresh);
+  const surfaces=new Map([["workshop",shopSurfaces]]);
+  for(const {p,detailed} of city.groups){
+    const meshes=[];
+    detailed.traverse(o=>{if(o.userData.solid)meshes.push(o);});
+    surfaces.set(p.id,meshes);
+  }
+  let active,inventory,loaded=-1,targets,fixtures,jobs;
+  function furnish(room){
+    const previous=active;
+    const board=room&&stations.find(s=>s.place===room.id&&s.sheet);
+    const items=board?.queue;
+    if(active===room&&inventory===items&&loaded===revision){
+      if(board?.tiles&&!board.full)board.resolution(true);
+      return;
+    }
+    active=room;inventory=items;loaded=revision;
+    const groups=walls.update(room,items,revision);
+    targets=new Map(walls.targets);
+    fixtures=[];
+    for(const s of stations){
+      if(s.sheet&&s.item&&s.queue.length>1&&s.place===previous?.id&&previous!==room)s.resolution(false);
+    }
+    if(!room)return;
+    if(board?.item&&items.length>1)board.resolution(true);
+    jobs=stations.filter(s=>s.place===room.id);
+    fixtures.push(...surfaces.get(room.id)||[]);
+    if(walls.root)fixtures.push(walls.root);
+    for(const object of objects){
+      if(object.room!==room)continue;
+      fixtures.push(object.holder);
+      const group=groups?.forProp(object.name);
+      // Even an unmatched foreground object blocks clicks through it.
+      targets.set(object.holder,group?{...group,object}:null);
+    }
+    refresh();
+  }
+  function pick(ray){
+    if(!active)return;
+    const visible=fixtures.slice();
+    for(const s of jobs){
+      if(s.face.visible)visible.push(s.face);
+      if(s.sample)visible.push(s.sample);
+    }
+    const hit=ray.intersectObjects(visible,true)[0];
+    if(!hit)return;
+    for(let o=hit.object;o;o=o.parent){
+      if(targets.has(o))return targets.get(o);
+      for(const s of jobs){
+        if(o===s.sample)return s;
+        if(o!==s.face)continue;
+        if(!s.item)return null;
+        return s.tiles&&!s.stopVideo?tileAt(s.tiles,hit.uv)||s:s;
+      }
+    }
+    if(hit.point.y<.05)return;
+    if(!hit.object.userData.solid)return null;
+    // The counter fronts, tool rails and drawer handles are baked into
+    // shared geometry. Only a visible triangle can select a station.
+    const candidates=jobs.filter(s=>s.item&&s.bounds.containsPoint(hit.point));
+    return candidates.sort((a,b)=>a.pos.distanceToSquared(hit.point)-b.pos.distanceToSquared(hit.point))[0]||null;
+  }
+  return {stations,road,wet,timer,glow,city,pick,furnish};
 }
 
 // Render a real local still or a printed excerpt at each occupied station.
 // Detached loads must never paint over the next search.
-function installWork(scene,stations,tv,refresh,grain) {
-  const kit=parts(grain),cache=new Map(),paper=new T.PlaneGeometry(1,1);
+function installWork(scene,stations,tv,refresh,kit) {
+  const cache=new Map(),paper=new T.PlaneGeometry(1,1);
   const amber=new T.MeshBasicMaterial({color:new T.Color(3,1.24,.22)});
   for(const s of stations) {
     const {id,pos}=s;
@@ -617,6 +689,15 @@ function installWork(scene,stations,tv,refresh,grain) {
 
     };
     s.face=id==="screen"?tv:print;
+    s.resolution=full=>{
+      if(s.stopVideo||s.full===full)return;
+      s.full=full;
+      const map=contactSheet(art,s,refresh,full);
+      const face=s.face;
+      face.material.map?.dispose();face.material.map=map;
+      if(!s.screen){face.material.emissive.set(0xffffff);face.material.emissiveIntensity=.25;face.material.emissiveMap=map;}
+      face.material.needsUpdate=true;
+    };
     s.show=(item)=>{
       if(s.drawer)s.move(0);
       s.stopVideo?.();
@@ -625,8 +706,17 @@ function installWork(scene,stations,tv,refresh,grain) {
       if(s.sample)scene.remove(s.sample);
       s.sample=null;s.item=item;s.frame=0;s.phase=0;s.open=false;
       face.material.map?.dispose();
+      s.tiles=null;s.full=null;
       face.material.map=null;face.material.needsUpdate=true;
+      if(face.material.isMeshStandardMaterial){
+        face.material.emissiveMap=null;face.material.emissive.set(0);
+      }
       if(!item) {if(face===tv)face.material.color.set(0x17242c);return;}
+      if(s.sheet&&s.queue.length>1){
+        face.material.color.setScalar(s.screen ? .79 : .63);
+        s.resolution(false);
+        return;
+      }
       const st=study(item);
       const folding=id==="cabinet"&&st?.[1]==="Folding shelves";
       if(st&&(folding||["bench","bend"].includes(id))){
@@ -689,7 +779,7 @@ function installWork(scene,stations,tv,refresh,grain) {
   return (t,pos)=>{
     if(t-last>5&&!reduced) {
       last=t;
-      for(const screen of screens)if(screen.item?.stills.length>1&&screen.pos.distanceTo(pos)<13)
+      for(const screen of screens)if(!screen.tiles&&!screen.stopVideo&&screen.item?.stills.length>1&&screen.pos.distanceTo(pos)<13)
         screen.next(screen.frame+1);
     }
   };
