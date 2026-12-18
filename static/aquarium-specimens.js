@@ -1,8 +1,9 @@
-/* Midnight skeletons: four independent swimmers, with no skin assets. */
+/* Midnight koi: four independent swimmers, with no skin assets. */
 import * as T from './vendor/three.webgpu.js';
 import {attribute,positionGeometry,positionWorld,normalView,screenUV,screenSize,uniform,
-  vec2,vec3,vec4,mix,exp,max,smoothstep,mx_noise_float,sin} from './vendor/three.tsl.js';
+  vec2,vec3,vec4,float,fwidth,fract,mix,exp,max,smoothstep,mx_noise_float,sin} from './vendor/three.tsl.js';
 import {createAquariumEmbed,createFrameCadence,backgroundPixelRatio} from './aquarium-embed.js?v=4';
+import {skullStyle} from './aquarium-skull-style.js';
 import {specimen} from './aquarium-specimen-rig.js';
 import {createWaveField} from './aquarium-sunlight.js';
 import {waterOptics} from './aquarium-optics.js?v=93';
@@ -13,7 +14,7 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const params=new URLSearchParams(location.search);
 const clock=uniform(0),scene=new T.Scene(),camera=new T.PerspectiveCamera(26,1,.06,24);
 const waves=createWaveField(),cadence=createFrameCadence(60),swimmers=[];
-const habitat={wire:uniform(.32),scatter:uniform(.093)};
+const habitat={wire:uniform(.53),scatter:uniform(.093)};
 let renderer,optics,paused=reduced.matches,started=false,closed=false,alarm=0,attention=null;
 let selected=-1,zoom=0,field=3.5,orbit=0,tilt=0,closeup=0;
 const view=new T.Vector3(0,.9,0),focus=view.clone(),projected=new T.Vector3();
@@ -23,36 +24,74 @@ function material(options){
   materials.push(mat);return mat;
 }
 
+const anatomy=uniform(.5);
+const clearStyle=skullStyle(embedded?null:document.getElementById('skull-style'),value=>{
+  anatomy.value=value;
+  habitat.wire.value=.72-.45*value;
+  if(started&&!closed)frame(0);
+});
 function mineral(){
   const mat=material({side:T.DoubleSide});
   const angle=uniform(1);mat.facing=angle;mat.distanceFade=uniform(1);
-  // On a sliver triangle MSAA can extrapolate the vertex values outside
-  // the facet. Bound them before the occlusion square and glow mip chain.
+  // Bound interpolated values on the slivers at fin tips before the glow pass.
   const m=attribute('mineral','vec3').clamp(vec3(0,.65,.09),vec3(2,1.2,1));
   const n=normalView.clamp(-1,1);
-  const wear=mx_noise_float(positionGeometry.mul(.071));
-  const micro=mx_noise_float(positionGeometry.mul(.72));
-  // Lamellar striae run along each plate, with finer transverse pits.
-  // These coordinates stay attached to the bone through every movement.
-  const growth=attribute('growth','vec3').clamp(-1,1);
-  const grain=mx_noise_float(vec3(growth.x.mul(8),growth.y.mul(84),wear));
-  const pits=smoothstep(.32,.64,micro).mul(.32);
-  const surface=m.y.mul(micro.mul(.15).add(wear.mul(.14)).add(1))
-    .mul(grain.mul(.25).sub(pits).mul(growth.z).add(1));
-  const back=smoothstep(0,32,positionGeometry.z.mul(angle).negate());
-  const cavity=m.z.mul(m.z).mul(.865).add(.135).mul(back.mul(.65).oneMinus());
+  const back=smoothstep(0,42,positionGeometry.z.mul(angle).negate());
+  const cavity=m.z.mul(m.z).mul(.8).add(.2).mul(back.mul(.62).oneMinus());
   const key=max(0,n.dot(vec3(-.38,.81,.43)).mul(.56).add(.44));
-  const specular=max(0,n.dot(vec3(-.21,.49,.84))).pow(16);
   const rim=n.z.abs().oneMinus().abs().pow(3);
-  const tooth=smoothstep(.5,1,m.x).mul(smoothstep(1,1.5,m.x).oneMinus());
-  const ivory=mix(vec3(.068,.124,.147),vec3(1.06,.974,.828),key.pow(1.21));
-  const albedo=ivory.mul(surface).mul(mix(vec3(1),vec3(1.29,1.07,.81),tooth));
-  const lit=albedo.mul(cavity).add(vec3(.052,.046,.036).mul(growth.z)).add(vec3(.066,.08,.082).mul(specular).mul(m.z))
-    .add(vec3(.022,.167,.221).mul(rim)).add(vec3(.096,.155,.174).mul(smoothstep(1.5,2,m.x)));
+  const ray=smoothstep(1.5,2,m.x);
+  const ivory=mix(vec3(.068,.124,.147),vec3(1.06,.974,.828),key.pow(1.21)).mul(m.y);
+  const fluor=mix(vec3(.035,.25,.36),vec3(.42,1.22,1.45),key);
+  const shade=mix(fluor,ivory,anatomy).mul(cavity);
+  const accent=mix(vec3(.012,.31,.46),vec3(.065,.12,.162),anatomy);
+  const hinge=smoothstep(.5,1,m.x).mul(smoothstep(1,1.5,m.x).oneMinus());
+  const glint=mix(vec3(.14,1.42,1.23),vec3(1.42,.75,.2),smoothstep(0,.5,anatomy));
+  const lit=mix(shade.add(accent.mul(rim.add(ray.mul(.88)))),glint.mul(key.mul(.65).add(.54)),hinge);
   const haze=smoothstep(-1.3,.8,positionWorld.z);
   const attenuation=mix(vec3(.094,.291,.462),vec3(1.08,1.07,1.07),haze);
   mat.fragmentNode=vec4(lit.clamp(0,1.55).mul(attenuation).mul(mat.distanceFade).mul(waves.light(positionWorld).mul(.86).add(.135))
     .add(vec3(.002,.026,.043).mul(haze.oneMinus())),1);
+  return mat;
+}
+
+// Draw bands in plate space so the lines follow each suture and jaw.
+// Suppress the fine network as it approaches the pixel spacing.
+function filament(x){
+  const pitch=max(fwidth(x),.0001);
+  const d=fract(x.add(.5)).sub(.5).abs().div(pitch);
+  return smoothstep(.16,1.03,d).oneMinus().mul(smoothstep(.34,1.12,pitch).oneMinus());
+}
+function porcelain(body){
+  const mat=material({side:T.DoubleSide,transparent:true,depthWrite:true});
+  const n=normalView.clamp(-1,1),a=attribute('mineral','vec2').clamp(0,1);
+  const lines=attribute('etching','vec4');
+  const rim=n.z.abs().oneMinus().abs().pow(2.2);
+  const key=n.dot(vec3(-.28,.84,.46)).mul(.5).add(.5).clamp(0,1);
+  const front=smoothstep(-55,36,positionGeometry.z.mul(body.facing));
+  const edge=max(rim,lines.z.clamp(0,1)).mul(.82);
+  const inner=smoothstep(-.045,.04,lines.w);
+  const pearl=anatomy.mul(anatomy.oneMinus()).mul(4);
+  const bevel=smoothstep(.035,.16,lines.w.abs()).oneMinus();
+  const lattice=max(filament(lines.x),filament(lines.y));
+  const glow=max(edge,lattice.mul(smoothstep(.015,.74,anatomy).oneMinus()));
+  const mass=smoothstep(.055,1,anatomy);
+  const shadow=a.x.mul(.76).add(.24);
+  const grain=mx_noise_float(positionGeometry.mul(.63)).mul(.13).add(1);
+  const stone=mix(vec3(.065,.151,.195),vec3(.949,.826,.628),key.pow(1.85))
+    .mul(grain).mul(shadow);
+  const nacre=mix(vec3(.009,.063,.117),vec3(.108,.55,.62),key).mul(shadow);
+  const base=mix(nacre,stone,mass);
+  const accent=mix(vec3(.11,1.25,1.56),vec3(1.04,.983,.798),anatomy);
+  const etch=glow.mul(smoothstep(.28,1,anatomy).mul(.94).oneMinus());
+  const sheen=vec3(.39,.178,.052).mul(pearl).mul(key.pow(3)).mul(shadow);
+  const lit=base.mul(mass.mul(.78).add(.22)).add(accent.mul(etch)).add(sheen)
+    .add(vec3(.86,.94,.62).mul(bevel).mul(anatomy.oneMinus()));
+  const haze=smoothstep(-1.3,.8,positionWorld.z);
+  const depth=mix(vec3(.12,.355,.52),vec3(1.06,1.11,1.12),haze);
+  const alpha=mix(glow.mul(.86).add(.065),float(1),mass.pow(.69))
+    .mul(front.mul(.79).add(.21));
+  mat.fragmentNode=vec4(lit.mul(depth).mul(body.distanceFade).mul(waves.light(positionWorld).mul(.55).add(.46)),alpha.clamp(0,1).mul(inner));
   return mat;
 }
 
@@ -198,12 +237,12 @@ function frame(dt){
     const head=fish.neck*.49;
     const tail=fish.tip.position;
     focus.set((tail.x+head)*.5-fish.neck,tail.y*.5,tail.z*.5);
-    projected.set(head-fish.neck,0,0);
+    projected.set(head-fish.neck,-14,0);
     focus.lerp(projected,closeup).multiplyScalar(scale)
       .applyQuaternion(fish.root.quaternion).add(fish.root.position);
   }
   const zoomTarget=selected<0?0:1-Math.min(1,swimmers[selected].root.scale.x*
-    Math.max(1310,728*camera.aspect)*(1-(selected===2 ? .52 : .68)*closeup)/field);
+    Math.max(1310,728*camera.aspect)*(1-.667*closeup)/field);
   zoom+=(zoomTarget-zoom)*blend;
   view.lerp(focus,blend);
   camera.position.set(view.x+.175*Math.sin(t*.125),view.y+.28+.1*Math.sin(t*.22),view.z+4.6);
@@ -262,7 +301,7 @@ const embed=embedded?createAquariumEmbed({onActivity:activity,onTap:tap,onPointe
   onVisible:()=>{if(started)frame(0);}}):null;
 function close(){
   if(closed)return;
-  closed=true;renderer?.setAnimationLoop(null);embed?.dispose();
+  closed=true;clearStyle();renderer?.setAnimationLoop(null);embed?.dispose();
   particles?.dispose();optics?.dispose();waves.map.dispose();
   swimmers.forEach(s=>s.dispose());geometries.forEach(g=>g.dispose());
   materials.forEach(m=>m.dispose());renderer?.dispose();
@@ -280,7 +319,7 @@ async function start(){
   canvas.dataset.engine=engine;embed?.progress('rig',{engine});
   particles=water();
   tracks.forEach((_,i)=>{
-    const actor=specimen(i,mineral());
+    const body=mineral(),actor=specimen(i,body,porcelain(body));
     scene.add(actor.root);swimmers.push(Object.assign(actor,{route:0,phase:i*2,lift:0,bias:0,offset:0,tilt:0,drift:0}));
   });
   size();optics=waterOptics(renderer,scene,camera,waves,clock,habitat);
@@ -319,10 +358,10 @@ if(!embedded){
     if(paused)frame(0);
   },{passive:false});
   window.addEventListener('keydown',e=>{
-    if(!started||e.ctrlKey||e.metaKey||e.altKey)return;
+    if(e.key==='Escape'&&started){follow(-1);return;}
+    if(e.target===document.getElementById('skull-style')||!started||e.ctrlKey||e.metaKey||e.altKey)return;
     if(e.code==='Space'&&!e.repeat){e.preventDefault();paused=!paused;activity();}
     if(/^[1-4]$/.test(e.key))follow(Number(e.key)-1);
-    if(e.key==='Escape')follow(-1);
     if(selected>=0&&['+','=','-'].includes(e.key)){
       closeup=T.MathUtils.clamp(closeup+(e.key==='-'?-.2:.2),0,1);
       if(paused)frame(0);

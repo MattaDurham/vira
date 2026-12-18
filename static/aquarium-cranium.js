@@ -22,8 +22,9 @@ const section=sections([
 
 // An open orbit with a beveled lip, an inward turning socket wall and
 // an irregular optic aperture. The small nasal fossa has its own rim.
-function relief(x,y){
-  const u=(x+.534)/.034,v=(y-.003+(x+.534)*.12)/.028;
+function relief(x,y,engraved){
+  const u=(x+.534)/.034;
+  const v=(y-.003+(x+.534)*(engraved ? .012 : .12))/(engraved ? .033 : .028);
   const angle=Math.atan2(v,u);
   const r=Math.hypot(u,v)*(1+.065*sin(3*angle+.9)+.024*cos(5*angle)-.016*sin(8*angle));
   const socket=1-smooth(.61,1.01,r);
@@ -42,22 +43,30 @@ function relief(x,y){
   const dip=.045*socket+.014*pit+.0026*arch+.0038*cheek+.003*suture+.005*pore+.003*notch;
   const raised=.0042*rim+.003*socketRim+.0023*bell((nasal-1.18)*7);
   const occlusion=Math.max(.04,1-.79*socket-.42*pit-.22*arch-.28*cheek-.46*pore-.36*suture-.25*notch);
-  return [raised-dip,occlusion,r<.64+.044*sin(angle*3)||nasal<.37];
+  return [raised-dip,occlusion,Math.min(r-.64-.044*sin(angle*3),nasal-.37)];
 }
 
-export function cranium(rigid){
-  const pos=[],index=[],weights=[],joints=[],mineral=[];
+export function cranium(rigid,{density=1,engraved=false}={}){
+  const pos=[],index=[],weights=[],joints=[],mineral=[],etching=[];
   const fixed=rigid('spine_00'),upper=rigid('jaw_upper'),lower=rigid('jaw_lower');
   // Adjacent plate margins roll inward to give them thickness. Their
   // underlying surfaces overlap like shingles during buccal ventilation.
   function surface(side,n,m,sample){
     const start=pos.length/3,holes=[];
+    const across=Math.round(n/11),along=Math.round(m/11);
+    n=Math.round(n*density);m=Math.round(m*density);
     for(let j=0;j<=m;j++)for(let i=0;i<=n;i++){
       const u=i/n,v=j/m;
-      const [x,y,z,ao,anchor,hole=false,accent=0]=sample(u,v);
+      const [x,y,z,ao,anchor,aperture=2,accent=0]=sample(u,v);
       pos.push(x,y,z*side);mineral.push(ao,accent);
+      if(engraved){
+        const edge=Math.min(u,1-u,v,1-v);
+        // Treat the aperture as a distance field on the luminous model.
+        // Clipping at vertex boundaries leaves stair steps at high zoom.
+        etching.push(u*across,v*along,Math.max(1-smooth(0,.038,edge),.62*(1-ao)),aperture);
+      }
       weights.push(...anchor.weights);joints.push(...anchor.joints);
-      holes.push(hole);
+      holes.push(!engraved&&aperture<0);
       if(!i||!j)continue;
       const d=j*(n+1)+i,c=d-1,b=d-n-1,a=b-1;
       if(holes[a]||holes[b]||holes[c]||holes[d])continue;
@@ -76,7 +85,7 @@ export function cranium(rigid){
       const x=mix(-.632,-.376-.031*(1-v)**2,u);
       const a=mix(-.28-.87*smooth(-.589,-.459,x)+.49*(1-smooth(-.63,-.595,x)),PI/2,v);
       const [ax,y]=point(x,a);
-      const [depth,ao,hole]=relief(ax,y);
+      const [depth,ao,aperture]=relief(ax,y,engraved);
       const seam=bell((x+.456+.035*sin(2.5*a)+.0016*sin(a*31))*290)*smooth(.5,.83,a);
       const crest=bell((a-1.54)*8)*smooth(-.555,-.404,x);
       const margin=bell((a-1.24+.39*sin(29*x))*22)*smooth(-.56,-.47,x);
@@ -86,7 +95,7 @@ export function cranium(rigid){
       const bias=depth-.005*margin+.003*ridge-.0045*seam-.01*fossa-.002*sutures+.003*crest-.017*smooth(-.49,-.427,x)*(1-smooth(.55,1.15,a));
       const edge=smooth(0,.037,v)*smooth(1,.96,u);
       const [px,py,pz]=point(x,a,bias-.003*(1-edge));
-      return [px,py,pz,ao*(1-.29*margin-.39*seam-.34*fossa-.21*sutures)*(.6+.4*edge),fixed,hole,crest];
+      return [px,py,pz,ao*(1-.29*margin-.39*seam-.34*fossa-.21*sutures)*(.6+.4*edge),fixed,aperture,crest];
     });
     // Operculum. The dorsal hinge is narrow, the caudal edge is a broad
     // free arc. Radiating growth lines diminish toward the thin margin.
@@ -102,7 +111,7 @@ export function cranium(rigid){
       const rays=sin(Math.atan2(v-.708,.17+u)*94+2.2*u)*u;
       const offset=.003*ridge+.006*margin-.002*groove-.003*flange+.00082*rays;
       const [px,py,pz]=point(x,a,offset);
-      return [px,py,pz,(.64+.36*margin)*(1-.28*groove-.24*flange),cheek,false,u*.48];
+      return [px,py,pz,(.64+.36*margin)*(1-.28*groove-.24*flange),cheek,2,u*.48];
     });
     // Dentary and angular. Narrow, rounded symphysis up front, expanding
     // toward the hinge. The jaw is a curved blade with a ventral shelf.
@@ -127,7 +136,7 @@ export function cranium(rigid){
       const corner=smooth(0,.16,u)*smooth(1,.82,u);
       const fenestra=bell((u-.46)*9)*bell((v-.44)*4);
       const [px,py,pz]=point(x,a,-.003+.005*corner-.003*bell((v-.84)*11)-.011*fenestra-.012*smooth(.79,1,u));
-      return [px-.002*(1-v)*(1-u),py+.0015*(1-v),pz,.69+.28*corner-.5*fenestra,upper,fenestra>.68];
+      return [px-.002*(1-v)*(1-u),py+.0015*(1-v),pz,.69+.28*corner-.5*fenestra,upper,.68-fenestra];
     });
     // Occipital wall, between the two otic capsules.
     surface(s,28,40,(u,v)=>{
@@ -141,6 +150,7 @@ export function cranium(rigid){
   g.setAttribute('skinIndex',new Uint16BufferAttribute(joints,4));
   g.setAttribute('skinWeight',new Float32BufferAttribute(weights,4));
   g.setAttribute('mineral',new Float32BufferAttribute(mineral,2));
+  if(etching.length)g.setAttribute('etching',new Float32BufferAttribute(etching,4));
   g.setIndex(index);g.computeVertexNormals();
   return g;
 }

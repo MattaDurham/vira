@@ -8,8 +8,8 @@
   ];
   const habitats = new Set(["auto","river","deep","midnight"]);
   const SCENES = [
-    { id: "specimens", name: "Midnight skeletons", image: "aquarium-specimens.webp",
-      detail: "Four articulated fish skeletons in moonlit water." },
+    { id: "specimens", name: "Midnight koi", image: "aquarium-specimens.webp",
+      detail: "Four swimming koi. Choose a skull style from wireframe to anatomy." },
     { id: "aquarium", name: "Aquarium", image: "aquarium.webp",
       detail: "Koi and schooling minnows. Click to ripple the water." },
     { id: "koi", name: "Koi pond", image: "open-water-thumbnail.svg",
@@ -72,6 +72,7 @@
     panel.querySelector("input").disabled = !SCENES.some(s => s.id === prefs.scene);
     const fishScene=prefs.scene==="koi"||prefs.scene==="aquarium";
     panel.querySelector(".background-look-setting").hidden=!fishScene;
+    panel.querySelector(".background-skull").hidden=prefs.scene!=="specimens";
     for(const field of [panel.querySelector(".background-look-select"),document.getElementById("design-pond-look")]){
       if(!field)continue;
       const option=field.querySelector?.('option[value="wireframe"]');
@@ -123,9 +124,10 @@
     status();
     try {
       if(scene.id==="aquarium"||scene.id==="specimens"){
-        const factory=io.aquarium || (()=>import("./aquarium-background.js?v=5"));
+        const factory=io.aquarium || (()=>import("./aquarium-background.js?v=6"));
         const module=await factory();if(token!==generation)return;
-        const engine=module.create({node,specimens:scene.id==="specimens",canInteract:io.canInteract,look:prefs.look,habitat:prefs.habitat,motion:moving(),
+        const engine=module.create({node,specimens:scene.id==="specimens",styleHost:panel.querySelector(".background-skull"),
+          canInteract:io.canInteract,look:prefs.look,habitat:prefs.habitat,motion:moving(),
           onMessage:value=>{if(token===generation){message=value;status();}}});
         if(token!==generation){engine?.();return;}
         stop=engine;stop.look?.(prefs.look);stop.motion?.(moving());
@@ -665,6 +667,7 @@
       <h2 id="background-title">A different kind of desktop</h2>
       <p>Living backgrounds. Choose one to see it on your desk.</p></div>
       <button class="background-close" aria-label="Close background picker">&times;</button></div>
+      <div class="background-skull" hidden></div>
       <div class="background-options"></div><div class="background-simple"></div>
       <div class="background-controls"><button class="background-motion">Pause motion</button>
       <button class="background-explore" hidden>Look around</button>

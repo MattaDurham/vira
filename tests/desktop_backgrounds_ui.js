@@ -68,7 +68,7 @@ class Element extends Target {
   querySelector(s) { return this.querySelectorAll(s)[0]; }
   set innerHTML(html) {
     // Only the fixed picker skeleton needs parsing in this harness.
-    for (const cls of ["background-options", "background-simple", "background-motion", "background-explore", "background-look-setting", "background-habitat-setting", "background-status", "background-close"]) {
+    for (const cls of ["background-options", "background-skull", "background-simple", "background-motion", "background-explore", "background-look-setting", "background-habitat-setting", "background-status", "background-close"]) {
       const c = new Element(cls.includes("motion") || cls.includes("close") ? "button" : "div");
       c.className = cls; this.appendChild(c);
     }
@@ -255,6 +255,8 @@ const frame = () => { clock += 40; const work = [...frames.values()]; frames.cle
   scene("specimens");await flush();
   assert.equal(stored.scene,"specimens");
   assert.equal(aquariumOptions.specimens,true);
+  assert.equal(aquariumOptions.styleHost,panel().querySelector(".background-skull"));
+  assert.equal(aquariumOptions.styleHost.hidden,false);
   assert.match(host().style.backgroundImage,/aquarium-specimens.webp/);
   assert.equal(panel().querySelector(".background-look-setting").hidden,true);
   assert.equal(panel().querySelector(".background-habitat-setting").hidden,true);
@@ -263,5 +265,6 @@ const frame = () => { clock += 40; const work = [...frames.values()]; frames.cle
   motion.emit("click");assert.equal(aquariumEngine.moves.at(-1),false);
   motion.emit("click");assert.equal(aquariumEngine.moves.at(-1),true);
   scene("none");assert.equal(aquariumRetired,2);
+  assert.equal(panel().querySelector(".background-skull").hidden,true);
   console.log("Scene races, cleanup, pause/resume, reduced motion, Aquarium persistence and live style continuity pass.");
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,8 +1,10 @@
 /* The aquarium runs in its own document; the desktop retains focus, gestures
  * and every window. This adapter owns only the frame and its message bridge. */
-export function create({node,specimens=false,canInteract,onMessage,look='natural',habitat,motion=false}){
+import {skullStyle} from './aquarium-skull-style.js';
+export function create({node,specimens=false,styleHost,canInteract,onMessage,look='natural',habitat,motion=false}){
   const document=node.ownerDocument,window=document.defaultView,origin=window.location.origin;
   const page=specimens?'/aquarium-specimens.html':'/aquarium-benchmark.html';
+  const clearStyle=specimens&&styleHost?skullStyle(styleHost,undefined,true):null;
   const frame=document.createElement('iframe');
   frame.className='aquarium-background-frame';frame.title='Aquarium desktop background';
   frame.tabIndex=-1;frame.setAttribute('aria-hidden','true');frame.style.opacity='1';
@@ -88,7 +90,7 @@ export function create({node,specimens=false,canInteract,onMessage,look='natural
   const visibility=()=>{deadline();configure();};
   const dispose=()=>{
     if(closed)return;
-    clear();closed=true;stopDeadline();
+    clear();clearStyle?.();closed=true;stopDeadline();
     window.removeEventListener('message',receive);window.removeEventListener('blur',clear);
     document.removeEventListener('visibilitychange',visibility);document.removeEventListener('pointermove',pointer);
     document.removeEventListener('pointerleave',clear);document.removeEventListener('click',tap);

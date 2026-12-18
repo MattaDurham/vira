@@ -20,7 +20,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Aquarium / Backgrounds](../backgrounds/README.md)
 
-### Files (179)
+### Files (180)
 
 **Frontend**
 
@@ -71,13 +71,14 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `static/aquarium-research.js` |  |
 | `static/aquarium-rig.js` |  |
 | `static/aquarium-shoal.js` | A small shoal behind the koi. |
+| `static/aquarium-skull-style.js` | A local preference shared by the preview, the background iframe and the * desktop picker. |
 | `static/aquarium-source-steering.js` | SOURCE-INFORMED AUTHORED steering, not a force model. |
 | `static/aquarium-space.js` | Metre-scaled water volume shared by navigation, rendering and collision. |
 | `static/aquarium-specimen-bones.js` | The specimens use a thousand model units from snout to caudal tip. |
-| `static/aquarium-specimen-heads.js` | Four interpretive skull reconstructions from lateral specimen views. |
-| `static/aquarium-specimen-rig.js` | Individually articulated axial skeletons, median fins and paired fins. |
-| `static/aquarium-specimens.html` | Midnight skeletons |
-| `static/aquarium-specimens.js` | Midnight skeletons: four independent swimmers, with no skin assets. |
+| `static/aquarium-specimen-heads.js` | Share the anatomical koi head with the Aquarium X-ray. |
+| `static/aquarium-specimen-rig.js` | Articulated Midnight koi. |
+| `static/aquarium-specimens.html` | Request the complete rendering graph before the desktop polling queue can delay each successive level of static imports. |
+| `static/aquarium-specimens.js` | Midnight koi: four independent swimmers, with no skin assets. |
 | `static/aquarium-spine.js` |  |
 | `static/aquarium-study.js` |  |
 | `static/aquarium-sunlight.js` | One periodic wave field for the desktop water, refracted light and haze. |
