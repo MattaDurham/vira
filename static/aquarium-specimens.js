@@ -32,16 +32,22 @@ function mineral(){
   const n=normalView.clamp(-1,1);
   const wear=mx_noise_float(positionGeometry.mul(.071));
   const micro=mx_noise_float(positionGeometry.mul(.72));
-  const surface=m.y.mul(micro.mul(.19).add(wear.mul(.137)).add(1));
+  // Lamellar striae run along each plate, with finer transverse pits.
+  // These coordinates stay attached to the bone through every movement.
+  const growth=attribute('growth','vec3').clamp(-1,1);
+  const grain=mx_noise_float(vec3(growth.x.mul(8),growth.y.mul(84),wear));
+  const pits=smoothstep(.32,.64,micro).mul(.32);
+  const surface=m.y.mul(micro.mul(.15).add(wear.mul(.14)).add(1))
+    .mul(grain.mul(.25).sub(pits).mul(growth.z).add(1));
   const back=smoothstep(0,32,positionGeometry.z.mul(angle).negate());
   const cavity=m.z.mul(m.z).mul(.865).add(.135).mul(back.mul(.65).oneMinus());
   const key=max(0,n.dot(vec3(-.38,.81,.43)).mul(.56).add(.44));
   const specular=max(0,n.dot(vec3(-.21,.49,.84))).pow(16);
   const rim=n.z.abs().oneMinus().abs().pow(3);
   const tooth=smoothstep(.5,1,m.x).mul(smoothstep(1,1.5,m.x).oneMinus());
-  const ivory=mix(vec3(.056,.125,.158),vec3(.97,.884,.77),key.pow(1.33));
+  const ivory=mix(vec3(.068,.124,.147),vec3(1.06,.974,.828),key.pow(1.21));
   const albedo=ivory.mul(surface).mul(mix(vec3(1),vec3(1.29,1.07,.81),tooth));
-  const lit=albedo.mul(cavity).add(vec3(.066,.08,.082).mul(specular).mul(m.z))
+  const lit=albedo.mul(cavity).add(vec3(.052,.046,.036).mul(growth.z)).add(vec3(.066,.08,.082).mul(specular).mul(m.z))
     .add(vec3(.022,.167,.221).mul(rim)).add(vec3(.096,.155,.174).mul(smoothstep(1.5,2,m.x)));
   const haze=smoothstep(-1.3,.8,positionWorld.z);
   const attenuation=mix(vec3(.094,.291,.462),vec3(1.08,1.07,1.07),haze);

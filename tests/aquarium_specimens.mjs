@@ -6,13 +6,13 @@ import {profiles} from '../static/aquarium-specimen-heads.js';
 for(const [i,profile] of profiles.entries()){
   const fish=specimen(i);
   const {geometry,skeleton}=fish.mesh;
-  const {position,normal,mineral,skinIndex,skinWeight}=geometry.attributes;
+  const {position,normal,growth,mineral,skinIndex,skinWeight}=geometry.attributes;
   const spine=skeleton.bones.filter(b=>b.name.includes('_centrum_'));
   const mandible=skeleton.bones.findIndex(b=>b.name.includes('_jaw_'));
   assert.equal(spine.length,profile.count);
   assert.equal(fish.mesh.name,profile.name);
   assert(geometry.index.array.every(index=>index<position.count));
-  for(const attr of [position,normal,mineral,skinWeight]){
+  for(const attr of [position,normal,growth,mineral,skinWeight]){
     assert.equal(attr.count,position.count);
     assert(attr.array.every(Number.isFinite));
   }

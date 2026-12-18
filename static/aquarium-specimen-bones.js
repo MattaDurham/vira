@@ -15,7 +15,7 @@ function sample(path,t,out){
 }
 
 export function boneWorkshop(){
-  const vertices=[],index=[],weight=[],joint=[],surface=[];
+  const vertices=[],index=[],weight=[],joint=[],surface=[],growth=[];
   let seed=512;
   function random(){
     seed=(Math.imul(1664525,seed)+1013904223)>>>0;
@@ -51,6 +51,7 @@ export function boneWorkshop(){
         const v=sin(angle)*Math.max(.055,h)*rough*(1+flute*cos(angle*4+.44*sin(6*f)));
         vertices.push(x+ux*u+vx*v,y+uy*u+vy*v,side*(z+uz*u+vz*v));
         surface.push(tissue,tint,1);
+        growth.push(f,angle,0);
         joint.push(anchor,end,0,0);weight.push(1-blend,blend,0,0);
         if(!i)continue;
         const k=start+(i-1)*sides+j,l=start+(i-1)*sides+(j+1)%sides;
@@ -83,7 +84,8 @@ export function boneWorkshop(){
         const height=(f<=1?fold:-.55)*Math.pow(edge,.57);
         const grain=(random()-.5)*Math.min(h*.27,1.9);
         vertices.push(x+(u-x)*r+grain*.53,y+(v-y)*r+grain*.39,side*(z+(w-z)*r+h*height+grain));
-        surface.push(0,tint*(1+.06*sin(30*r+4*t)),1);
+        surface.push(0,tint*(1+.075*sin(30*r+4*t)),1);
+        growth.push(t,seam,f<=1?1:.24);
         joint.push(anchor,0,0,0);weight.push(1,0,0,0);
         if(!i)continue;
         const k=start+(i-1)*ring+j,l=start+(i-1)*ring+(j+1)%ring;
@@ -116,6 +118,23 @@ export function boneWorkshop(){
         if(cells[address(x+r*dx,y+r*dy,z+r*dz)])density+=facing;
       }
       surface[i+2]*=Math.max(.32,1-amount*density);
+      // Soft overhead shadow in the deep chambers of the skull. Scatter
+      // the directions over a broad cone and weight the nearest hits most.
+      if(x<337&&pitch===6){
+        let shadow=0;
+        for(let j=0;j<13;j++){
+          const f=Math.sqrt((j+.5)/13),a=j*2.4;
+          const dx=cos(a)*f,dy=1-.45*f,dz=sin(a)*f;
+          const facing=normals[i]*dx+normals[i+1]*dy+normals[i+2]*dz;
+          if(facing<=-.08)continue;
+          for(let r=10;r<78;r+=6){
+            if(cells[address(x+dx*r,y+dy*r,z+dz*r)]){
+              shadow+=(1-r/97)*(.75+.25*facing);break;
+            }
+          }
+        }
+        surface[i+2]*=1-shadow*.036;
+      }
     }
   }
 
@@ -127,6 +146,7 @@ export function boneWorkshop(){
     g.setIndex(index);g.computeVertexNormals();
     occlude(vertices,g.attributes.normal.array,6,.207);
     occlude(vertices,g.attributes.normal.array,19,.141);
+    g.setAttribute('growth',new Float32BufferAttribute(growth,3));
     g.setAttribute('mineral',new Float32BufferAttribute(surface,3));
     g.computeBoundingBox();
     return g;
