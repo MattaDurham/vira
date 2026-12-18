@@ -1,4 +1,4 @@
-"""Refuse, and remember, every write a test makes into a checkout's data/.
+"""Refuse writes into checkout data or a configured Sessions vault.
 
 data/ holds the stores a running Vira owns: config, ledgers, queues, the
 fixture CRM copy. The suite runs in fresh worktrees and in the live
@@ -21,6 +21,7 @@ In-process only: a child process the suite spawns is not hooked. In a fresh
 tree that case still shows, as a data/ that did not exist at arm time.
 """
 import errno
+import json
 import os
 import sys
 import threading
@@ -106,7 +107,7 @@ def _hook(event, args):
         if hit:
             violations.append(f"{event} {hit}  from {_culprit()}")
             raise RealStoreWrite(
-                errno.EACCES, "a test may not write a checkout's data/ - "
+                errno.EACCES, "a test may not write to an installed store or Sessions vault - "
                 "pin this store to a tmp dir", hit)
 
 
@@ -119,6 +120,18 @@ def arm():
     primary = os.environ.get("VIRA_PRIMARY_ROOT")
     if primary:
         roots.append(Path(primary).expanduser().resolve() / "data")
+    # Session summaries can be written outside data/ even when a fixture
+    # overrides the flat retro folder. Cover both the configured spelling
+    # and the resolved directory, without importing the application.
+    for folder in tuple(roots):
+        try:
+            cfg = json.loads((folder / "config.json").read_text(encoding="utf-8"))
+            value = cfg.get("session_vault_root") if isinstance(cfg,dict) else None
+            if isinstance(value,str) and value.strip():
+                vault = Path(value.strip()).expanduser()
+                roots.extend((vault.absolute(),vault.resolve()))
+        except (OSError,ValueError,RuntimeError):
+            pass
     watched = tuple(dict.fromkeys(os.path.normcase(str(r)) for r in roots))
     existed.update((r, os.path.isdir(r)) for r in watched)
     sys.addaudithook(_hook)

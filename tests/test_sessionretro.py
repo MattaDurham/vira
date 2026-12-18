@@ -75,6 +75,8 @@ class Sandbox(unittest.TestCase):
         self.answer = dict(GOOD)
         self.now = ts("2026-11-10", "15:00")
         for name, value in (
+                # The flat and Sessions-vault sinks are independent.
+                ("_vault", lambda: None),
                 ("_retro_dir", lambda: self.retros),
                 ("_events", lambda: self.events),
                 ("_private_roots", lambda: [self.private]),
