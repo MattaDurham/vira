@@ -16,6 +16,16 @@
      it will not rasterize the SVG favicon), Android reads the manifest. -->
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
+<!-- An iPad gets the Mac's desk but not the Mac's power, so iPad-only styles
+     hang off html.touch-tablet and iPad-only code off VIRA_TOUCH_TABLET. iPad
+     Safari calls itself a Macintosh; a real Mac reports 0 touch points and an
+     iPhone calls itself an iPhone. Not pointer: coarse, which a Magic Keyboard
+     can turn false. Runs before the stylesheets so nothing is drawn twice. -->
+<script id="touch-tablet-check">
+window.VIRA_TOUCH_TABLET = navigator.maxTouchPoints > 1 &&
+  /Macintosh|iPad/.test(navigator.userAgent);
+document.documentElement.classList.toggle("touch-tablet", window.VIRA_TOUCH_TABLET);
+</script>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/folder-picker.css">
 <!-- the glass layer of the currently applied skin (empty for the default

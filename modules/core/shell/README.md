@@ -24,7 +24,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** no other module directly
 
-### Files (40)
+### Files (42)
 
 **Server**
 
@@ -78,7 +78,9 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/test_omni_palette.py` | The dictation door is held as a source contract. |
 | `tests/test_omniroute.py` | The omni router - rung 2 of the dictation door (claude/omni-router). |
 | `tests/test_touch_selection.py` | Regression contract for the mobile selected-text action palette. |
+| `tests/test_touch_tablet.py` | The page's iPad check, which every iPad-only style and script depends on. |
 | `tests/test_uistate.py` | uistate — the server-persisted desktop arrangement store. |
+| `tests/touch_tablet_ui.js` | Run the page's own iPad check against the devices it has to tell apart. |
 
 **Scripts**
 
