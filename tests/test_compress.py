@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
 
 from server import compress
@@ -40,8 +41,22 @@ class CompressTests(unittest.TestCase):
             return StreamingResponse(iter(["data: " + "x" * 5000 + "\n\n"] * 3),
                                      media_type="text/event-stream")
 
+        @self.app.get("/moved")
+        def moved():
+            return RedirectResponse("/body")
+
+        @self.app.get("/nothing")
+        def nothing():
+            return Response(status_code=204)
+
+        @self.app.get("/pieces")
+        def pieces():
+            return StreamingResponse(iter(["a", "", "b" * 3000]), media_type="text/plain",
+                                     headers={"Vary": "Origin"})
+        self.app.mount("/static", StaticFiles(directory=temp.name))
+
     def get(self, path, client="100.64.0.7", **headers):
-        with TestClient(self.app, client=(client, 5000)) as http:
+        with TestClient(self.app, client=(client, 5000), follow_redirects=False) as http:
             return http.get(path, headers={"accept-encoding": "gzip", **headers})
 
     def test_text_shrinks_and_reads_back_the_same(self):
@@ -69,6 +84,24 @@ class CompressTests(unittest.TestCase):
 
     def test_an_answer_already_compressed_is_not_compressed_twice(self):
         self.assertEqual(self.get("/already").content, WORDS)
+
+    def test_answers_without_a_body_arrive(self):
+        # A tablet's second load is mostly these: "has this file changed?"
+        first = self.get("/static/app.js")
+        self.assertEqual((first.headers["content-encoding"], first.content), ("gzip", WORDS))
+        again = self.get("/static/app.js", **{"if-none-match": first.headers["etag"]})
+        self.assertEqual((again.status_code, again.content), (304, b""))
+        self.assertEqual(self.get("/moved").headers["location"], "/body")
+        self.assertEqual(self.get("/nothing").status_code, 204)
+        with TestClient(self.app, client=("100.64.0.7", 5000)) as http:
+            head = http.head("/static/app.js", headers={"accept-encoding": "gzip"})
+        self.assertEqual((head.status_code, int(head.headers["content-length"])), (200, len(WORDS)))
+
+    def test_text_written_in_pieces_is_whole_and_keeps_its_vary(self):
+        got = self.get("/pieces")
+        self.assertEqual(got.text, "a" + "b" * 3000)
+        self.assertEqual(got.headers["vary"], "Origin, Accept-Encoding")
+        self.assertNotIn("content-length", got.headers)
 
     def test_a_partial_file_keeps_its_range(self):
         got = self.get("/file", range="bytes=0-9")

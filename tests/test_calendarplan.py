@@ -281,6 +281,18 @@ class DestinationDiscovery(CalendarFixture):
             self.assertEqual(plans._metadata_native.call_count, 3, "too old even for a screen")
         spawn.assert_not_called()
 
+    def test_the_settings_card_never_opens_on_an_old_failure(self):
+        from server import executive
+        working = plans._metadata_native.return_value
+        plans._metadata_native.side_effect = RuntimeError("not authorized")
+        self.assertIn("not authorized", plans.destinations()["error"])
+        self.age(plans.DESTINATION_FRESH_S + 1)
+        plans._metadata_native.side_effect = None
+        plans._metadata_native.return_value = working
+        with mock.patch.object(plans, "_spawn"):
+            self.assertIn("not authorized", plans.destinations(stale_ok=True)["error"])
+            self.assertTrue(executive.settings_view()["calendar"]["destinations"]["available"])
+
     def test_a_slow_calendar_read_holds_up_nobody_who_has_a_list(self):
         plans.destinations()
         self.age(plans.DESTINATION_FRESH_S + 1)

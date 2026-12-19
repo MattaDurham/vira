@@ -22,8 +22,12 @@ CACHE = Path(__file__).resolve().parent.parent / "data" / "photo-cache"
 # run to about 600 px a side and the largest avatar is 64 px, so a list of
 # people held over 100 MB of decoded pictures. World keeps the full photo,
 # because it zooms in. 256 covers 64 px on a 3x screen with room to spare.
-SMALL = CACHE / "small"
 SMALL_PX = 256
+
+
+def _small(full):
+    return CACHE / "small" / full.name
+
 
 # how often the watcher re-stats the AddressBook stores for changes
 RESCAN_S = 600
@@ -71,13 +75,13 @@ def _write_small(src):
     """Keep SMALL's copy of one photo in step with it. A photo that is
     already small, or a machine without sips, has no copy and the full
     photo is served. Runs in the index build, never in a request."""
-    out = SMALL / src.name
+    out = _small(src)
     if out.exists() and out.stat().st_mtime >= src.stat().st_mtime:
         return
     out.unlink(missing_ok=True)           # never outlive the photo it was made from
     if not settings.IS_MAC or not shutil.which("sips") or _longest_side(src) <= SMALL_PX:
         return
-    SMALL.mkdir(parents=True, exist_ok=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.stem + ".tmp.jpg")
     res = subprocess.run(["sips", "-Z", str(SMALL_PX), str(src), "--out", str(tmp)],
                          capture_output=True, text=True, encoding="utf-8", timeout=30)
@@ -184,7 +188,7 @@ def photo_path(pid, small=False):
         if not full.exists():
             return None
     if small:
-        copy = SMALL / full.name
+        copy = _small(full)
         try:
             if copy.stat().st_mtime >= full.stat().st_mtime:
                 return copy

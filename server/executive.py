@@ -470,16 +470,18 @@ def _calendar_drafts(only=None):
         return {"drafts": [], "error": f"Calendar drafts need repair ({type(exc).__name__})."}
 
 
-def _calendar_destinations():
+def _calendar_destinations(stale_ok=False):
     from . import calendarplan
     try:
-        return calendarplan.destinations(stale_ok=True)
+        return calendarplan.destinations(stale_ok=stale_ok)
     except Exception:
         return {"available": False, "calendars": [], "selected": None,
                 "error": "Calendar selection could not be checked."}
 
 
 def settings_view():
+    """The Config card asks once and does not poll, so it waits for a current
+    calendar list instead of showing an ageing one it would never correct."""
     return {"settings": config(), "fixture": settings.fixture_mode(),
             "calendar": {"destinations": _calendar_destinations()}}
 
@@ -528,7 +530,7 @@ def status(source_items=()):
             row["resources_note"] = "Source links could not be loaded. Your commitment is still saved."
     contact = _contact_status()
     calendar = _calendar_drafts()
-    calendar["destinations"] = _calendar_destinations()
+    calendar["destinations"] = _calendar_destinations(stale_ok=True)
     notices = []
     if not contact.get("mail_body_index"):
         notices.append("Email body indexing is off; full email history and sent replies are not covered.")

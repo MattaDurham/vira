@@ -8,6 +8,19 @@ Since 2026-08-27 every branch lands through a [pull request](https://github.com/
 
 ### Fixed
 
+- Attention and the assistant no longer stall the server. Building the
+  calendar drafts read the settings file about six times per draft and
+  waited on Calendar.app inside a shared lock; both are now read once, and
+  an ageing calendar list is refreshed in the background. Attention reads
+  only the rows it shows.
+- Phones and tablets receive text compressed (`server/compress.py`), about a
+  quarter of the bytes. A browser on the same machine is served as before.
+- Pages no longer ask about a queued restart every two seconds; the live
+  stream tells them.
+- The assistant status, the Reader's capture feed and the Fleet repository
+  frame leave out fields no screen reads, and list avatars load a 256 px
+  copy of the contact photo.
+
 - Vault search (Find, the chat's vault tools) answers in well under a
   second across several vaults instead of timing out. Each vault gets a
   fair share of the 5-second limit, so a slow one cannot use up the time

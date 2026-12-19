@@ -19,7 +19,6 @@ class SmallPhotoTests(unittest.TestCase):
         self.full.write_bytes(b"full photo")
         self.small = self.cache / "small" / "p_test.jpg"
         for patch in (mock.patch.object(photos, "CACHE", self.cache),
-                      mock.patch.object(photos, "SMALL", self.cache / "small"),
                       mock.patch.object(photos, "_index", {"p_test": self.full}),
                       mock.patch.object(photos.settings, "fixture_mode", return_value=False),
                       mock.patch.object(photos.settings, "IS_MAC", True),
