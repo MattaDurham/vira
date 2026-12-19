@@ -197,12 +197,46 @@
     return R3;
   }
 
+  // An iPad gives the 3D view back once World has been out of sight for a
+  // minute: its drawing memory is what makes Safari reload the whole page. The
+  // graph, the selection, the filters and the saved camera all stay in S, so
+  // coming back redraws the same view without asking the server.
+  const REST_MS = 60000;
+  let rested = false, restT = 0;
+
+  function rest3D() {
+    clearTimeout(restT);
+    if (!window.VIRA_TOUCH_TABLET) return;
+    restT = setTimeout(() => {
+      if (S.visible || !R3) return;
+      if (S.loading) { rest3D(); return; }
+      rested = true;
+      R3.dispose();
+      R3 = null;
+      window.__network3d = null;
+      S.imgs.clear();
+    }, REST_MS);
+  }
+
+  function revive3D() {
+    rested = false;
+    S.loading = ensure3D().then((r) => {
+      if (!r) { resize(); draw(); return true; }
+      r.setGraph();
+      r.setRunning(!!S.visible && !document.hidden);
+      loadFaces();
+      return true;
+    }).finally(() => { S.loading = null; });
+    return S.loading;
+  }
+
   // ---------- data ----------
 
   // Library and the stage observer often arrive together. Share the load
   // and go straight to the requested slice, even on a cold vault scan.
   function atlasLoad(force) {
     if (S.loading) return S.loading;
+    if (rested && !force) return revive3D();
     if (S.graph && !force && S.graph.generated === S.loadedGen) {
       resize(); wake(); return;
     }
@@ -3389,6 +3423,8 @@
     for (const en of entries) {
       S.visible = en.isIntersecting;
       if (S.visible) {
+        clearTimeout(restT);
+        if (rested) { revive3D(); continue; }
         // covers entry paths that ran before this script loaded (the
         // #atlas deep link / restored window state at boot)
         if (!S.graph) atlasLoad();
@@ -3400,6 +3436,7 @@
         if (R3) R3.setRunning(false);
         S.running = false;
         cancelAnimationFrame(S.raf);
+        rest3D();
       }
     }
   });
