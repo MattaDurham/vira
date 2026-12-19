@@ -10265,6 +10265,7 @@ function createJobTerm(jid, refs) {
     wasStuck: false,     // was a card/park already on screen last poll?
     carry: "",           // transcripts of the runs this conversation left
     lastOutput: "",      // this run's transcript, folded into carry on resume
+    drawnText: null, drawnLanes: "", drawnLine: null,   // what is on screen now
     schedule() {
       if (this.busy) { this.queued = true; return; }
       this.busy = true;
@@ -10329,8 +10330,6 @@ function createJobTerm(jid, refs) {
         : replying ? "done"
         : j.status === "running" ? "run" : (j.status || ""));
       const modelLbl = sessionModelLabel(j);
-      r.statusbar.innerHTML = "";
-      r.statusbar.appendChild(el("span", "cc-chev", "»"));
       const modeLbl = j.publish_plan ? "plan" : (j.mode || "run");
       // the title-bar wordmark names the engine that is actually answering
       const brandEl = r.statusbar.closest(".term-window")
@@ -10341,11 +10340,15 @@ function createJobTerm(jid, refs) {
         + providerBadge(j).auth + " · " + modeLbl;
       if (j.session_id) line += " · session " + j.session_id.slice(0, 8);
       if (j.live === false) line += " · from the ledger";
-      r.statusbar.appendChild(document.createTextNode(line));
+      if (line !== this.drawnLine) {
+        this.drawnLine = line;
+        r.statusbar.innerHTML = "";
+        r.statusbar.appendChild(el("span", "cc-chev", "»"));
+        r.statusbar.appendChild(document.createTextNode(line));
+      }
       const scroller = r.scroller;
       const atBottom = scroller.scrollHeight - scroller.scrollTop
         - scroller.clientHeight < 60;
-      r.output.innerHTML = "";
       // `carry` is the transcript of the runs this conversation already
       // passed through. The SERVER keeps one transcript per job on purpose
       // — a shared one would make "which run wrote this line" unanswerable
@@ -10354,13 +10357,23 @@ function createJobTerm(jid, refs) {
       // with a few lines, which reads as having lost the work.
       this.lastOutput = j.output || "";
       const out = ((this.carry || "") + (j.output || "")).replace(/\n+$/, "");
-      if (out.trim()) {
-        const lanes = agentLaneIndex(j.agents);
-        out.split("\n").forEach((ln) =>
+      // Redrawn only when a line or a lane colour changes: a parked session
+      // polls for hours, and a rebuild costs the owner their selection.
+      const lanes = agentLaneIndex(j.agents);
+      const laneKey = JSON.stringify([...lanes.keys()]);
+      let cursor = r.output.lastElementChild;
+      if (!cursor?.classList.contains("term-cursor")) cursor = null;
+      if (out !== this.drawnText || laneKey !== this.drawnLanes) {
+        this.drawnText = out;
+        this.drawnLanes = laneKey;
+        cursor = null;
+        r.output.innerHTML = "";
+        if (out.trim()) out.split("\n").forEach((ln) =>
           r.output.appendChild(renderTermLine(ln, lanes)));
       }
-      if (j.status === "running" && !waiting && !replying)
-        r.output.appendChild(el("span", "term-cursor"));
+      const typing = j.status === "running" && !waiting && !replying;
+      if (typing && !cursor) r.output.appendChild(el("span", "term-cursor"));
+      else if (!typing && cursor) cursor.remove();
       this.renderPending(j);
       this.composeState(j);
       // Follow the tail while the owner is already at the bottom, and jump
