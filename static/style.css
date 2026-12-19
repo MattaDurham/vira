@@ -421,7 +421,8 @@ h2 { font-size: 20px; font-weight: 500; letter-spacing: -0.01em; }
 }
 .search:focus { border-color: var(--accent); }
 
-.person-row { display: flex; gap: 12px; align-items: center; }
+.person-row { display: flex; gap: 12px; align-items: center;
+  content-visibility: auto; contain-intrinsic-size: auto 68px; }
 .person-meta { flex: 1; min-width: 0; }
 .person-name { font-weight: 500; font-size: 15px; }
 .person-sub { font-size: 12px; color: var(--text-faint); margin-top: 2px; }
@@ -5519,7 +5520,7 @@ body.run-focus-active { overflow: hidden; }
   width: 6px; height: 6px; border-radius: 50%;
   background: var(--accent); animation: cir-pulse 1.1s linear infinite;
 }
-@keyframes cir-pulse { from { left: 0; opacity: 1; } to { left: 22px; opacity: 0.2; } }
+@keyframes cir-pulse { from { transform: none; opacity: 1; } to { transform: translateX(22px); opacity: 0.2; } }
 @media (prefers-reduced-motion: reduce) { .cir-wire.live::after { animation: none; } }
 .cir-chip {
   display: inline-flex; align-items: center; gap: 7px;

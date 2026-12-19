@@ -1002,9 +1002,10 @@ async function loadPeople(q) {
   const { people } = await api("/api/people?" + params.toString());
   if (!q && people.length >= peopleCache.length) peopleCache = people;
   const list = $("#people-list");
-  list.innerHTML = "";
+  const rows = document.createDocumentFragment();
   people.forEach((p) => {
     const card = el("div", "card person-row");
+    card._pid = p.id;
     card.appendChild(avatarNode(p.id, p.name, true, p.has_photo));
     const meta = el("div", "person-meta");
     meta.appendChild(el("div", "person-name", p.name));
@@ -1015,10 +1016,14 @@ async function loadPeople(q) {
     meta.appendChild(el("div", "person-sub", bits.join(" · ")));
     card.appendChild(meta);
     if (p.has_profile) card.appendChild(el("span", "badge hot", "profile"));
-    card.addEventListener("click", () => openPerson(p.id));
-    list.appendChild(card);
+    rows.appendChild(card);
   });
+  list.replaceChildren(rows);
 }
+$("#people-list")?.addEventListener("click", (e) => {
+  const row = e.target.closest(".person-row");
+  if (row) openPerson(row._pid);
+});
 
 // ---------- the contact card: the top pane of every CRM person ----------
 // A real contact record rather than a derived caption. Every value is
@@ -5475,7 +5480,43 @@ function syncIdeaLive() {
     + "|" + [...ideaLaunching.keys()].sort().join(",");
   if (key === ideaLiveKey) return;
   ideaLiveKey = key;
-  renderIdeas();
+  // Session state never moves a row (sortedIdeas), so only the rows whose
+  // banner moved are swapped. A row that is not drawn (filtered out, in a
+  // closed group, being edited) is drawn from its current state when it is.
+  const list = $("#ideas-list");
+  if (!list) return;
+  const byId = new Map(ideasCache.map((it) => [it.id, it]));
+  list.querySelectorAll(".idea[data-idea-id]").forEach((old) => {
+    const it = byId.get(old.dataset.ideaId);
+    if (!it || old._banner === ideaBannerKey(it)) return;
+    old.replaceWith(queueIdeaRow(it));
+  });
+}
+
+// Everything ideaSessionBanner shows, including the minutes it counts.
+function ideaBannerKey(it) {
+  const job = ideaLiveJob(it.id), launch = ideaLaunching.get(it.id);
+  if (!job && !launch) return "";
+  return (job?.id || launch.jid || "") + "|" + ideaSessionBanner(it).textContent
+    + "|" + (job ? jobPhase(job) : "");
+}
+
+// The queue's rows are kept between draws, keyed by the idea object its
+// buttons act on and by everything the row shows, so a pause while typing
+// in the search box puts rows back instead of building thousands of nodes.
+const ideaRowsDrawn = new WeakMap();   // idea -> { key, row }
+function queueIdeaRow(it) {
+  const banner = ideaBannerKey(it);
+  // _hay is the search box's own cache on the idea, not something shown.
+  const key = JSON.stringify([{ ...it, _hay: undefined }, banner, projectsCache, IDEA_AXES,
+    ideaTagList(it).map(([ax, t]) => ideaTagFilter.includes(ax + ":" + t)),
+    it.updated ? fmtTime(it.updated) : ""]);
+  const had = ideaRowsDrawn.get(it);
+  if (had && had.key === key) return had.row;
+  const row = ideaRow(it);
+  row._banner = banner;
+  ideaRowsDrawn.set(it, { key, row });
+  return row;
 }
 
 function ideaRow(it) {
@@ -5805,6 +5846,7 @@ function revealIdea(id) {
 // An idea card's History: the idea's own lane over a month and its whole
 // trail oldest-first, with a merges-only switch (static/history.js).
 function toggleIdeaHistory(box, it, btn) {
+  ideaRowsDrawn.delete(it);   // an opened panel closes on the next draw
   const open = box.querySelector(".idea-history");
   if (open) { open.remove(); btn.classList.remove("on"); return; }
   if (!window.ViraHistory) { toast("History did not load"); return; }
@@ -5815,6 +5857,7 @@ function toggleIdeaHistory(box, it, btn) {
 }
 
 async function toggleSimilar(box, it, btn) {
+  ideaRowsDrawn.delete(it);
   const open = box.querySelector(".idea-similar");
   if (open) { open.remove(); btn.classList.remove("on"); return; }
   btn.classList.add("on");
@@ -6119,7 +6162,7 @@ function renderQueue() {
     back.addEventListener("click", () => setIdeaFiled(false));
     head.appendChild(back);
     list.appendChild(head);
-    renderFiled(list, filed);
+    renderFiled(list, filed, queueIdeaRow);
     return;
   }
   renderIdeaCount(scoped.length, notes.length);
@@ -6146,7 +6189,7 @@ function renderQueue() {
                          created: i.created, updated: i.updated });
   const merged = scoped.map(wrap).concat(notes);
   const node = (w) => w.kind === "note"
-    ? queueNoteRow(w.e, w.u) : ideaRow(w.it);
+    ? queueNoteRow(w.e, w.u) : queueIdeaRow(w.it);
   if (ideaSort === "theme" || ideaSort === "module") {
     renderIdeasByTag(list, merged, ideaSort, node);
     appendFiledPointer(list, filed);
@@ -6168,7 +6211,7 @@ function renderQueue() {
   if (proposed.length) {
     list.appendChild(el("div", "ideas-sub proposed",
       `Proposed by Vira — awaiting your call (${proposed.length})`));
-    proposed.forEach((it) => list.appendChild(ideaRow(it)));
+    proposed.forEach((it) => list.appendChild(queueIdeaRow(it)));
   }
   active.forEach((w) => list.appendChild(node(w)));
   appendFiledPointer(list, filed);
@@ -11306,7 +11349,7 @@ function jobHistRow(r) {
 // rereading — nothing shipped from them. Done work is chronicled under
 // Shipped and folds away here, named, so it is clear it is filed elsewhere
 // rather than missing.
-function renderFiled(host, pool = ideasCache) {
+function renderFiled(host, pool = ideasCache, row = ideaRow) {
   const byUpdated = (a, b) => ideaTs(b.updated) - ideaTs(a.updated);
   const of = (s) => pool.filter((i) => i.status === s).sort(byUpdated);
   const deferred = of("deferred"), dropped = of("dropped"), done = of("done");
@@ -11326,7 +11369,7 @@ function renderFiled(host, pool = ideasCache) {
   const section = (title, rows) => {
     if (!rows.length) return;
     host.appendChild(el("div", "ideas-sub", `${title} (${rows.length})`));
-    rows.forEach((it) => host.appendChild(ideaRow(it)));
+    rows.forEach((it) => host.appendChild(row(it)));
   };
   section("Deferred — set aside for later", deferred);
   section("Dropped", dropped);
@@ -11352,7 +11395,7 @@ function renderFiled(host, pool = ideasCache) {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
   });
   host.appendChild(foldHead);
-  if (openFold) done.forEach((it) => host.appendChild(ideaRow(it)));
+  if (openFold) done.forEach((it) => host.appendChild(row(it)));
 }
 
 // ---------- Record > Rules — the lesson-recurrence counter ----------
@@ -26190,10 +26233,12 @@ function bsOnScroll() {
   const line = br.top + br.height * 0.55;
   const tr = tl.getBoundingClientRect();
   const fill = tl.querySelector(".bs-spine-fill");
+  // Every rect is read before anything is written, so one scroll step
+  // measures the page once.
+  const days = [...tl.querySelectorAll(".bs-day")]
+    .map((d) => [d, d.getBoundingClientRect().top < line]);
   if (fill) fill.style.height = Math.max(0, Math.min(tr.height, line - tr.top)) + "px";
-  tl.querySelectorAll(".bs-day").forEach((d) => {
-    d.classList.toggle("lit", d.getBoundingClientRect().top < line);
-  });
+  days.forEach(([d, lit]) => d.classList.toggle("lit", lit));
 }
 
 // Hand the story off to the Reader's library view, filtered to this module's
