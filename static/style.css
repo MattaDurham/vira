@@ -422,7 +422,7 @@ h2 { font-size: 20px; font-weight: 500; letter-spacing: -0.01em; }
 .search:focus { border-color: var(--accent); }
 
 .person-row { display: flex; gap: 12px; align-items: center;
-  content-visibility: auto; contain-intrinsic-size: auto 68px; }
+  content-visibility: auto; contain-intrinsic-size: auto 42px; }
 .person-meta { flex: 1; min-width: 0; }
 .person-name { font-weight: 500; font-size: 15px; }
 .person-sub { font-size: 12px; color: var(--text-faint); margin-top: 2px; }

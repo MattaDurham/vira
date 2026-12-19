@@ -44,7 +44,7 @@ summary.assistant-head::-webkit-details-marker { display: none; }
    skipped card clips at its own edge, so a focused card is never skipped
    and keeps its whole focus ring. */
 .assistant-fold:not(.assistant-laid-out) .assistant-section .assistant-item:not(:focus-within) {
-  content-visibility: auto; contain-intrinsic-size: auto 140px;
+  content-visibility: auto; contain-intrinsic-size: auto 165px;
 }
 .assistant-item-meta { font-size: 11px; color: var(--text-faint); }
 .assistant-item h5 { margin: 6px 0; font-size: 14px; line-height: 1.4; font-weight: 500; }
