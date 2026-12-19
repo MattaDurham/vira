@@ -22118,12 +22118,54 @@ const DESKTOP_MQ = window.matchMedia("(min-width: 1100px)");
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const isDesktop = DESKTOP_MQ.matches;
 DESKTOP_MQ.addEventListener("change", () => {
+  // An iPad never reloads for being turned: index.html holds its layout
+  if (window.VIRA_TOUCH_TABLET) return;
   // A running world can resize in place. Preserve its camera, route and
   // unsaved studio work across fullscreen and preview layout changes.
   const world = $("#lands-stage");
   if (world?.dataset.ready && world.getClientRects().length) return;
   location.reload();
 });
+
+// The iPad keeps the layout it opened in (see touch-layout in index.html).
+// This only offers the other one; nothing changes until it is pressed. The
+// offer stays while the layout on screen does not fit, and shows once, for a
+// few seconds, when the other layout would merely suit the screen better.
+const TOUCH_NARROW = 700, TOUCH_OFFER_MS = 9000;
+let touchOfferSeen = false, touchOfferFor = "", touchOfferTimer = 0;
+
+function touchLayoutOffer({ mode, held, real }) {
+  const desk = mode === "desk";
+  const suits = (real >= 1100) === desk;
+  const reason = !held ? "lost" : desk && real < TOUCH_NARROW ? "narrow"
+    : suits ? "" : "turned";
+  if (reason === touchOfferFor) return;        // same answer as last time
+  touchOfferFor = reason;
+  clearTimeout(touchOfferTimer);
+  $("#touch-layout-offer")?.remove();
+  if (!reason || (reason === "turned" && touchOfferSeen)) return;
+  if (reason === "turned") touchOfferSeen = true;
+  const bar = el("div", "touch-layout-offer");
+  bar.id = "touch-layout-offer";
+  bar.setAttribute("role", "status");
+  const other = desk ? "phone layout" : "desk";
+  bar.appendChild(el("span", "", {
+    lost: "Safari could not keep the " + (desk ? "desk" : "phone layout") + " at this size.",
+    narrow: "This window is narrow for the desk.",
+    turned: desk ? "Still showing the desk." : "There is room for the desk now.",
+  }[reason] + " Switching reloads Vira."));
+  const go = el("button", "btn small primary", "Switch to the " + other);
+  go.addEventListener("click", () => window.ViraTouchLayout.switchLayout());
+  const no = el("button", "btn small", "Not now");
+  no.addEventListener("click", () => bar.remove());
+  bar.append(go, no);
+  document.body.appendChild(bar);
+  if (reason === "turned") touchOfferTimer = setTimeout(() => bar.remove(), TOUCH_OFFER_MS);
+}
+if (window.ViraTouchLayout) {
+  window.ViraTouchLayout.watch(touchLayoutOffer);
+  window.ViraTouchLayout.built(isDesktop);
+}
 
 // ---------- applications (the job-application front door) ----------
 // Roles come from the careers-teardown corpora (fit-scored); star/comment/
