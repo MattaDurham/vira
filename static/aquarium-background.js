@@ -26,6 +26,9 @@ export function create({node,specimens=false,styleHost,canInteract,onMessage,loo
   // paintable and cover its startup document with the desktop's static plate.
   const cover=document.createElement('div');cover.className='aquarium-background-cover';
   cover.setAttribute('aria-hidden','true');cover.style.backgroundImage='inherit';
+  // The opaque tank covers the desk's still photo, which decodes to about
+  // 33 MB, so the photo is let go while the tank runs and put back when it ends.
+  const still=node.style.backgroundImage;
   let closed=false,ready=false,configurable=false,attention=false;
   let requestedMotion=motion===true,currentLook=look==='wireframe'?'wireframe':'natural';
   // Shader compilation may wait for animation callbacks, which browsers
@@ -81,7 +84,7 @@ export function create({node,specimens=false,styleHost,canInteract,onMessage,loo
     if(!data||typeof data!=='object'||Array.isArray(data)||data.type!=='vira-aquarium')return;
     if(data.action==='ready'){
       if(ready)return;
-      ready=true;stopDeadline();cover.remove();dispose.message='';configure();onMessage?.('');
+      ready=true;stopDeadline();cover.remove();node.style.backgroundImage='none';dispose.message='';configure();onMessage?.('');
     }else if(data.action==='progress'&&!ready&&typeof data.stage==='string'&&Object.hasOwn(stages,data.stage)&&
       ['unknown','webgpu','webgl2'].includes(data.engine)&&typeof data.hidden==='boolean'){
       // Once the child listener is installed it can queue the saved look
@@ -105,11 +108,13 @@ export function create({node,specimens=false,styleHost,canInteract,onMessage,loo
   const dispose=()=>{
     if(closed)return;
     clear();clearStyle?.();closed=true;stopDeadline();
+    if(ready)node.style.backgroundImage=still;
     window.removeEventListener('message',receive);window.removeEventListener('blur',clear);
     document.removeEventListener('visibilitychange',visibility);document.removeEventListener('pointermove',pointer);
     document.removeEventListener('pointerleave',clear);document.removeEventListener('click',tap);
     frame.removeEventListener('error',failedNavigation);frame.remove();cover.remove();
   };
+  dispose.covering=()=>ready&&!closed;
   dispose.contextControls=()=>!closed&&contextControls?.();
   dispose.motion=enabled=>{if(closed||typeof enabled!=='boolean')return;requestedMotion=enabled;configure();};
   dispose.look=value=>{if(closed||!['natural','wireframe'].includes(value))return;currentLook=value;configure();};

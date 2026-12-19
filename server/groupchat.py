@@ -233,7 +233,8 @@ def _member_dossiers(participants):
             from . import photos
             prof = c["profiles"].get(pid) or {}
             master = c["master"].get(pid) or {}
-            m["has_photo"] = bool(photos.photo_path(pid))
+            m["photo_v"] = photos.version(pid)
+            m["has_photo"] = bool(m["photo_v"])
             m["relationship"] = (prof.get("relationship_class")
                                  or master.get("relationship") or None)
             m["title"] = (master.get("title") or "")[:60] or None

@@ -112,6 +112,9 @@ const frame = () => { clock += 40; const work = [...frames.values()]; frames.cle
     write: (key, value) => { assert.equal(key, "vira-background"); stored = { ...value }; },
     constellation: () => { constellations++; return () => { stops++; }; } });
   assert.equal(constellations, 1); assert.equal(pendingImages.size, 0);
+  const pictures = () => panel().querySelectorAll("img");
+  assert.equal(pictures().length, 5);
+  assert.ok(pictures().every(img => img.src === undefined), "a closed picker downloads no pictures");
   scene("koi"); scene("redwoods");
   assert.equal(stops, 1);
   resolve("open-water.svg"); resolve("kohaku.webp"); resolve("ogon.webp");
@@ -244,6 +247,10 @@ const frame = () => { clock += 40; const work = [...frames.values()]; frames.cle
   motion.emit("click");assert.equal(aquariumEngine.moves.at(-1),true);
   reduced.matches=true;reduced.emit("change");assert.equal(aquariumEngine.moves.at(-1),false);
   reduced.matches=false;reduced.emit("change");assert.equal(aquariumEngine.moves.at(-1),true);
+  host().style.backgroundImage="none";aquariumEngine.covering=()=>true;aquariumOptions.onMessage("");
+  assert.equal(host().style.backgroundImage,"none","a running tank does not fetch its photo back");
+  aquariumEngine.covering=()=>false;aquariumOptions.onMessage("Aquarium unavailable");
+  assert.match(host().style.backgroundImage,/aquarium-wireframe-deep.webp/,"a tank that ended shows the current photo");
   aquariumOptions.onMessage("");assert.match(panel().querySelector(".background-status").textContent,/tap the glass/);
   panel().querySelector(".background-explore").emit("click");assert.equal(aquariumEngine.explored,true);
   const aquariumRange=panel().querySelector("input");aquariumRange.value="42";aquariumRange.emit("input");
@@ -266,5 +273,13 @@ const frame = () => { clock += 40; const work = [...frames.values()]; frames.cle
   motion.emit("click");assert.equal(aquariumEngine.moves.at(-1),true);
   scene("none");assert.equal(aquariumRetired,2);
   assert.equal(panel().querySelector(".background-skull").hidden,true);
+  assert.ok(pictures().every(img => img.src === undefined), "still closed, still nothing downloaded");
+  trigger.getBoundingClientRect = () => ({ width: 0, height: 0 });
+  trigger.emit("click");
+  assert.deepEqual(pictures().map(img => img.src.split("/").pop()),
+    ["aquarium-specimens.webp", "aquarium-wireframe-deep.webp", "open-water-thumbnail.svg", "redwoods.jpg", "aurora.jpg"]);
+  scene("aquarium"); habitat.value = "midnight"; habitat.emit("change");
+  assert.match(pictures()[1].src, /aquarium-wireframe-midnight.webp/, "an open picker keeps up with the choice");
+  scene("none"); await flush();
   console.log("Scene races, cleanup, pause/resume, reduced motion, Aquarium persistence and live style continuity pass.");
 })().catch(error => { console.error(error); process.exitCode = 1; });

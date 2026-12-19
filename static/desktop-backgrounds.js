@@ -25,6 +25,11 @@
   let message = "", initialized = false;
   const images = new Map();
   const asset = name => name.startsWith("/") ? name : "/backgrounds/" + name;
+  // The picker's pictures are about 1 MB, so they wait until it first opens.
+  let pictures = false;
+  const picture = (img, name) => {
+    if (pictures) img.src = asset(name); else img.dataset.src = asset(name);
+  };
   function load(name) {
     if (!images.has(name)) images.set(name, new Promise((resolve, reject) => {
       const image = new Image();
@@ -101,12 +106,12 @@
     panel.querySelector(".background-habitat-setting").hidden=prefs.scene!=="aquarium";
     const habitat=panel.querySelector(".background-habitat-select");
     habitat.value=prefs.habitat;habitat.disabled=!stop.habitat;
-    panel.querySelector('[data-scene="aquarium"]').querySelector("img").src=asset(aquariumPoster());
-    if(host&&prefs.scene==="aquarium")host.style.backgroundImage=`url("${asset(aquariumPoster())}")`;
+    picture(panel.querySelector('[data-scene="aquarium"]').querySelector("img"),aquariumPoster());
+    if(host&&prefs.scene==="aquarium"&&!stop.covering?.())host.style.backgroundImage=`url("${asset(aquariumPoster())}")`;
     const explore=panel.querySelector(".background-explore");explore.hidden=!fishScene&&prefs.scene!=="specimens";
     explore.textContent=prefs.scene==="specimens"?"Open full screen":prefs.scene==="aquarium"?"Open aquarium study":"Look around";
     explore.disabled=!stop.explore;
-    panel.querySelector('[data-scene="koi"]').querySelector("img").src = asset("open-water-thumbnail.svg");
+    picture(panel.querySelector('[data-scene="koi"]').querySelector("img"), "open-water-thumbnail.svg");
     panel.querySelector(".background-status").textContent = message ||
       (reduced.matches ? "Still scene: your system prefers reduced motion."
         : stillHere() ? "Still on this iPad, so the desk stays quick. Your other screens are unchanged."
@@ -704,7 +709,7 @@
     for (const s of SCENES) {
       const b = document.createElement("button");
       b.className = "background-choice"; b.dataset.scene = s.id;
-      const img = document.createElement("img"); img.src = asset(s.image); img.alt = "";
+      const img = document.createElement("img"); picture(img, s.image); img.alt = "";
       img.loading = "lazy"; img.decoding = "async";
       const title = document.createElement("strong"); title.textContent = s.name;
       const detail = document.createElement("span"); detail.textContent = s.detail;
@@ -751,6 +756,10 @@
       panel.style.maxHeight = (vh - top - 18) + "px";   // scrolls inside, never off-screen
     }
     function show() {
+      if (!pictures) {
+        pictures = true;
+        panel.querySelectorAll("img").forEach(img => { img.src = img.dataset.src; });
+      }
       panel.hidden = false; trigger.setAttribute("aria-expanded", "true"); place();
       status(); panel.querySelector(`[data-scene="${prefs.scene}"]`).focus();
     }

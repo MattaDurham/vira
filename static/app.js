@@ -418,12 +418,14 @@ const initials = (name) =>
 // openApp(id) activates the chosen view. See the launchpad section below.
 
 // ---------- avatar ----------
-function avatarNode(personId, name, known = true, hasPhoto = true) {
+// photoV is the photo_v the person's list carried: with it the browser keeps
+// the picture until the photo changes, without it every load asks again.
+function avatarNode(personId, name, known = true, hasPhoto = true, photoV = "") {
   const a = el("div", "avatar" + (known ? "" : " unknown"));
   if (personId && hasPhoto) {
     const img = document.createElement("img");
     img.loading = "lazy"; // the A-Z list is the full registry
-    img.src = "/api/photo/" + personId + "?s=256";
+    img.src = "/api/photo/" + personId + "?s=256" + (photoV ? "&v=" + photoV : "");
     img.alt = "";
     img.onerror = () => { img.remove(); a.textContent = initials(name); };
     a.appendChild(img);
@@ -617,7 +619,7 @@ function feedCard(it) {
   card.dataset.pid = it.person_id || "";
   card.dataset.pname = it.person_name || it.handle || "";
   const av = el("div", "feed-av");
-  av.appendChild(avatarNode(it.person_id, it.person_name || it.handle, it.known, it.has_photo));
+  av.appendChild(avatarNode(it.person_id, it.person_name || it.handle, it.known, it.has_photo, it.photo_v));
   if (!it.read) av.appendChild(el("span", "unread-dot"));
   card.appendChild(av);
   const main = el("div", "feed-main");
@@ -1005,7 +1007,7 @@ async function loadPeople(q) {
   list.innerHTML = "";
   people.forEach((p) => {
     const card = el("div", "card person-row");
-    card.appendChild(avatarNode(p.id, p.name, true, p.has_photo));
+    card.appendChild(avatarNode(p.id, p.name, true, p.has_photo, p.photo_v));
     const meta = el("div", "person-meta");
     meta.appendChild(el("div", "person-name", p.name));
     const bits = [];
@@ -1295,7 +1297,7 @@ function makeContactCard(pid, card, ctx) {
 
     const top = el("div", "ccard-top");
     top.appendChild(avatarNode(pid, fieldOf("display_name").value,
-                               true, ctx.hasPhoto));
+                               true, ctx.hasPhoto, ctx.photoV));
     const idb = el("div", "ccard-id");
     const nameEl = el("div", "ccard-name",
                       fieldOf("display_name").value || "Unnamed contact");
@@ -1570,6 +1572,7 @@ async function openPerson(pid) {
   let personEmail = cardPrimary(d.card, "email");
   const card = makeContactCard(pid, d.card, {
     hasPhoto: d.has_photo,
+    photoV: d.photo_v,
     onDirty: (isDirty) => panel.classList.toggle("card-dirty", isDirty),
     onSaved: (res) => {
       const name = (res.card.fields.find((f) => f.key === "display_name")
@@ -3925,11 +3928,16 @@ function looksLikeQuestion(q) {
       .test(w[0] || "");
 }
 
+// One read however many places ask at once: the desk opens Find and then
+// boot draws it, in the same instant.
+let findStatusRead = null;
 async function loadFindStatus() {
-  const line = $("#find-status");
-  if (!line) return;
+  if (!$("#find-status")) return;
   try {
-    const s = await api("/api/find/status");
+    findStatusRead ||= api("/api/find/status").finally(() => { findStatusRead = null; });
+    const s = await findStatusRead;
+    const line = $("#find-status");
+    if (!line) return;
     const bits = [];
     if (s.notes?.notes) bits.push(`${s.notes.notes.toLocaleString()} notes`);
     // the media index counts by kind, not as one total
@@ -4871,7 +4879,7 @@ async function openGroupChat(ref) {
   const hero = el("div", "gp-hero");
   const avs = el("div", "gp-avs");
   g.participants.slice(0, 8).forEach((p) =>
-    avs.appendChild(avatarNode(p.person_id, p.name, p.known, p.has_photo)));
+    avs.appendChild(avatarNode(p.person_id, p.name, p.known, p.has_photo, p.photo_v)));
   hero.appendChild(avs);
   const heroMeta = el("div", "gp-hero-meta");
   const bits = [(g.participants.length + 1) + " people",
@@ -5059,7 +5067,7 @@ async function openGroupChat(ref) {
     .filter((a) => a.person_id).map((a) => [a.person_id, a]));
   g.participants.forEach((p) => {
     const row = el("div", "gp-mem" + (p.known ? "" : " unknown"));
-    row.appendChild(avatarNode(p.person_id, p.name, p.known, p.has_photo));
+    row.appendChild(avatarNode(p.person_id, p.name, p.known, p.has_photo, p.photo_v));
     const main = el("div", "gp-mem-main");
     main.appendChild(el("div", "gp-mem-name", p.name));
     const sub = [p.relationship,
@@ -6833,9 +6841,18 @@ function initIdeas() {
 // another round-trip.
 let journalLaneCache = null;
 
+// For opening a window only: the Queue's lane and the Journal read the same
+// list, so they share a read already on its way. A caller that has just
+// changed the journal asks for its own.
+let journalRead = null;
+function openJournalRead() {
+  journalRead ||= api("/api/brief/journal?limit=200").finally(() => { journalRead = null; });
+  return journalRead;
+}
+
 async function loadQueueLane() {
   try {
-    journalLaneCache = (await api("/api/brief/journal?limit=200")).entries || [];
+    journalLaneCache = (await openJournalRead()).entries || [];
   } catch { journalLaneCache = []; }
   renderQueueLane();
   renderIdeas();   // the notes render inside the sorted list
@@ -12671,10 +12688,10 @@ function renderJournalList(entries) {
   entries.forEach((e) => jlist.appendChild(journalNode(e)));
 }
 
-async function loadJournal() {
+async function loadJournal(opening = false) {
   const jlist = $("#journal-list");
   if (!jlist) return;
-  const j = await api("/api/brief/journal?limit=200");
+  const j = await (opening ? openJournalRead() : api("/api/brief/journal?limit=200"));
   renderJournalList(j.entries);
   if ((j.entries || []).some((e) => e.status === "pending")) pollJournal();
 }
@@ -14561,7 +14578,16 @@ function eventPrepCard(e) {
   return card;
 }
 
-async function loadBrief() {
+// `opening` shares a read already on its way, for a caller that only wants
+// the brief on screen. One that follows a change asks for its own.
+let briefRead = null;
+async function loadBrief(opening = false) {
+  if (opening && briefRead) return briefRead;
+  const read = briefRead = readBrief();
+  try { await read; } finally { if (briefRead === read) briefRead = null; }
+}
+
+async function readBrief() {
   window.ViraAssistant?.load();
   const body = $("#brief-body");
   if (!body) return;   // stale cached index.html — don't crash the script
@@ -18483,7 +18509,7 @@ function attentionTabLoad(tab) {
   if (tab === "now") {
     window.ViraAssistant?.load();
     renderAttention(); refreshAlerts();
-    if (Date.now() - briefLoadedAt > 300000) loadBrief().catch(() => {});
+    if (Date.now() - briefLoadedAt > 300000) loadBrief(true).catch(() => {});
   }
   if (tab === "decide") {
     renderAttention(); refreshAlerts(); loadReview().catch(() => {});
@@ -19049,7 +19075,7 @@ function viewLoad(id) {
   if (id === "evidence") loadEvidence().catch(() => {});
   if (id === "applications") loadApplications().catch(() => {});
   if (id === "research") window.loadResearch?.().catch(() => {});
-  if (id === "journal") loadJournal().catch(() => {});
+  if (id === "journal") loadJournal(true).catch(() => {});
   if (id === "admin") loadAdmin().catch(() => {});
   if (id === "coverage") loadCoverage().catch(() => {});
   if (id === "moments") loadMoments().catch(() => {});
@@ -19103,7 +19129,8 @@ function viewLoad(id) {
   // than an empty view. Re-probed on every open, so a module that went
   // live in another tab comes up as itself.
   if (fdGet(id)) {
-    loadFrontDoor(true).then(() => {
+    // The desk opens its windows within a moment of boot's own probe.
+    loadFrontDoor(Date.now() - fdReadAt > 2000).then(() => {
       if (fdDormant(id)) fdMount(id); else fdUnmount(id);
     }).catch(() => {});
   }
@@ -29297,11 +29324,12 @@ addEventListener("hashchange", routeHash);
 // dispatched as a live agent session; readiness comes from re-probing the
 // server, never from the run claiming success.
 let fdState = null;              // {modules:[…]} — the registry + readiness
+let fdReadAt = 0;                // when the server last answered
 let fdPoll = null;               // live poll handle while a setup runs
 
 async function loadFrontDoor(force) {
   if (fdState && !force) return fdState;
-  try { fdState = await api("/api/frontdoor"); }
+  try { fdState = await api("/api/frontdoor"); fdReadAt = Date.now(); }
   catch { fdState = { modules: [] }; }
   return fdState;
 }
@@ -29617,7 +29645,7 @@ function fdWatch() {
       if (m.ready) { fdUnmount(m.id); } else { fdMount(m.id); }
     });
     if (before !== after) {
-      readerPages = null;               // the Reader re-reads its pages
+      dropReaderPages();                // the Reader re-reads its pages
       renderLaunchpad();
       (fdState?.modules || []).forEach((m) => {
         if (m.ready && !before.includes(m.id)) {
@@ -29666,12 +29694,23 @@ const READER_KIND = {
   brief: "brief", room: "reading room", walkthrough: "walkthrough",
 };
 
+// Callers share one read. Dropping the pages also drops a read already on
+// its way, so what it brings back is never taken for the new list.
+let readerPagesRead = null;
+function dropReaderPages() { readerPages = null; readerPagesRead = null; }
+
 async function fetchReaderPages() {
   if (readerPages) return readerPages;
-  const r = await fetch("/api/reading/pages");
-  if (!r.ok) throw new Error(r.status);
-  readerPages = (await r.json()).pages || [];
-  return readerPages;
+  const read = readerPagesRead ||= (async () => {
+    const r = await fetch("/api/reading/pages");
+    if (!r.ok) throw new Error(r.status);
+    return (await r.json()).pages || [];
+  })();
+  try {
+    const pages = await read;
+    if (readerPagesRead === read) readerPages = pages;
+    return pages;
+  } finally { if (readerPagesRead === read) readerPagesRead = null; }
 }
 
 function readerShow(view) {
@@ -30829,7 +30868,7 @@ function renderReaderDefs() {
         }
       }
       // A retitle must show everywhere at once — switcher, subline, list.
-      readerPages = null;
+      dropReaderPages();
       await fetchReaderPages().catch(() => {});
       renderReaderHead();
       toast("Saved — refreshes will follow these instructions");
@@ -31170,7 +31209,7 @@ function rmRender() {
 }
 
 async function loadReader(opts = {}) {
-  if (opts.force) readerPages = null;
+  if (opts.force) dropReaderPages();
   const pages = await fetchReaderPages().catch(() => []);
 
   let data;
@@ -32843,11 +32882,11 @@ function firstRunLanding() {
 async function boot() {
   // adopt the server-side arrangement BEFORE the desktop builds its
   // windows, so a fresh origin comes up looking like live
-  await syncUiState();
   // Readiness before the first paint: the dock and the Launchpad both ask
   // fdDormant() as they build, and a late answer would draw every module
-  // as configured and then correct itself in front of the user.
-  await loadFrontDoor(true);
+  // as configured and then correct itself in front of the user. Neither read
+  // needs the other, so both go at once.
+  await Promise.all([syncUiState(), loadFrontDoor(true)]);
   // The welcome is decided BEFORE anything paints, and awaited. It used to
   // run at the tail of boot, unawaited, so a first run drew the whole desk —
   // default windows, their empty pre-setup states, the AI-down banner — and
@@ -32903,7 +32942,7 @@ async function boot() {
   if (isDesktop && layoutMode === "stage") { applyStage(false, false); raiseGrown(); }
   firstRunLanding();
   renderPeopleSort();
-  loadBrief().catch(() => {});
+  loadBrief(true).catch(() => {});
   loadFeed().catch(() => {});
   window.ViraIntake?.load();
   loadPeople().catch(() => {});
