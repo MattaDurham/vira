@@ -102,6 +102,16 @@ class Api(unittest.TestCase):
         self.get("/api/history/grid?span=week", 400)
         tm = self.get("/api/history/timemap?lane=module&since=2026-01-01")
         self.assertTrue(tm["lanes"])
+        self.assertNotIn("missed", tm)
+        # the map's gaps are exactly the grid's missed cells
+        for span in ("hour", "day"):
+            g = self.get(f"/api/history/grid?span={span}&since=2026-01-01")
+            want = [(r["id"], r["name"], c["start"], c["end"]) for r in g["rows"]
+                    for c in r["cells"] if c["outcome"] == "missed"]
+            tm = self.get(f"/api/history/timemap?since=2026-01-01&missed={span}")
+            self.assertEqual([(m["row"], m["name"], m["start"], m["end"]) for m in tm["missed"]], want)
+            self.assertTrue(want or span == "day")
+        self.get("/api/history/timemap?missed=week", 400)
         self.get("/api/history/timemap?lane=person", 400)
         f = self.get("/api/history/facets")
         self.assertEqual([s["key"] for s in f["statuses"]], list(H.STATUSES))

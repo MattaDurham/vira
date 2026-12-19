@@ -146,6 +146,7 @@ const TIMEMAP = {
       ticks: [{ id: "run:program:p1", title: "Notes capture: 3 captured", status: "Ran", trail: "trail:P1", at: iso(at(0, 1)), end: iso(at(0, 1.1)), sub: "program" }] },
   ],
 };
+TIMEMAP.missed = [{ start: iso(at(0, 3)), end: iso(at(0, 4)), name: "Notes capture", row: "program:notes" }];
 const GRID = {
   span: "hour", start: iso(add(TODAY, -6)), end: iso(NOW), revision: "r1",
   columns: [{ start: iso(at(0, 3)), end: iso(at(0, 4)), label: "03:00" }],
@@ -207,6 +208,7 @@ const FACETS = { projects: [{ key: "vira", count: 9 }, { key: "tiksi", count: 2 
 
 // ---------- the stubbed fetch: every request recorded ----------
 const calls = [];
+let longList = null;      // the live section below answers the list itself
 let actionPosts = 0;
 const reply = (status, data) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(data) });
 function fetchStub(url, opts = {}) {
@@ -234,6 +236,7 @@ function fetchStub(url, opts = {}) {
         : { groups: [{ key: "now", entries: [entry("trail:B", "Running", "History store", { at: iso(at(0, 6)) })] },
                      { key: "d", entries: [entry("trail:A", "Merged", "Newer", { at: iso(at(0, 4)) }), entry("trail:M", "Merged", "Older", { at: iso(at(1, 4)) })] }] } });
     case "/api/history":
+      if (longList && q.steps === "1") return reply(200, longList(q));
       if (q.status === "Running,Waiting on you,Not merged" && q.group === "none" && !q.since) return reply(200, PINNED);
       if (q.group === "none" && q.automations === "1") {
         // the hits query: matches by the words asked
@@ -278,8 +281,8 @@ const last = (p) => calls.filter((c) => c.path === p).at(-1);
   const packed = X.packRows([{ _a: 0, _b: 10 }, { _a: 5, _b: 8 }, { _a: 10, _b: 12 }, { _a: 6, _b: 7 }], 2);
   assert.deepEqual(plain(packed.placed.map((s) => s._r)), [0, 1, 0], "overlaps stack; a bar takes the first free row");
   assert.equal(packed.hidden, 1, "rows past the cap are counted, not dropped silently");
-  assert.equal(X.missedSlots(GRID).length, 1);
-  const days = X.dayCounts(X.prepMap(JSON.parse(JSON.stringify(TIMEMAP)), NOW), GRID, wa, wb);
+  assert.equal(X.missedSlots(TIMEMAP).length, 1);
+  const days = X.dayCounts(X.prepMap(JSON.parse(JSON.stringify(TIMEMAP)), NOW), wa, wb);
   assert.equal(days.length, 7);
   const today = days[6];
   assert.equal(today.merges, 2);
@@ -302,7 +305,8 @@ const last = (p) => calls.filter((c) => c.path === p).at(-1);
   assert.equal(tm.q.since, ymd(add(TODAY, -6)), "it opens on the week ending today");
   assert.equal(tm.q.until, ymd(TODAY));
   assert.equal(tm.q.lane, "project");
-  assert.equal(last("/api/history/grid").q.span, "hour", "the week's gaps are judged hour by hour");
+  assert.equal(tm.q.missed, "hour", "the week's gaps are judged hour by hour");
+  assert.equal(last("/api/history/grid"), undefined, "the full grid is not read while its panel is closed");
   const svg = host.querySelector(".hx-svg");
   assert.ok(svg, "the map is drawn");
   const laneKeys = svg.querySelectorAll(".hx-lane").map((g) => g.getAttribute("data-lane"));
@@ -590,6 +594,67 @@ const last = (p) => calls.filter((c) => c.path === p).at(-1);
   await new Promise((r) => setTimeout(r, 40));
   await flush();
   assert.ok(calls.filter((c) => c.path === "/api/history/timemap").length > n0, "a moved revision re-reads the map");
+
+
+  // A live re-read is quiet: rows stay up until new ones arrive, rows that
+  // read the same are left alone, and rows reached with Show more stay.
+  const all = Array.from({ length: 450 }, (_, i) => entry(`trail:n${i}`, "Ran", `Run ${i}`));
+  let gate = null;
+  longList = (q) => {
+    const from = Number(q.offset || 0), page = all.slice(from, from + Number(q.limit));
+    return { ...LIST("day"), revision: `rev-${calls.length}`, total: all.length, offset: from, limit: Number(q.limit),
+      shown: page.length, more: from + page.length < all.length,
+      groups: [{ key: "d", label: "Today", count: all.length, entries: JSON.parse(JSON.stringify(page)) }] };
+  };
+  const listOf = () => host.querySelector(".hx-list");
+  const rowsOf = () => listOf().querySelectorAll(".hx-row");
+  map.applySpec({ view: "list", group: "day", lane: "project", filters: {} }, { q: "x" });
+  await flush();
+  assert.equal(rowsOf().length, 200);
+  listOf().querySelectorAll(".hx-btn").find((n) => n.textContent === "Show more").click();
+  await flush();
+  assert.equal(rowsOf().length, 400);
+  const detailBox = host.querySelector(".hx-detail"), pinBox = host.querySelector(".hx-pinned");
+  map.pick("trail:A");
+  await flush();
+  map.refresh(); await flush();
+  const kept = rowsOf()[0], words = detailBox.children[0], pins = pinBox.children[0];
+  host.scrollTop = 333;
+  const gridReads = calls.filter((c) => c.path === "/api/history/grid").length;
+  map.refresh();
+  assert.equal(rowsOf().length, 400, "nothing is blanked while the re-read is out");
+  assert.ok(!/Reading/.test(listOf().textContent));
+  await flush();
+  assert.equal(rowsOf()[0], kept, "the same rows stay, though the revision moved");
+  assert.equal(detailBox.children[0], words, "and the open detail");
+  assert.equal(pinBox.children[0], pins, "and the pinned work");
+  assert.equal(host.scrollTop, 333);
+  assert.equal(calls.filter((c) => c.path === "/api/history/grid").length, gridReads, "the closed grid is not read");
+  assert.equal(last("/api/history/timemap").q.missed !== undefined, true);
+  all[399].status = "Failed";
+  map.refresh(); await flush();
+  assert.equal(rowsOf().length, 400);
+  assert.match(rowsOf()[399].textContent, /^Failed/, "a change far down the list is drawn");
+  all.unshift(entry("trail:new", "Running", "Just started"));
+  map.refresh(); await flush();
+  assert.match(rowsOf()[0].textContent, /Just started/);
+  DETAIL.entry.title = "Renamed since";
+  PINNED.groups[0].entries[0].title = "Pinned and renamed";
+  map.refresh(); await flush();
+  assert.match(detailBox.textContent, /Renamed since/);
+  assert.match(pinBox.textContent, /Pinned and renamed/);
+  // past one answer's cap the re-read takes as many pages as it needs
+  for (let i = 450; i < 1500; i++) all.push(entry(`trail:n${i}`, "Ran", `Run ${i}`));
+  for (let i = 0; i < 4; i++) {
+    listOf().querySelectorAll(".hx-btn").find((n) => n.textContent === "Show more").click();
+    await flush(3);
+  }
+  assert.equal(rowsOf().length, 1200);
+  longList = ((inner) => (q) => inner({ ...q, limit: Math.min(1000, Number(q.limit)) }))(longList);
+  map.refresh(); await flush();
+  assert.equal(rowsOf().length, 1200);
+  assert.ok(calls.every((c) => c.path !== "/api/history" || !(Number(c.q.limit) > 1000)));
+  longList = null;
 
   console.log("history UI: ok");
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -47,6 +47,7 @@
   const LBL_W = 138;
   const PINNED_LIMIT = 60;       // unfinished entries read for the pin; the rest are one click away
   const WIDE = 1000;             // from this width the detail sits beside the map
+  const PAGE_MAX = 1000;         // the most rows one list answer holds (historyroutes.py)
   const PIN_SHOWN = 4;          // pinned rows shown before "Show all"
 
   // ---------- small helpers ----------
@@ -188,16 +189,15 @@
     (map.lanes || []).forEach((ln) => (ln.ticks || []).forEach((t) => { if (!seen.has(t.id)) seen.set(t.id, t); }));
     return [...seen.values()].sort((a, b) => a._a - b._a);
   }
-  // Missed scheduled slots from the status grid, as [start, end, row name].
-  function missedSlots(grid) {
-    const out = [];
-    ((grid && grid.rows) || []).forEach((r) => (r.cells || []).forEach((c) => {
-      if (c.outcome === "missed") out.push({ a: ts(c.start), b: ts(c.end), name: r.name, row: r.id });
-    }));
-    return out;
-  }
+  // The scheduled runs that never happened, as the map answer lists them.
+  const missedSlots = (map) => ((map && map.missed) || [])
+    .map((m) => ({ a: ts(m.start), b: ts(m.end), name: m.name, row: m.row }));
+  // What an answer shows, for telling whether a live re-read brought
+  // anything new. The revision moves with every write anywhere, and the day
+  // is in it because times read differently once it turns.
+  const shownKey = (data, ...more) => JSON.stringify([Object.assign({}, data, { revision: null }), dayStart(Date.now()), more]);
   // Per-day counts for the strip and the month calendar.
-  function dayCounts(map, grid, a, b) {
+  function dayCounts(map, a, b) {
     const days = [];
     for (let d = a; d < b; d = addDays(d, 1)) days.push({ a: d, b: addDays(d, 1), sessions: 0, merges: 0, runs: 0, failed: 0, missed: 0, openH: 0, live: 0 });
     const find = (t) => days.find((d) => t >= d.a && t < d.b);
@@ -212,8 +212,25 @@
       (ln.points || []).forEach((p) => { const d = find(p._a); if (d) d.merges += 1; });
     });
     if (map) allTicks(map).forEach((t) => { const d = find(t._a); if (d) { d.runs += 1; if (t.status === "Failed") d.failed += 1; } });
-    missedSlots(grid).forEach((m) => { const d = find(m.a); if (d) d.missed += 1; });
+    missedSlots(map).forEach((m) => { const d = find(m.a); if (d) d.missed += 1; });
     return days;
+  }
+
+  // A second page of a list, added to the first.
+  function joinList(into, page) {
+    page.groups.forEach((g) => {
+      const have = into.groups.find((x) => x.key === g.key);
+      if (have) have.entries = have.entries.concat(g.entries); else into.groups.push(g);
+    });
+    into.more = page.more;
+    into.shown += page.shown;
+  }
+  // Redraw without moving what the reader is looking at.
+  function keepScroll(node, draw) {
+    const at = [];
+    for (let n = node; n; n = n.parentNode) if (n.scrollTop) at.push([n, n.scrollTop]);
+    draw();
+    at.forEach(([n, top]) => { if (n.scrollTop !== top) n.scrollTop = top; });
   }
 
   // ---------- shared pieces: status word, entry row, trail steps ----------
@@ -519,7 +536,7 @@
       rules: null,                // {sessions: Set, items: [...]}, read when the filter is on
       gridOpen: false,
       picked: null, detail: null,
-      map: null, grid: null, list: null, pinned: null, facets: null,
+      map: null, list: null, pinned: null, facets: null,
       loading: 0, error: "", seq: 0, offset: 0,
     };
     const view = { stale: false, visible: () => !!root.isConnected && root.offsetParent !== null && !(typeof document !== "undefined" && document.hidden) };
@@ -688,25 +705,23 @@
     const listParams = (extra) => Object.assign({
       project: st.f.project, module: st.f.module, status: st.f.status, kind: st.f.kind, q: st.f.q,
     }, extra || {});
-    async function loadMap() {
+    async function loadMap(quiet) {
       const [a, b] = period(st.zoom, st.anchor);
       const seq = ++st.seq;
       const span = st.zoom === "month" ? "day" : "hour";
       try {
-        const [map, grid] = await Promise.all([
-          getJSON(`/api/history/timemap?${qs({ since: ymd(a), until: ymd(b - DAY), lane: st.lane, project: st.f.project, module: st.f.module })}`),
-          getJSON(`/api/history/grid?${qs({ span, since: ymd(a), until: ymd(b - DAY), project: st.f.project })}`).catch(() => null),
-        ]);
+        // `missed` asks for the gaps along with the map: the full status
+        // grid (over a megabyte for a week of hours) is read only when open.
+        const map = await getJSON(`/api/history/timemap?${qs({ since: ymd(a), until: ymd(b - DAY), lane: st.lane, project: st.f.project, module: st.f.module, missed: span })}`);
         if (seq !== st.seq) return;
         st.map = prepMap(map, Date.now());
-        st.grid = grid;
         st.error = "";
       } catch (err) {
         if (seq !== st.seq) return;
         st.error = `Could not read the time map: ${err.message || err}`;
       }
       drawMap();
-      if (st.gridOpen) drawGrid();
+      if (st.gridOpen) drawGrid(quiet);
     }
     async function loadHits() {
       const narrowing = st.f.q || st.f.kind.length || st.f.status.length;
@@ -733,32 +748,42 @@
       try {
         st.pinned = await getJSON(`/api/history?${qs({ group: "none", status: UNFINISHED, limit: PINNED_LIMIT })}`);
       } catch (err) { st.pinned = { error: err.message || String(err) }; }
+      const key = shownKey(st.pinned);
+      if (key === st.pinnedKey) return;
+      st.pinnedKey = key;
       drawPinned();
     }
     async function loadFacets() {
       try { st.facets = await getJSON("/api/history/facets"); } catch (err) { st.facets = st.facets || {}; }
       renderFilters();
     }
-    async function loadList(more) {
+    // quiet: a live re-read. The rows on screen stay until new ones arrive,
+    // every row reached with Show more is read again, and rows that read the
+    // same are left alone, so nothing flickers and the scroll holds.
+    async function loadList(more, quiet) {
       const seq = ++st.listSeq || (st.listSeq = 1);
-      if (!more) st.offset = 0;
+      if (!more && !quiet) st.offset = 0;
       if (st.f.rules) { await loadRules(); if (seq !== st.listSeq) return; drawRules(); return; }
       const [pa, pb] = period(st.zoom, st.anchor);
       const a = st.sel ? st.sel.a : pa, b = st.sel ? st.sel.b : pb;
       const params = listParams({ group: st.group, since: new Date(a).toISOString(), until: new Date(b).toISOString(),
                                   steps: 1, limit: 200, offset: st.offset });
-      if (!more) list.replaceChildren(el("p", "hx-dim", "Reading..."));
+      if (!more && !quiet) { list.replaceChildren(el("p", "hx-dim", "Reading...")); st.listKey = ""; }
       try {
+        const want = 200 + st.offset;
+        if (quiet) Object.assign(params, { limit: Math.min(want, PAGE_MAX), offset: 0 });
         const out = await getJSON(`/api/history?${qs(params)}`);
+        while (quiet && out.more && out.shown < want && seq === st.listSeq) {
+          const next = await getJSON(`/api/history?${qs(Object.assign({}, params, { limit: Math.min(want - out.shown, PAGE_MAX), offset: out.shown }))}`);
+          if (!next.shown) break;
+          joinList(out, next);
+        }
         if (seq !== st.listSeq) return;
-        if (more && st.list) {
-          out.groups.forEach((g) => {
-            const have = st.list.groups.find((x) => x.key === g.key);
-            if (have) have.entries = have.entries.concat(g.entries); else st.list.groups.push(g);
-          });
-          st.list.more = out.more; st.list.shown += out.shown;
-        } else st.list = out;
-        drawList();
+        if (more && st.list) joinList(st.list, out); else st.list = out;
+        const key = shownKey(Object.assign({}, st.list, { limit: 0, offset: 0 }), st.picked);
+        if (quiet && key === st.listKey) return;
+        st.listKey = key;
+        keepScroll(list, drawList);
         renderFilters();
         if (st.ask && st.ask.view === "entry" && !st.picked) {
           const first = (out.groups[0] || {}).entries && out.groups[0].entries[0];
@@ -767,6 +792,7 @@
         }
       } catch (err) {
         if (seq !== st.listSeq) return;
+        st.listKey = "";
         list.replaceChildren(el("p", "hx-err", `Could not read the list: ${err.message || err}`));
       }
     }
@@ -776,7 +802,7 @@
       drawMap();
       loadList();
     }
-    view.refresh = () => { loadMap(); loadPinned(); loadList(); if (st.picked) loadDetail(st.picked, true); };
+    view.refresh = () => { loadMap(true); loadPinned(); loadList(false, true); if (st.picked) loadDetail(st.picked, true); };
 
     // ----- the pinned unfinished work
     function drawPinned() {
@@ -970,7 +996,7 @@
       if (st.layers.automations) {
         const top = y + 2;
         const ticks = allTicks(map).filter((t) => t._a >= T0 && t._a < T1);
-        const missed = missedSlots(st.grid).filter((m) => m.a >= T0 && m.a < T1);
+        const missed = missedSlots(st.map).filter((m) => m.a >= T0 && m.a < T1);
         const failed = ticks.filter((t) => t.status === "Failed").length;
         const g = sv("g", { class: "hx-lane hx-auto", "data-lane": "Automations" });
         const lab = sv("g", { class: "hx-lanelab auto", "data-auto": "1" });
@@ -1115,7 +1141,7 @@
     // ----- narrow screens: a day strip over the list
     function drawStrip() {
       const [T0, T1] = period(st.zoom === "day" ? "week" : st.zoom === "month" ? "week" : st.zoom, st.anchor);
-      const days = dayCounts(st.map, st.grid, T0, T1);
+      const days = dayCounts(st.map, T0, T1);
       const strip = el("div", "hx-strip");
       strip.setAttribute("role", "group");
       strip.setAttribute("aria-label", "Days");
@@ -1134,16 +1160,26 @@
     }
 
     // ----- the full status grid under the Automations lane
-    async function drawGrid() {
+    async function drawGrid(quiet) {
       const [pa, pb] = period(st.zoom, st.anchor);
       const a = st.sel ? st.sel.a : pa, b = st.sel ? st.sel.b : pb;
       const span = b - a <= 2 * DAY ? "hour" : "day";
-      gridBox.replaceChildren(el("p", "hx-dim", "Reading the status grid..."));
+      if (!quiet) { gridBox.replaceChildren(el("p", "hx-dim", "Reading the status grid...")); st.gridKey = ""; }
+      const seq = st.gridSeq = (st.gridSeq || 0) + 1;
       let g;
       try {
         g = await getJSON(`/api/history/grid?${qs({ span, since: span === "day" ? ymd(a) : new Date(a).toISOString(),
           until: span === "day" ? ymd(b - 1) : new Date(b).toISOString(), project: st.f.project })}`);
-      } catch (err) { gridBox.replaceChildren(el("p", "hx-err", `Could not read the grid: ${err.message || err}`)); return; }
+      } catch (err) {
+        if (seq !== st.gridSeq) return;
+        st.gridKey = "";
+        gridBox.replaceChildren(el("p", "hx-err", `Could not read the grid: ${err.message || err}`));
+        return;
+      }
+      if (seq !== st.gridSeq) return;
+      const key = shownKey(g, a, b);
+      if (key === st.gridKey) return;
+      st.gridKey = key;
       gridBox.replaceChildren(renderGrid(g, { pick, onClose: () => { st.gridOpen = false; gridBox.hidden = true; drawMap(); },
         title: `Automations, ${spanLabel(a, b)}` }));
     }
@@ -1199,6 +1235,7 @@
       if (!quiet) {
         aside.hidden = false;
         aside.replaceChildren(el("p", "hx-dim", "Reading..."));
+        st.detailKey = "";
         // above the map in a narrow window: bring it into view
         if (!root.classList.contains("hx-wide") && aside.scrollIntoView) aside.scrollIntoView({ block: "start", behavior: "smooth" });
       }
@@ -1206,11 +1243,15 @@
         const d = await getJSON(`/api/history/entry?${qs({ id })}`);
         if (st.picked !== id) return;
         st.detail = d;
+        const key = shownKey(d, id);
+        if (quiet && key === st.detailKey) return;
+        st.detailKey = key;
         renderDetail(aside, d, ctx);
         aside.hidden = false;
         root.classList.add("has-detail");
       } catch (err) {
         if (st.picked !== id) return;
+        st.detailKey = "";
         aside.replaceChildren(btn("hx-x", "Close", closeDetail), el("p", "hx-err", `Could not read this entry: ${err.message || err}`));
       }
     }

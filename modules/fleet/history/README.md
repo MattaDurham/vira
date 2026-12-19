@@ -315,7 +315,8 @@ lane has `spans` (sessions: `start`, `end`, `app`, `active_s`), `points`
 (merges into the base branch: `at`, `prs`, `added`, `removed`) and `ticks`
 (automation runs: `at`, `end`, `sub`); every item carries `id`, `title`,
 `status` and its `trail`. In module lanes the runs share one "Automations"
-lane.
+lane. `missed=hour` (or `day`) adds `missed`, the grid's missed cells for the
+same span and `project`: `[{"start", "end", "name", "row"}]`.
 
 ```json
 {"lane": "project", "start": "...", "end": "...", "lanes": [
