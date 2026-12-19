@@ -38,7 +38,6 @@ tweak it in the studio below.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import math
@@ -47,7 +46,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from . import designstudio, jsonstore
+from . import designstudio, jsonstore, webcache
 
 router = APIRouter(prefix="/api/skins")
 # /style.css and /skin-active.css, served with the applied skin laid over the
@@ -451,14 +450,9 @@ def served_glass() -> str:
 
 def _css(request: Request, text: str) -> Response:
     # These replace StaticFiles for two paths, so they keep its revalidation:
-    # a content ETag answers an unchanged sheet with a 304. no-cache comes
-    # from main's static middleware, which matches on the .css suffix.
-    body = text.encode("utf-8")
-    etag = '"' + hashlib.sha1(body).hexdigest()[:20] + '"'
-    if etag in request.headers.get("if-none-match", ""):
-        return Response(status_code=304, headers={"ETag": etag})
-    return Response(body, media_type="text/css; charset=utf-8",
-                    headers={"ETag": etag})
+    # a content ETag answers an unchanged sheet with a 304. Asked for by the
+    # version of exactly this text, as the app's page does, it may be kept.
+    return webcache.answer(request, text.encode("utf-8"), "text/css; charset=utf-8")
 
 
 # ---------------------------------------------------------------- routes

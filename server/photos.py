@@ -177,6 +177,17 @@ def start_background_build():
     threading.Thread(target=_watch_loop, daemon=True, name="vira-photos").start()
 
 
+def version(pid):
+    """The version a list puts in a photo's address, "" without a photo. It
+    moves whenever the photo does, because _write_cache rewrites the file only
+    when the picture changed. Ask when the list is sent, never store it."""
+    p = photo_path(pid)
+    try:
+        return format(p.stat().st_mtime_ns, "x") if p else ""
+    except OSError:
+        return ""
+
+
 def photo_path(pid, small=False):
     """The contact photo on disk, or None. `small` asks for the avatar copy
     and gets the full photo until one that matches it exists."""
