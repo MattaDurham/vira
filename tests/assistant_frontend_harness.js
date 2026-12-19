@@ -21,6 +21,9 @@ class Element {
   prepend(child) {
     child.remove(); this.children.unshift(child); child.parentNode = this;
   }
+  insertBefore(child, at) {
+    child.remove(); this.children.splice(this.children.indexOf(at), 0, child); child.parentNode = this; return child;
+  }
   remove() {
     if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((n) => n !== this);
     this.parentNode = null;
@@ -117,6 +120,109 @@ const text = (n = host) => [n.textContent, ...n.children.map(text)].join(" ");
 const button = (label, parent = host) => parent.querySelectorAll("button").find((n) => n.textContent === label);
 const field = (name) => [...host.querySelectorAll("input"), ...host.querySelectorAll("select")].find((n) => n.name === name);
 const card = (id) => host.querySelectorAll("[data-assistant-id]").find((n) => n.dataset.assistantId === id);
+
+// A second copy of the screen, drawn from `read()` on each load.
+function screen(read) {
+  const body = new Element("section");
+  const box = vm.createContext({ URL, URLSearchParams, navigator: {},
+    document: { hidden: false, createElement: (tag) => new Element(tag),
+      querySelector: (s) => s === "#assistant-body" ? body : s === "#attention-day-pane" ? new Element("div") : null },
+    window: { matchMedia: () => ({ matches: true }) }, setInterval() {}, setTimeout() {},
+    api: async () => structuredClone(read()), post: async () => ({ status: "suggested", reason: "Still blocked" }),
+    openPerson() {}, openApp() {} });
+  vm.runInContext(fs.readFileSync(path.join(root, "static", "assistant.js"), "utf8"), box);
+  return { body, ui: box.window.ViraAssistant };
+}
+const drawn = (n) => [n.tag, n.className, n.textContent, n.disabled, n.open, n.href, n.value,
+  n.dataset.assistantId, n.attributes, n.children.map(drawn)];
+
+// A poll redraws only what changed, and nothing on screen goes stale: every
+// single value in the answer is changed in turn, and the screen that was
+// already up must read exactly like one drawn from scratch.
+async function redraws() {
+  const full = structuredClone(fixture);
+  Object.assign(full, { last_run: "2030-01-01T12:00:00Z", last_error: "Scan failed" });
+  Object.assign(full.contact, { last_success: "2030-01-01T11:00:00Z", last_error: "Contact read failed",
+    pending_contacts: 3, pending_messages: 4, counters: { processed: 5, facts: 6, loops: 7, closed: 8, summary: 9 },
+    errors: [{ person_id: "sample", error: "ValueError", retry_at: 1900000000 }] });
+  Object.assign(full.calendar, { error: "Drafts need repair", last_error: "Calendar refused" });
+  Object.assign(full.reminders[0], { stage: "review", reason: "Overdue by a day", resources_note: "Source moved",
+    snoozed_until: "2030-01-05T12:00:00Z",
+    deadline_review: { text: "next Friday", proposed: "2030-01-04", reason: "Confirm which Friday" },
+    resources: [{ kind: "payment", label: "Pay", url: "https://pay.example.test/1" },
+      { kind: "email", label: "Open email", account: "owner@example.test", rowid: "7", subject: "Invoice" }] });
+  full.reminders.push({ ...structuredClone(full.reminders[0]), id: "r2", person_id: null, status: "snoozed" });
+  Object.assign(full.calendar.drafts[0], { lane: "family", time_chosen_by: "assistant", due: "2030-01-03",
+    deadline_authority: "owner", person_name: "Example Contact", attendees: ["One", "Two"], location: "Library",
+    description: "Bring the agenda", reason: "Quoted in the message", status: "created", event_calendar: "Personal",
+    event_lane: "family", schedule_kind: "commitment", evidence: [{ quote: "By January 3", channel: "email", when: "2030-01-01" }] });
+  full.calendar.drafts.push({ ...structuredClone(full.calendar.drafts[0]), id: "c9", status: "uncertain", owner_only: false, lane: "" });
+
+  let now = structuredClone(full);
+  const kept = screen(() => now);
+  await kept.ui.load();
+  const paths = [];
+  (function walk(value, at) {
+    if (value && typeof value === "object") {
+      if (at.length) paths.push(at);
+      Object.keys(value).forEach((key) => walk(value[key], [...at, key]));
+    } else paths.push(at);
+  })(full, []);
+  assert.ok(paths.length > 120, "the sample answer is rich enough to mean something");
+  const changes = (v) => typeof v === "boolean" ? [!v] : typeof v === "number" ? [v + 1, null]
+    : typeof v === "string" ? [v + "x", "", /^\d{4}-/.test(v) ? v.replace("2030", "2031") : "dismissed"] : [null];
+  let redrawn = 0;
+  for (const at of paths) {
+    const leaf = at.reduce((v, key) => v[key], full);
+    for (const value of changes(leaf)) {
+      if (value === null && /^(reminders|drafts|errors|evidence|resources)$/.test(at.at(-2))) continue;   // a null row never arrives
+      now = structuredClone(full);
+      at.slice(0, -1).reduce((v, key) => v[key], now)[at.at(-1)] = value;
+      await kept.ui.load();
+      const scratch = screen(() => now);
+      await scratch.ui.load();
+      assert.deepEqual(drawn(kept.body), drawn(scratch.body), "stale after changing " + at.join("."));
+      now = structuredClone(full);
+      await kept.ui.load();
+      redrawn += 1;
+    }
+  }
+  assert.ok(redrawn > 200);
+
+  // What moves every minute leaves the cards, and what is open in them, alone.
+  const of = (id) => kept.body.querySelectorAll("[data-assistant-id]").find((n) => n.dataset.assistantId === id);
+  const before = [of("r1"), of("c1"), kept.body.querySelector(".assistant-head")];
+  before[0].querySelector(".assistant-evidence").open = true;
+  now.last_run = now.last_success = "2030-01-01T12:09:00Z";
+  now.contact.last_success = "2030-01-01T12:09:00Z"; now.contact.counters.processed = 99;
+  now.calendar.destinations.default_id = "work-id";
+  const coverage = kept.body.querySelector(".assistant-coverage");
+  coverage.open = true;
+  await kept.ui.load();
+  assert.deepEqual([of("r1"), of("c1"), kept.body.querySelector(".assistant-head")].map((n, i) => n === before[i]),
+    [true, true, true], "a scan time moving rebuilds no card");
+  assert.notEqual(kept.body.querySelector(".assistant-coverage"), coverage, "the coverage part is redrawn");
+  assert.equal(kept.body.querySelector(".assistant-coverage").open, true, "and stays open");
+  assert.match(text(kept.body), /Messages processed 99/);
+
+  // A changed reminder redraws the reminders and not the calendar, and the
+  // evidence the owner opened stays open.
+  now.reminders[1].what = "Send the second agenda";
+  await kept.ui.load();
+  assert.notEqual(of("r1"), before[0]);
+  assert.equal(of("r1").querySelector(".assistant-evidence").open, true);
+  assert.equal(of("c1"), before[1]);
+
+  // An action whose row reads the same afterwards must not leave its button dead.
+  now.calendar.drafts[0] = { ...now.calendar.drafts[0], status: "suggested" };
+  await kept.ui.load();
+  for (let i = 0; i < 2; i++) {
+    await button("Dismiss", of("c1")).emit("click");
+    now.last_run = "2030-01-01T12:1" + i + ":00Z";
+    await kept.ui.load();
+    assert.equal(button("Dismiss", of("c1")).disabled, false, "the button works again after press " + (i + 1));
+  }
+}
 
 (async () => {
   await ui.load();
@@ -471,6 +577,8 @@ const card = (id) => host.querySelectorAll("[data-assistant-id]").find((n) => n.
   document.hidden = false;
   tick();
   assert.equal(requests.length, count + 1);
+
+  await redraws();
 
   // The focused page loads the exact same component without desktop boot.
   const landing = fs.readFileSync(path.join(root, "static", "assistant-page.html"), "utf8");
