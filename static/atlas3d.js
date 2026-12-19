@@ -1234,7 +1234,9 @@ export function create(host) {
     lastCards = [];
   }
 
+  let disposed = false;
   canvas.addEventListener("webglcontextlost", (e) => {
+    if (disposed) return;           // given back on purpose, nothing to restore
     // preventDefault is what makes the context restorable at all - without
     // it the browser never fires webglcontextrestored and the module is
     // dead until the view is rebuilt by hand.
@@ -1483,8 +1485,12 @@ export function create(host) {
     ro.disconnect();
     removeEventListener("keydown", shiftDown);
     removeEventListener("keyup", shiftUp);
+    removeEventListener("pagehide", saveCam);
     clearScene();
+    controls?.dispose();
+    disposed = true;
     renderer.dispose();
+    renderer.forceContextLoss();    // now, not whenever the garbage goes
     canvas.remove();
     labelHost.remove();
   }

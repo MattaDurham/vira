@@ -31,6 +31,7 @@
     "tests/test_touch_selection.py",
     "tests/test_touch_tablet.py",
     "tests/touch_tablet_ui.js",
+    "tests/touch_desk_ui.js",
     "tests/test_uistate.py",
     "tests/test_ipad_desk.py",
     "tests/ipad_desk_ui.js",

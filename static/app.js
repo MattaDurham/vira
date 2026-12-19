@@ -2385,13 +2385,28 @@ let findChatWorkspacePlaced = false;
 // on v4, then goes back to being a one-time migration.
 const FIND_CHAT_LAYOUT_KEY = "vira-find-chat-workspace-v6";
 
+// How high a window may sit. The Mac's top bar ends at 39 px, so 44 and 52
+// have always cleared it; the iPad's is taller (safe area and breathing room)
+// and would cover a title bar placed there. Measured once per screen size.
+let deskTopSeen = 0;
+addEventListener("resize", () => { deskTopSeen = 0; });
+function deskTop() {
+  if (!window.VIRA_TOUCH_TABLET) return 44;
+  deskTopSeen ||= Math.max(44,
+    Math.ceil($(".topbar")?.getBoundingClientRect().bottom || 0));
+  return deskTopSeen;
+}
+function deskLayoutTop() {
+  return window.VIRA_TOUCH_TABLET ? Math.max(52, deskTop() + 8) : 52;
+}
+
 // The workspace band every Find-cluster rect derives from, and the Reader's
 // two staged sizes inside it (owner's screenshots, 2026-08-05, measured as
 // PROPORTIONS of his window per the standing rule): a narrow left column at
 // rest, and roughly double that — reaching under the search column — when
 // expanded by double-clicking the Reader's title bar.
 function findWorkspaceBand() {
-  const G = 14, GAP = 12, TOP = 52, BOTTOM = 92;
+  const G = 14, GAP = 12, TOP = deskLayoutTop(), BOTTOM = 92;
   const availW = innerWidth - 2 * G;
   const availH = innerHeight - TOP - BOTTOM;
   const boxH = Math.min(availH, Math.max(Math.round(availH * .79), 420));
@@ -10592,7 +10607,8 @@ function termHomedWins() {
 // rows rather than unusably squat windows.
 function termLayout(n) {
   const w = Math.min(680, innerWidth - 48);
-  const availH = Math.max(TERM_MINH, innerHeight - TERM_TOP - TERM_M);
+  const top = Math.max(TERM_TOP, deskTop());
+  const availH = Math.max(TERM_MINH, innerHeight - top - TERM_M);
   const maxRows = Math.max(1,
     Math.floor((availH + TERM_GAP) / (TERM_MINH + TERM_GAP)));
   const rows = Math.min(Math.max(n, 1), maxRows);
@@ -10605,8 +10621,8 @@ function termLayout(n) {
     const drop = (col % 2) ? Math.round((h + TERM_GAP) / 3) : 0;
     rects.push({
       x: Math.max(12, innerWidth - w - TERM_M - col * Math.round(w * 0.52)),
-      y: Math.min(TERM_TOP + row * (h + TERM_GAP) + drop,
-                  Math.max(TERM_TOP, innerHeight - h - TERM_M)),
+      y: Math.min(top + row * (h + TERM_GAP) + drop,
+                  Math.max(top, innerHeight - h - TERM_M)),
       w, h,
     });
   }
@@ -19066,7 +19082,49 @@ $("#work-sub-tabs")?.querySelectorAll(".seg-btn").forEach((b) =>
 $("#people-tabs")?.querySelectorAll(".seg-btn").forEach((b) =>
   b.addEventListener("click", () => setPeopleTab(b.dataset.tab)));
 
+// The pages shown inside these windows hold tens of megabytes each. On an iPad
+// a window closed for a minute gives its page back, and opening it again loads
+// the same page where it was left. Not the Design Studio or the Morning Picker,
+// which can hold unsaved work, nor a page with something typed into it.
+const RESTING_FRAMES = { map: "#map-frame", maps: "#maps-frame",
+                         imageatlas: "#imageatlas-frame", reader: "#reader-frame" };
+const DESK_REST_MS = 60000;
+const restTimers = {};
+
+function restFrame(id) {
+  const frame = window.VIRA_TOUCH_TABLET && $(RESTING_FRAMES[id] || "#none");
+  if (!frame) return;
+  clearTimeout(restTimers[id]);
+  restTimers[id] = setTimeout(() => {
+    const src = frame.getAttribute("src");
+    if (!src || winState[id]?.open) return;
+    let y = 0;
+    try {
+      const doc = frame.contentDocument;
+      if ([...doc.querySelectorAll("input, textarea")]
+        .some((n) => n.value !== n.defaultValue)) return;
+      y = frame.contentWindow.scrollY;
+    } catch { /* another site's page: nothing to read */ }
+    frame._rested = { src, y };
+    frame.removeAttribute("src");
+  }, DESK_REST_MS);
+}
+
+function wakeFrame(id) {
+  const frame = window.VIRA_TOUCH_TABLET && $(RESTING_FRAMES[id] || "#none");
+  if (!frame) return;
+  clearTimeout(restTimers[id]);
+  const was = frame._rested;
+  frame._rested = null;
+  if (!was || frame.getAttribute("src")) return;
+  frame.addEventListener("load", () => {
+    try { frame.contentWindow.scrollTo(0, was.y); } catch { /* as above */ }
+  }, { once: true });
+  frame.src = was.src;
+}
+
 function viewLoad(id) {
+  wakeFrame(id);
   // an empty module says what it is reading rather than sitting blank
   // (Attention's own panes are covered by attentionTabLoad below, so a
   // tab switch gets the same treatment as the module's first open)
@@ -22145,12 +22203,54 @@ const DESKTOP_MQ = window.matchMedia("(min-width: 1100px)");
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const isDesktop = DESKTOP_MQ.matches;
 DESKTOP_MQ.addEventListener("change", () => {
+  // An iPad never reloads for being turned: index.html holds its layout
+  if (window.VIRA_TOUCH_TABLET) return;
   // A running world can resize in place. Preserve its camera, route and
   // unsaved studio work across fullscreen and preview layout changes.
   const world = $("#lands-stage");
   if (world?.dataset.ready && world.getClientRects().length) return;
   location.reload();
 });
+
+// The iPad keeps the layout it opened in (see touch-layout in index.html).
+// This only offers the other one; nothing changes until it is pressed. The
+// offer stays while the layout on screen does not fit, and shows once, for a
+// few seconds, when the other layout would merely suit the screen better.
+const TOUCH_NARROW = 700, TOUCH_OFFER_MS = 9000;
+let touchOfferSeen = false, touchOfferFor = "", touchOfferTimer = 0;
+
+function touchLayoutOffer({ mode, held, real }) {
+  const desk = mode === "desk";
+  const suits = (real >= 1100) === desk;
+  const reason = !held ? "lost" : desk && real < TOUCH_NARROW ? "narrow"
+    : suits ? "" : "turned";
+  if (reason === touchOfferFor) return;        // same answer as last time
+  touchOfferFor = reason;
+  clearTimeout(touchOfferTimer);
+  $("#touch-layout-offer")?.remove();
+  if (!reason || (reason === "turned" && touchOfferSeen)) return;
+  if (reason === "turned") touchOfferSeen = true;
+  const bar = el("div", "touch-layout-offer");
+  bar.id = "touch-layout-offer";
+  bar.setAttribute("role", "status");
+  const other = desk ? "phone layout" : "desk";
+  bar.appendChild(el("span", "", {
+    lost: "Safari could not keep the " + (desk ? "desk" : "phone layout") + " at this size.",
+    narrow: "This window is narrow for the desk.",
+    turned: desk ? "Still showing the desk." : "There is room for the desk now.",
+  }[reason] + " Switching reloads Vira."));
+  const go = el("button", "btn small primary", "Switch to the " + other);
+  go.addEventListener("click", () => window.ViraTouchLayout.switchLayout());
+  const no = el("button", "btn small", "Not now");
+  no.addEventListener("click", () => bar.remove());
+  bar.append(go, no);
+  document.body.appendChild(bar);
+  if (reason === "turned") touchOfferTimer = setTimeout(() => bar.remove(), TOUCH_OFFER_MS);
+}
+if (window.ViraTouchLayout) {
+  window.ViraTouchLayout.watch(touchLayoutOffer);
+  window.ViraTouchLayout.built(isDesktop);
+}
 
 // ---------- applications (the job-application front door) ----------
 // Roles come from the careers-teardown corpora (fit-scored); star/comment/
@@ -24935,15 +25035,21 @@ const isSessionOverlay = (id) =>
 let zTop = 10;
 const winState = {}; // id -> { el, open }
 
+// The iPad's screen is smaller than the Mac's, so where its windows sit is its
+// own business: kept under a key that never reaches the server, starting from
+// the shared arrangement. Everyone else keeps using the shared one.
+const DESK_KEY = window.VIRA_TOUCH_TABLET ? "vira-desktop-here" : "vira-desktop";
+
 function desktopStore() {
-  const saved = lsGet("vira-desktop", {});
+  const saved = lsGet(DESK_KEY, null) || lsGet("vira-desktop", {});
   if (saved.showroom && !saved.work) saved.work = { ...saved.showroom };
   return saved;
 }
 function saveWinState(id, patch) {
   const s = desktopStore();
   s[id] = { ...(s[id] || {}), ...patch };
-  uiPush("vira-desktop", lsSet("vira-desktop", s));
+  const raw = lsSet(DESK_KEY, s);
+  if (DESK_KEY === "vira-desktop") uiPush(DESK_KEY, raw);
 }
 
 function focusWin(node) { node.style.zIndex = ++zTop; }
@@ -25388,6 +25494,8 @@ function isDesktopOpenSpace(target) {
 // form control's selected substring anyway.
 const TOUCH_SELECTION_EDITABLE =
   "input, textarea, select, [contenteditable], .ctx-menu, .ctx-pop";
+// A phone, or an iPad showing the desk; a trackpad there keeps the desk's menu.
+const touchMenus = () => !isDesktop || !!window.VIRA_TOUCH_TABLET;
 let touchSelection = null;
 let touchSelectionTimer = 0;
 
@@ -25428,7 +25536,7 @@ function selectionMenuItems(text, ctx, x, y) {
 }
 
 function showTouchSelectionMenu(target, x, y) {
-  if (isDesktop || !(target instanceof Element)
+  if (!touchMenus() || !(target instanceof Element)
       || target.closest(TOUCH_SELECTION_EDITABLE)) return false;
   const text = selectedText();
   if (!text) return false;
@@ -25522,7 +25630,8 @@ function scheduleTouchSelectionMenu(delay = 140) {
 // Track only a real primary touch. A mouse hold is not a long-press intent,
 // and a stylus retains its own platform behavior.
 document.addEventListener("pointerdown", (e) => {
-  if (isDesktop || e.pointerType !== "touch" || e.isPrimary === false) return;
+  if (isDesktop && e.pointerType !== "touch") touchSelection = null;
+  if (!touchMenus() || e.pointerType !== "touch" || e.isPrimary === false) return;
   const target = e.target instanceof Element ? e.target : null;
   if (!target || target.closest(TOUCH_SELECTION_EDITABLE)) return;
   touchSelection = {
@@ -25534,7 +25643,7 @@ document.addEventListener("pointerdown", (e) => {
 // the app's desktop contextmenu path. Waiting one beat lets its word boundary
 // and handles settle before the palette reads the range.
 document.addEventListener("selectionchange", () => {
-  if (!isDesktop && touchSelection) scheduleTouchSelectionMenu();
+  if (touchMenus() && touchSelection) scheduleTouchSelectionMenu();
 });
 
 // ==================== The module story — "What is this?" ====================
@@ -26234,8 +26343,13 @@ function storyToLibrary(s, docs) {
 // The empty desktop has one direct gesture: a primary-button double-click
 // clears the desk through the same path as Close all modules in its context
 // menu. Window title bars keep their own double-click behavior.
+// Not for a finger on the iPad, where two quick taps are easy to make by accident.
+let lastPressTouch = false;
+if (window.VIRA_TOUCH_TABLET) document.addEventListener("pointerdown", (e) => {
+  lastPressTouch = e.pointerType === "touch";
+}, true);
 document.addEventListener("dblclick", (e) => {
-  if (e.defaultPrevented || e.button !== 0 || editing
+  if (e.defaultPrevented || e.button !== 0 || editing || lastPressTouch
       || !isDesktopOpenSpace(e.target) || e.target.closest(".ctx-menu, .ctx-pop")) return;
   e.preventDefault();
   closeCtxPops();
@@ -26551,6 +26665,52 @@ document.addEventListener("contextmenu", (e) => {
   showContextMenu(e.clientX, e.clientY, items);
 });
 
+// The iPad's right-click: hold a finger still on the desk. One listener stands
+// in for every right-click menu by sending the thing under the finger the same
+// contextmenu event a mouse would. Holding on text is Safari's own selection,
+// which has its own menu (showTouchSelectionMenu), so this waits a little
+// longer than that and gives way to it.
+const DESK_HOLD_MS = 650;
+function initDeskHold() {
+  let press = null, taken = null, swallow = false;
+  const drop = () => { clearTimeout(press?.timer); press = null; };
+  document.addEventListener("pointerdown", (e) => {
+    swallow = false; taken = null;
+    drop();
+    if (e.pointerType !== "touch" || e.isPrimary === false) return;
+    const t = e.target instanceof Element ? e.target : null;
+    // fields and links keep Safari's hold; the Launchpad's hold rearranges
+    if (!t || t.closest("input, textarea, select, [contenteditable], a[href], .lp-tile")) return;
+    press = { t, id: e.pointerId, x: e.clientX, y: e.clientY };
+    press.timer = setTimeout(() => {
+      const p = press;
+      press = null;
+      const menu = document.querySelector(".ctx-menu, .ctx-pop");
+      if (selectedText() || (menu && !menu.contains(p.t)) || !p.t.isConnected) return;
+      taken = p.id; swallow = true;
+      // whatever the press had started (a drag, a pan) ends here
+      p.t.dispatchEvent(new PointerEvent("pointercancel",
+        { bubbles: true, pointerId: p.id, pointerType: "touch" }));
+      const at = { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y };
+      if (p.t.dispatchEvent(new MouseEvent("vira-hold", at)))
+        p.t.dispatchEvent(new MouseEvent("contextmenu", at));
+    }, DESK_HOLD_MS);
+  }, true);
+  document.addEventListener("pointermove", (e) => {
+    if (taken === e.pointerId) { e.stopPropagation(); return; }
+    if (press?.id === e.pointerId
+        && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) drop();
+  }, true);
+  ["pointerup", "pointercancel", "scroll"].forEach((type) =>
+    document.addEventListener(type, drop, true));
+  // the lift that ends a hold is not also a tap
+  document.addEventListener("click", (e) => {
+    if (!swallow) return;
+    swallow = false;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+}
+
 // title-bar dragging via Pointer Events + pointer capture
 function makeDraggable(node, bar, onEnd) {
   bar.style.touchAction = "none";
@@ -26586,7 +26746,7 @@ function makeDraggable(node, bar, onEnd) {
         fitAtStart = false;
       }
       const x = Math.min(Math.max(ev.clientX - ox, 100 - rect.width), innerWidth - 100);
-      const y = Math.min(Math.max(ev.clientY - oy, 44), innerHeight - 64);
+      const y = Math.min(Math.max(ev.clientY - oy, deskTop()), innerHeight - 64);
       node.style.left = x + "px";
       node.style.top = y + "px";
     };
@@ -26741,7 +26901,8 @@ function makeResizable(node, onEnd, minW = 340, minH = 240) {
         if (d.includes("n")) {
           H = Math.min(maxH, Math.max(mh, rect.height - dy));
           T = rect.bottom - H;
-          if (T < 44) { T = 44; H = rect.bottom - 44; } // keep under the menu bar
+          const top = deskTop();
+          if (T < top) { T = top; H = rect.bottom - top; } // keep under the menu bar
         }
         node.style.left = L + "px";
         node.style.top = T + "px";
@@ -26877,7 +27038,7 @@ function addZoomControls(bar, target, initial, onChange, resetOnBar = true) {
 // than saving the fitted rectangle: a second double-click returns to the
 // exact composition the owner had before, and saved layouts remain untouched.
 function forgeDesktopRect() {
-  const x = 20, y = 52;
+  const x = 20, y = deskLayoutTop();
   const bottom = 92; // leave the dock fully usable
   return {
     x, y,
@@ -26896,7 +27057,7 @@ function restoreForgeWindowFit(win, animate = true) {
   const h = Math.min(saved.h, Math.max(240, innerHeight - 40));
   setWinRect(win, {
     x: Math.min(Math.max(saved.x, 100 - w), innerWidth - 100),
-    y: Math.min(Math.max(saved.y, 44), innerHeight - 64),
+    y: Math.min(Math.max(saved.y, deskTop()), innerHeight - 64),
     w, h,
   }, animate);
 }
@@ -27126,7 +27287,7 @@ function buildWindow(spec, st, ci) {
   win.style.width = w + "px";
   win.style.height = h + "px";
   win.style.left = Math.max(0, Math.min(x, innerWidth - 140)) + "px";
-  win.style.top = Math.max(44, Math.min(y, innerHeight - 140)) + "px";
+  win.style.top = Math.max(deskTop(), Math.min(y, innerHeight - 140)) + "px";
   return win;
 }
 
@@ -27269,6 +27430,7 @@ function closeWindow(id) {
   setTimeout(syncFindWorkspace, 0);
   setTimeout(() => { if (!st.open) st.el.style.display = "none"; }, 220);
   saveWinState(id, { open: false });
+  restFrame(id);
   dockRefresh();
 }
 
@@ -27634,6 +27796,7 @@ function ensureLaunchpadOverlay() {
     if (e.key !== "Escape") return;
     if (reorgOn) setReorg(false); else closeReorg();
   });
+  refuseScrollWhileDragging(lpOverlay);
   document.body.appendChild(lpOverlay);
   return lpOverlay;
 }
@@ -27909,6 +28072,7 @@ function buildMobileDock() {
   mdockEl.addEventListener("contextmenu", (e) => {
     e.preventDefault(); e.stopPropagation();
   });
+  refuseScrollWhileDragging(mdockEl);
   document.body.appendChild(mdockEl);
   renderMobileDock();
 }
@@ -28024,6 +28188,12 @@ function setReorg(on) {
   if (on) navigator.vibrate?.(12);
 }
 
+function refuseScrollWhileDragging(node) {
+  node.addEventListener("touchmove", (e) => {
+    if (lpDrag) e.preventDefault();
+  }, { passive: false });
+}
+
 function initReorg() {
   document.addEventListener("pointerdown", lpPointerDown);
   document.addEventListener("pointermove", lpPointerMove, { passive: false });
@@ -28033,9 +28203,9 @@ function initReorg() {
   // session lands before reorganize mode exists — so the sheet would still
   // try to scroll under the icon being carried. Refusing the touchmove is
   // what actually stops it.
-  document.addEventListener("touchmove", (e) => {
-    if (lpDrag) e.preventDefault();
-  }, { passive: false });
+  // Only where a drag can start: on the whole page it would make every scroll
+  // wait for this script. The sheet and the bar wire themselves when built.
+  if (isDesktop && lpHost()) refuseScrollWhileDragging(lpHost());
   if (!isDesktop) return;
   // The sheet gets its Done button and its ways out when it is built; the
   // desktop window is markup that already exists, so wire the same three
@@ -31989,6 +32159,10 @@ function framedWindows() {
 // left/top/width/height transition the base .fwin rule deliberately omits, so
 // dragging stays instant); reduced motion skips the animation entirely
 function setWinRect(node, r, animate) {
+  // A layout saved on the Mac can place a window under the iPad's taller top
+  // bar. Draw it lower and that much shorter; the saved rect is untouched.
+  if (window.VIRA_TOUCH_TABLET && r.y < deskTop())
+    r = { ...r, y: deskTop(), h: Math.max(64, r.h - (deskTop() - r.y)) };
   if (animate && !REDUCED_MOTION) {
     node.classList.add("fwin-move");
     clearTimeout(node._moveT);
@@ -32023,7 +32197,7 @@ function distributeEdges(n, perRow, perCol) {
 // compute an edge slot for each id (clockwise: top L→R, right T→B, bottom
 // R→L, left B→T), shrinking the tile until the ring holds them all
 function computeSlots(ids) {
-  const G = 14, TOP = 52, DOCK = 92;         // gutters: below the topbar, above the dock
+  const G = 14, TOP = deskLayoutTop(), DOCK = 92;         // gutters: below the topbar, above the dock
   const L = G, Rt = innerWidth - G;
   const top = TOP, bot = innerHeight - DOCK;
   const usableW = Rt - L, usableH = bot - top;
@@ -32057,7 +32231,7 @@ function computeSlots(ids) {
 // a grown card's target: a large card near centre, cascaded by grow order so
 // several stay individually reachable; the owner can then drag it anywhere
 function stageRect(k) {
-  const G = 14, TOP = 52;
+  const G = 14, TOP = deskLayoutTop();
   const w = Math.min(760, innerWidth - 2 * G - 40);
   const h = Math.min(700, innerHeight - TOP - 60);
   const baseX = Math.round((innerWidth - w) / 2) - 140;
@@ -32169,7 +32343,7 @@ function freeformRect(id, st) {
   const x = st.x ?? defX ?? (140 + ci * 32);
   const y = st.y ?? (64 + (defX === undefined ? ci * 32 : 0));
   return { x: Math.max(0, Math.min(x, innerWidth - 140)),
-           y: Math.max(44, Math.min(y, innerHeight - 140)), w, h };
+           y: Math.max(deskTop(), Math.min(y, innerHeight - 140)), w, h };
 }
 
 // Turn the desk into a stage: `parks` is id → parked rect (omit to compute the
@@ -32763,7 +32937,9 @@ function initDesktop() {
   buildDock();
   dockRefresh();
   buildPalette();
-  initOmniSink();   // the dictation door — see the Omni section
+  if (window.VIRA_TOUCH_TABLET) initDeskHold();
+  // On an iPad the waiting field raises the keyboard bar after every tap
+  else initOmniSink();   // the dictation door — see the Omni section
   // the person and job panels behave like windows too:
   // drag + focus-raise + edge resize + content zoom
   ["#person-panel", "#group-panel", "#email-panel", "#job-panel",
@@ -32853,12 +33029,18 @@ async function syncUiState() {
         if (server[k] != null) localStorage.setItem(k, server[k]);
         else localStorage.removeItem(k);
       });
+      if (window.VIRA_TOUCH_TABLET) localStorage.removeItem(DESK_KEY);
       localStorage.setItem("vira-instance", inst);
       return;
     }
     const up = {};
     UI_SYNC_KEYS.forEach((k) => {
       const local = localStorage.getItem(k);
+      // an iPad only reads the shared window positions (see DESK_KEY)
+      if (k === "vira-desktop" && DESK_KEY !== k) {
+        if (server[k] != null) localStorage.setItem(k, server[k]);
+        return;
+      }
       if (local == null && server[k] != null) localStorage.setItem(k, server[k]);
       else if (local != null && server[k] !== local) up[k] = local;
     });
