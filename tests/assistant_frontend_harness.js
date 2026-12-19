@@ -158,35 +158,42 @@ async function redraws() {
     event_lane: "family", schedule_kind: "commitment", evidence: [{ quote: "By January 3", channel: "email", when: "2030-01-01" }] });
   full.calendar.drafts.push({ ...structuredClone(full.calendar.drafts[0]), id: "c9", status: "uncertain", owner_only: false, lane: "" });
 
+  // A healthy answer shows what an error in the full one hides, and the
+  // empty one shows the lines that stand in for missing cards.
+  const healthy = { ...structuredClone(fixture), last_error: "", reminders: [],
+    settings: { ...fixture.settings, assistant_notify: true } };
+  Object.assign(healthy.calendar, { error: "", last_error: "", drafts: [] });
+  Object.assign(healthy.contact, { last_error: "" });
+
   let now = structuredClone(full);
   const kept = screen(() => now);
   await kept.ui.load();
-  const paths = [];
-  (function walk(value, at) {
-    if (value && typeof value === "object") {
-      if (at.length) paths.push(at);
-      Object.keys(value).forEach((key) => walk(value[key], [...at, key]));
-    } else paths.push(at);
-  })(full, []);
-  assert.ok(paths.length > 120, "the sample answer is rich enough to mean something");
   const changes = (v) => typeof v === "boolean" ? [!v] : typeof v === "number" ? [v + 1, null]
     : typeof v === "string" ? [v + "x", "", /^\d{4}-/.test(v) ? v.replace("2030", "2031") : "dismissed"] : [null];
   let redrawn = 0;
-  for (const at of paths) {
-    const leaf = at.reduce((v, key) => v[key], full);
-    for (const value of changes(leaf)) {
-      if (value === null && /^(reminders|drafts|errors|evidence|resources)$/.test(at.at(-2))) continue;   // a null row never arrives
-      now = structuredClone(full);
-      at.slice(0, -1).reduce((v, key) => v[key], now)[at.at(-1)] = value;
-      await kept.ui.load();
-      const scratch = screen(() => now);
-      await scratch.ui.load();
-      assert.deepEqual(drawn(kept.body), drawn(scratch.body), "stale after changing " + at.join("."));
-      now = structuredClone(full);
-      await kept.ui.load();
-      redrawn += 1;
+  for (const base of [healthy, full]) {
+    const paths = [];
+    (function walk(value, at) {
+      paths.push(at);
+      if (value && typeof value === "object") Object.keys(value).forEach((key) => walk(value[key], [...at, key]));
+    })(base, []);
+    for (const at of paths.slice(1)) {
+      for (const value of changes(at.reduce((v, key) => v[key], base))) {
+        if (value === null && /^(reminders|drafts|errors|evidence|resources)$/.test(at.at(-2))) continue;   // a null row never arrives
+        now = structuredClone(base);
+        await kept.ui.load();
+        now = structuredClone(base);
+        at.slice(0, -1).reduce((v, key) => v[key], now)[at.at(-1)] = value;
+        await kept.ui.load();
+        const scratch = screen(() => now);
+        await scratch.ui.load();
+        assert.deepEqual(drawn(kept.body), drawn(scratch.body), "stale after changing " + at.join("."));
+        redrawn += 1;
+      }
     }
   }
+  now = structuredClone(full);
+  await kept.ui.load();
   assert.ok(redrawn > 200);
 
   // What moves every minute leaves the cards, and what is open in them, alone.
