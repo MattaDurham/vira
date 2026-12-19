@@ -30594,7 +30594,12 @@ function readerCaptureRow(c) {
     locator_kind: "vault",
     missing: false,
     thumb: im ? "/api/vault/thumb?path=" + encodeURIComponent(im.path) : "",
-    blurb: c.blurb || "",
+    // A capture saved before its summary exists (ingestfeed `pending`): the
+    // row says so wherever its small text is drawn, and opens the saved text.
+    pending: !!c.pending,
+    blurb: c.pending
+      ? "Summary pending" + (c.blurb ? ". " + c.blurb : "")
+      : (c.blurb || ""),
     source_url: c.url || "",
     // A capture's topics are its themes, so Group by Topic and the tag
     // picker cover captures and documents alike.
@@ -31208,7 +31213,11 @@ async function readerBackfill() {
     await loadReaderInflow(true);
     const caught = Math.max(0, readerInflow.length - before);
     const n = (r.added || 0) + caught;
-    toast(n ? "Found " + n + " new" : "Nothing new");
+    // Scan also drops a row whose file moved and is listed at its new place.
+    const gone = r.removed
+      ? "removed " + r.removed + " that pointed to a moved file" : "";
+    toast([n ? "Found " + n + " new" : (gone ? "" : "Nothing new"), gone]
+      .filter(Boolean).join("; "));
     await loadReader({ force: true });
   } catch (e) {
     toast("Scan failed: " + (e.message || e));

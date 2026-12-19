@@ -15,6 +15,13 @@ became ONE summary (`coffee-and-cap-rates-summer-2026`), and a raw with no
 summary yet has nothing to read. The summary is the readable unit; its raws
 are provenance hanging off it.
 
+ONE EXCEPTION: A CAPTURE WITH NO SUMMARY YET IS STILL LISTED. The summary is
+written by a nightly run, so a page saved this morning was invisible until
+tomorrow, and for as long as that run failed (84 Chrome reading list pages
+sat unlisted for twelve days in 2026-11). Such a capture gets a card built
+from the raw file itself, marked `pending`; when its summary arrives the
+card is the summary's.
+
 DERIVED, NEVER STORED — the atlasvault/walkthroughs discipline. A nightly
 routine keeps adding to this corpus, so a stored copy would be stale by
 morning. The whole scan is a 1.24s read of 8,239 notes (measured on the real
@@ -55,32 +62,38 @@ THUMB_PX = 520
 #   paths  — fragments of the `source:` raw pointer (rung 1)
 #   tags   — whole-word tag matches (rung 2)
 #   hosts  — source_url domains (rung 3)
+#   raw    — the folders under raw/ a capture routine saves into. A capture
+#            there that no summary points to yet is listed as PENDING (see
+#            _raw_units). Only routines that keep saving name one: Plaud has no
+#            folder of its own, and a reading room's raw folder holds items
+#            that were never meant to get a summary each.
 SOURCES = [
     {"id": "youtube", "label": "YouTube", "on": True, "glyph": "video",
      "paths": ("/youtube-subs/",), "tags": ("youtube",),
-     "hosts": ("youtube.com", "youtu.be")},
+     "hosts": ("youtube.com", "youtu.be"), "raw": ("youtube-subs",)},
     {"id": "x", "label": "X", "on": True, "glyph": "post",
      "paths": ("/x-bookmarks/",), "tags": ("x-bookmark",),
-     "hosts": ("x.com", "twitter.com")},
+     "hosts": ("x.com", "twitter.com"), "raw": ("x-bookmarks",)},
     {"id": "voice-memo", "label": "Voice memos", "on": True, "glyph": "audio",
      "paths": ("/voice-memos/", "voicememo"), "tags": ("voice-memo",),
-     "hosts": ()},
+     "hosts": (), "raw": ("voice-memos",)},
     {"id": "plaud", "label": "Plaud", "on": True, "glyph": "audio",
      "paths": ("plaud",), "tags": ("plaud-transcript",), "hosts": ()},
     {"id": "notes", "label": "Notes", "on": True, "glyph": "note",
-     "paths": ("/notes-app/",), "tags": ("notes-app",), "hosts": ()},
+     "paths": ("/notes-app/",), "tags": ("notes-app",), "hosts": (),
+     "raw": ("notes-app",)},
     # The Chrome reading list capture (server/chromereading.py) writes raws
     # under raw/chrome-reading-list/. Only the pointer identifies them: their
     # tags (clippings, web-clip) are shared with hand-made Web Clipper saves,
     # and a page from any host can be on the Chrome reading list.
     {"id": "chrome-reading", "label": "Chrome reading list", "on": True,
      "glyph": "read", "paths": ("/chrome-reading-list/",), "tags": (),
-     "hosts": ()},
+     "hosts": (), "raw": ("chrome-reading-list",)},
     # Off by default. Real ingest, wrong scale for this shelf — see the module
     # docstring. The count is always reported so "off" never reads as "none".
     {"id": "instagram", "label": "Instagram", "on": False, "glyph": "image",
      "paths": ("/instagram/",), "tags": ("instagram",),
-     "hosts": ("instagram.com",)},
+     "hosts": ("instagram.com",), "raw": ("instagram",)},
     {"id": "reading-room", "label": "Reading rooms", "on": False,
      "glyph": "read", "paths": ("/reading-room/",), "tags": (), "hosts": ()},
 ]
@@ -110,7 +123,9 @@ PLATFORM_TAGS = {
     "plaud-transcript", "note-to-self", "reading-room",
 }
 
-_cache = {"key": None, "cards": None, "counts": None, "root": None, "at": 0.0}
+_cache = {"key": None, "cards": None, "counts": None, "root": None, "at": 0.0,
+          "summaries": None, "refs": None, "raw_key": None, "watch": None,
+          "units": None}
 _TTL = 4.0        # a burst of requests pays for one fingerprint walk
 
 
@@ -267,10 +282,12 @@ def _pointers(fm, body):
         ref = m.group(1).strip()
         if ref.startswith("raw/") and ref not in out:
             out.append(ref)
-    return out[:8]
+    return out
 
 
-def _card(path, text, root):
+def _card(path, text, root, refs=None):
+    """One summary note as a card, or None. `refs`, when given, collects EVERY
+    raw capture the note points to (the card itself keeps the first eight)."""
     m = FM_RE.match(text)
     if not m or not SUMMARY_RE.search(m.group(1)):
         return None
@@ -278,6 +295,10 @@ def _card(path, text, root):
     tags = _fm_tags(fm)
     url = _fm_field(fm, "source_url")
     pointers = _pointers(fm, body)
+    if refs is not None:
+        for ref in pointers:
+            refs.update(_ref_keys(ref))
+    pointers = pointers[:8]            # a card shows a few; refs keeps all
     src = _bucket(pointers[0] if pointers else _fm_field(fm, "source"),
                   tags, url)
     date = (_fm_field(fm, "created") or _fm_field(fm, "published")
@@ -310,6 +331,147 @@ def _card(path, text, root):
     }
 
 
+# ----------------------------------------------------------------- pending --
+
+CAPTURE_FILE = "capture.md"
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+_H1_RE = re.compile(r"^#\s+(.+?)\s*$", re.M)
+
+
+def _unit_key(rel):
+    """What a capture is called when a summary points to it, however the
+    pointer was spelled: case folded, `.md` and a trailing `/capture` off, so
+    `raw/x/Post.md`, `raw/x/post` and `raw/x/post/capture.md` are one key."""
+    key = rel.split("#", 1)[0].strip().rstrip("/").lower()
+    if key.endswith(".md"):
+        key = key[:-3]
+    if key.endswith("/capture"):
+        key = key[:-len("/capture")]
+    return key
+
+
+def _ref_keys(ref):
+    """Every capture a pointer covers. A pointer INTO a capture's folder
+    (`raw/x/post/frames/1.jpg`) covers that capture, so each prefix from
+    `raw/<folder>/<name>` down is a key."""
+    parts = [p for p in ref.split("#", 1)[0].split("/") if p]
+    return {_unit_key("/".join(parts[:i])) for i in range(3, len(parts) + 1)}
+
+
+def _raw_units(root):
+    """Every capture the routines have saved, and the folders to watch.
+
+    Returns (units, watch). A unit is (source id, vault path, mtime). A capture
+    is a Markdown file directly in the routine's raw folder, or a folder
+    holding capture.md, either directly there or one folder down (the Notes
+    routine keeps its fetched posts under `captures/`). Nothing else in a
+    capture's folder is a capture.
+
+    `watch` is every folder where a capture can still APPEAR: each raw folder,
+    and each folder inside one that holds no capture.md yet (a group folder
+    such as `captures/`, or a capture whose file is still being written). A
+    folder's own mtime moves when an entry is added to it, so those few stats
+    say whether this walk (0.2 s over 8,009 captures, measured) must run
+    again; see _watch_key."""
+    out, watch = [], []
+
+    def take(src, p):
+        try:
+            st = p.stat()
+        except OSError:
+            return
+        out.append((src, p.relative_to(root).as_posix(), st.st_mtime_ns))
+
+    def entries(d):
+        try:
+            return sorted((e for e in d.iterdir()
+                           if not e.name.startswith((".", "_"))),
+                          key=lambda e: e.name)
+        except OSError:
+            return []
+
+    for s in SOURCES:
+        for folder in s.get("raw", ()):
+            top = root / "raw" / folder
+            watch.append(top)
+            for e in entries(top):
+                if e.is_file():
+                    if e.suffix.lower() == ".md":
+                        take(s["id"], e)
+                elif (e / CAPTURE_FILE).is_file():
+                    take(s["id"], e / CAPTURE_FILE)
+                else:
+                    watch.append(e)
+                    for sub in entries(e):
+                        if not sub.is_dir():
+                            continue
+                        if (sub / CAPTURE_FILE).is_file():
+                            take(s["id"], sub / CAPTURE_FILE)
+                        else:
+                            watch.append(sub)
+    return out, watch
+
+
+def _watch_key(watch):
+    """The watched folders' mtimes: changes when a capture is added, removed,
+    or gets its capture.md. A folder that is gone reads as 0."""
+    key = []
+    for d in watch:
+        try:
+            key.append((str(d), d.stat().st_mtime_ns))
+        except OSError:
+            key.append((str(d), 0))
+    return tuple(key)
+
+
+def _pending_card(src, rel, mtime_ns, root):
+    """A card for a saved capture that has no summary yet, read from the raw
+    file itself. Same fields as a summary's card, plus `pending`."""
+    path = root / rel
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    m = FM_RE.match(text)
+    fm, body = (m.group(1), text[m.end():]) if m else ("", text)
+    title = _plain(_fm_field(fm, "title"))
+    if not title:
+        h = _H1_RE.search(body)
+        stem = path.parent.name if path.name == CAPTURE_FILE else path.stem
+        title = _plain(h.group(1)) if h else stem.replace("-", " ")
+    date = ""
+    for name in ("captured", "created", "published", "date"):
+        v = _fm_field(fm, name)[:10]
+        if _DAY_RE.match(v):
+            date = v
+            break
+    if not date:
+        date = time.strftime("%Y-%m-%d", time.localtime(mtime_ns / 1e9))
+    url = _fm_field(fm, "source_url") or _fm_field(fm, "source")
+    words = len(body.split())
+    desc = _plain(_fm_field(fm, "description"))
+    return {
+        "id": "if" + hashlib.sha1(rel.encode("utf-8")).hexdigest()[:14],
+        "path": rel,
+        "title": title,
+        "source": src,
+        "kind": _fm_field(fm, "source_type"),
+        "date": date,
+        "url": url if url.startswith(("http://", "https://")) else "",
+        "raws": [rel],
+        "duration": _fm_field(fm, "duration"),
+        # Capped like a summary's blurb (_blurb): one line on a card.
+        "blurb": desc[:340],
+        "images": [],
+        "image_count": 0,
+        "topics": [],
+        "links": 0,
+        "words": words,
+        "minutes": max(1, round(words / 220)),
+        "pending": True,
+    }
+
+
 # --------------------------------------------------------------------- scan --
 
 def _fingerprint(wiki):
@@ -327,7 +489,10 @@ def _fingerprint(wiki):
 
 
 def scan(force=False):
-    """Every source-summary in the vault, as cards. Cached on the fingerprint.
+    """Every source-summary in the vault, and every saved capture still
+    waiting for one, as cards. Cached on two fingerprints: the wiki's and the
+    raw folders'. Only a changed wiki re-reads the summaries (the slow part);
+    a newly saved capture re-reads just the captures that are waiting.
 
     Returns (cards, counts) where counts is per-source over EVERYTHING found,
     including the sources that are off — that is what lets the UI state what
@@ -343,22 +508,44 @@ def scan(force=False):
             and _cache["root"] == str(root) and now - _cache["at"] < _TTL):
         return _cache["cards"], _cache["counts"]
     key = _fingerprint(wiki)
+    same_root = _cache["root"] == str(root)
+    watch = _cache["watch"] if same_root else None
+    raw_key = _watch_key(watch) if watch is not None else None
     _cache["root"], _cache["at"] = str(root), now
-    if not force and _cache["key"] == key and _cache["cards"] is not None:
+    if (not force and _cache["key"] == key and raw_key is not None
+            and _cache["raw_key"] == raw_key and _cache["cards"] is not None):
         return _cache["cards"], _cache["counts"]
-    cards, counts = [], {}
-    for p in sorted(wiki.glob("*.md")):
-        try:
-            text = p.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+    if force or raw_key is None or _cache["raw_key"] != raw_key:
+        units, watch = _raw_units(root)
+        raw_key = _watch_key(watch)
+        _cache["units"], _cache["watch"] = units, watch
+    units = _cache["units"]
+    if (force or not same_root or _cache["key"] != key
+            or _cache["summaries"] is None):
+        summaries, refs = [], set()
+        for p in sorted(wiki.glob("*.md")):
+            try:
+                text = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            card = _card(p, text, root, refs)
+            if card:
+                summaries.append(card)
+        _cache["summaries"], _cache["refs"] = summaries, refs
+    summaries, refs = _cache["summaries"], _cache["refs"]
+    cards = list(summaries)
+    for src, rel, mtime_ns in units:
+        if _unit_key(rel) in refs:
             continue
-        card = _card(p, text, root)
-        if not card:
-            continue
-        cards.append(card)
+        card = _pending_card(src, rel, mtime_ns, root)
+        if card:
+            cards.append(card)
+    counts = {}
+    for card in cards:
         counts[card["source"]] = counts.get(card["source"], 0) + 1
     cards.sort(key=lambda c: (c["date"], c["title"]), reverse=True)
-    _cache["key"], _cache["cards"], _cache["counts"] = key, cards, counts
+    _cache["key"], _cache["raw_key"] = key, raw_key
+    _cache["cards"], _cache["counts"] = cards, counts
     return cards, counts
 
 
@@ -390,14 +577,17 @@ def feed(sources=None, force=False, cover_only=False):
         "total": len(cards),
         "shown": len(shown),
         "images": sum(c["image_count"] for c in shown),
+        # Saved, shown, and still waiting for a summary.
+        "pending": sum(1 for c in shown if c.get("pending")),
         "vault": bool(vault_root()),
     }
 
 
 def status():
     cards, counts = scan()
-    return {"vault": bool(vault_root()), "summaries": len(cards),
-            "by_source": counts}
+    waiting = sum(1 for c in cards if c.get("pending"))
+    return {"vault": bool(vault_root()), "summaries": len(cards) - waiting,
+            "pending": waiting, "by_source": counts}
 
 
 # ------------------------------------------------------------------- assets --
