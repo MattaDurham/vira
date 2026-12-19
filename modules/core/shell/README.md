@@ -24,7 +24,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** no other module directly
 
-### Files (42)
+### Files (49)
 
 **Server**
 
@@ -40,6 +40,8 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 | File | What it is |
 |---|---|
+| `static/app.js` | Vira frontend: feed, people, person page, suggestions, actions cockpit. |
+| `static/app.js` | Vira frontend: feed, people, person page, suggestions, actions cockpit. |
 | `static/app.js` | Vira frontend: feed, people, person page, suggestions, actions cockpit. |
 | `static/apple-touch-icon.png` |  |
 | `static/favicon.ico` |  |
@@ -73,13 +75,18 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 | File | What it is |
 |---|---|
+| `tests/ipad_desk_ui.js` | The iPad's light desk, run from the shipped files: the 3D backgrounds rest, the constellation paints less often, a parked World tile draws only what shows, a... |
+| `tests/redraw_ui.js` | Lists and boards that keep what is already on screen: the ideas queue, the Forge board and its list, the people list and the build story's spine. |
 | `tests/test_drag_handle_controls.py` | Regression contract: a drag handle must not swallow a control's click. |
 | `tests/test_fractallink.py` | Exercise the Vira handoff over HTTP with synthetic vaults and no app launch. |
+| `tests/test_ipad_desk.py` | The iPad's light desk, and that a Mac never gets any of it. |
 | `tests/test_omni_palette.py` | The dictation door is held as a source contract. |
 | `tests/test_omniroute.py` | The omni router - rung 2 of the dictation door (claude/omni-router). |
+| `tests/test_redraw.py` | Lists and boards that keep what is already on screen between draws. |
 | `tests/test_touch_selection.py` | Regression contract for the mobile selected-text action palette. |
-| `tests/test_touch_tablet.py` | The page's iPad check, which every iPad-only style and script depends on. |
+| `tests/test_touch_tablet.py` | The page's iPad check, and the iPad-only desk behaviour that hangs off it. |
 | `tests/test_uistate.py` | uistate — the server-persisted desktop arrangement store. |
+| `tests/touch_desk_ui.js` | Run the shipped iPad desk code against stand-ins for Safari: turning the screen, window positions, holding a finger, and giving memory back. |
 | `tests/touch_tablet_ui.js` | Run the page's own iPad check against the devices it has to tell apart. |
 
 **Scripts**

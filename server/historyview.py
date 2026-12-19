@@ -1121,6 +1121,14 @@ def grid(span="day", since=None, until=None, project=None):
             "rows": out_rows, "revision": H.revision()}
 
 
+def missed_slots(span="hour", since=None, until=None, project=None):
+    """The grid's missed cells on their own, for the Time map: a week of
+    hourly cells is over a megabyte and the map draws only these."""
+    return [{"start": c["start"], "end": c["end"], "name": r["name"], "row": r["id"]}
+            for r in grid(span=span, since=since, until=until, project=project)["rows"]
+            for c in r["cells"] if c["outcome"] == "missed"]
+
+
 # ---------------------------------------------------------------- the time map
 
 CATCH_ALL_LANES = ("No folder", "No module")

@@ -7,8 +7,11 @@ window.ViraAssistant = (() => {
   let pending = null;
   let generation = 0;
   let settingsOpen = null;
-  let dirty = false;
-  let painted = "";
+  // The screen is drawn in parts (heading, reminders, calendar, settings
+  // link, coverage). A poll redraws only the parts whose signature moved.
+  const parts = new Map();
+  let section = null;
+  const repaintAll = () => parts.forEach((part) => { part.sig = ""; });
   let feedback = null;
   const dateEdits = new Map();
   const emailViews = new Map();
@@ -80,6 +83,7 @@ window.ViraAssistant = (() => {
       }
       feedback = { text: resultMessage(result, data.action),
         warning: ["blocked", "uncertain", "creating"].includes(result.status) };
+      repaintAll();   // the pressed card comes back live even if its row reads the same
       await load(true);
       if (typeof refreshAlerts === "function") refreshAlerts();
     } catch (e) {
@@ -176,7 +180,6 @@ window.ViraAssistant = (() => {
       notice(status, "Auto uses the system default, or the only writable calendar when no default is available.");
     }
     populate(data.calendar?.destinations);
-    select.addEventListener("change", () => { dirty = true; });
     const refresh = button("Refresh calendars", async () => {
       if (refresh.disabled) return;
       refresh.disabled = true;
@@ -279,7 +282,7 @@ window.ViraAssistant = (() => {
         await request("/api/assistant/config", updates);
         if (window.ViraSettings) window.ViraSettings.invalidate();
         saved.textContent = "Saved.";
-        painted = "";
+        repaintAll();
         load(true).catch(() => {});
       } catch (e) {
         const error = node("p", "assistant-action-error", e.message);
@@ -670,32 +673,35 @@ window.ViraAssistant = (() => {
     });
     body.appendChild(details);
   }
-  function render(data) {
-    const root = host();
-    if (!root || !data) return;
-    const ids = new Set((data.reminders || []).map((row) => row.id));
-    for (const [key, state] of emailViews) if (!ids.has(state.reminderId)) emailViews.delete(key);
-    for (const key of copyStates.keys()) if (!ids.has(key)) copyStates.delete(key);
-    const signature = JSON.stringify([data, feedback]);
-    if (signature === painted && !root.querySelector(".assistant-load-error")) return;
-    painted = signature;
-    // A poll can update commitments while a settings edit stays intact.
-    const editing = dirty ? root.querySelector(".assistant-settings") : null;
-    const coverageOpen = root.querySelector(".assistant-coverage")?.open;
-    const moreOpen = root.querySelector(".assistant-more")?.open;
-    const evidenceOpen = new Set([...root.querySelectorAll("[data-assistant-id]")]
-      .filter((card) => card.querySelector(".assistant-evidence")?.open)
-      .map((card) => card.dataset.assistantId));
-    root.replaceChildren();
-    // The whole section folds under its heading's arrow, like the schedule
-    // below it, so a long list never pushes the rest of the day out of reach.
-    const body = node("details", "assistant-fold");
-    body.open = !folded;
-    body.addEventListener("toggle", () => {
-      folded = !body.open;
-      try { localStorage.setItem(FOLD_KEY, folded ? "1" : "0"); } catch (_) {}
-    });
-    root.appendChild(body);
+  // Swap one part in place when what it shows has changed. `shown` is every
+  // value its drawing code reads from the payload; a field missing from it
+  // is a field that goes stale on screen.
+  function part(key, shown, draw) {
+    // Times are drawn in the device's zone, which moves when it travels.
+    const sig = JSON.stringify([new Date().getTimezoneOffset(), shown]);
+    const old = parts.get(key);
+    if (old && old.sig === sig) return;
+    const hold = node("div");
+    draw(hold);
+    const nodes = [...hold.children];
+    if (old) {
+      const open = new Set(old.nodes.flatMap((n) => [...n.querySelectorAll("[data-assistant-id]")])
+        .filter((card) => card.querySelector(".assistant-evidence")?.open)
+        .map((card) => card.dataset.assistantId));
+      const more = old.nodes.some((n) => n.querySelector(".assistant-more")?.open);
+      nodes.forEach((n) => {
+        n.querySelectorAll("[data-assistant-id]").forEach((card) => {
+          const why = card.querySelector(".assistant-evidence");
+          if (why && open.has(card.dataset.assistantId)) why.open = true;
+        });
+        if (more && n.querySelector(".assistant-more")) n.querySelector(".assistant-more").open = true;
+      });
+      nodes.forEach((n) => section.insertBefore(n, old.nodes[0]));
+      old.nodes.forEach((n) => n.remove());
+    } else nodes.forEach((n) => section.appendChild(n));
+    parts.set(key, { sig, nodes });
+  }
+  function heading(data, body) {
     const head = node("summary", "assistant-head");
     head.appendChild(node("span", "assistant-caret"));
     head.appendChild(node("h3", "", "Reminders & follow-through"));
@@ -727,16 +733,40 @@ window.ViraAssistant = (() => {
       notice(body, "Reminder texts are enabled, but the owner notification channel is not ready. Configure it in Config.", true);
     if (data.enabled && data.settings?.assistant_contact_updates === false)
       notice(body, "Contact facts and summaries are paused. Vira still checks messages for commitments.");
-    reminders(data, body);
-    calendar(data, body);
-    body.appendChild(settingsLink(data));
-    coverage(data, body);
-    body.querySelector(".assistant-coverage").open = !!coverageOpen;
-    if (body.querySelector(".assistant-more")) body.querySelector(".assistant-more").open = !!moreOpen;
-    body.querySelectorAll("[data-assistant-id]").forEach((card) => {
-      if (evidenceOpen.has(card.dataset.assistantId) && card.querySelector(".assistant-evidence"))
-        card.querySelector(".assistant-evidence").open = true;
-    });
+  }
+  function render(data) {
+    const root = host();
+    if (!root || !data) return;
+    const ids = new Set((data.reminders || []).map((row) => row.id));
+    for (const [key, state] of emailViews) if (!ids.has(state.reminderId)) emailViews.delete(key);
+    for (const key of copyStates.keys()) if (!ids.has(key)) copyStates.delete(key);
+    root.querySelector(".assistant-load-error")?.remove();
+    if (!section || section.parentElement !== root) {
+      // The whole section folds under its heading's arrow, like the schedule
+      // below it, so a long list never pushes the rest of the day out of reach.
+      parts.clear();
+      section = node("details", "assistant-fold");
+      section.open = !folded;
+      const fold = section;
+      fold.addEventListener("toggle", () => {
+        folded = !fold.open;
+        try { localStorage.setItem(FOLD_KEY, folded ? "1" : "0"); } catch (_) {}
+      });
+      root.replaceChildren();
+      root.appendChild(section);
+    }
+    const contact = data.contact || {}, cal = data.calendar || {}, s = data.settings || {};
+    part("heading", [data.fixture, data.enabled, data.active, data.worker_running, !!data.last_success,
+      data.last_error, contact.last_error, contact.errors?.length, cal.error, cal.last_error,
+      s.assistant_notify, s.assistant_contact_updates, data.notification_ready, feedback],
+    (body) => heading(data, body));
+    part("reminders", [data.reminders, data.enabled, data.fixture], (body) => reminders(data, body));
+    part("calendar", [cal.drafts, cal.error, cal.last_error, data.fixture], (body) => calendar(data, body));
+    part("settings", [s.assistant_enabled, s.assistant_notify, s.mail_body_index],
+      (body) => body.appendChild(settingsLink(data)));
+    const read = section.querySelector(".assistant-coverage")?.open;
+    part("coverage", [data.last_run, data.last_success, data.contact, data.coverage], (body) => coverage(data, body));
+    section.querySelector(".assistant-coverage").open = !!read;
   }
   async function load(force = false) {
     if (!host()) return;
@@ -763,6 +793,9 @@ window.ViraAssistant = (() => {
     const body = host();
     if (!body) return;
     const fold = body.querySelector(".assistant-fold");
+    // Off-screen cards are only estimated heights (assistant.css); lay them
+    // all out so the scroll lands on the card and not near it.
+    fold?.classList.add("assistant-laid-out");
     folded = false;
     if (fold) fold.open = true;
     const target = [...body.querySelectorAll("[data-assistant-id]")]

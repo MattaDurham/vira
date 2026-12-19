@@ -915,6 +915,7 @@
     const term = state.query.trim().toLowerCase();
     if (state.library === "sources") renderSourcesTab(body, term);
     else renderEverythingTab(body, term);
+    state.everythingDrawn = everythingKey();
   }
 
   /* ---------- the one list ----------------------------------------------
@@ -1065,7 +1066,15 @@
     });
   }
 
-  async function loadEverything() {
+  // What the list of everything is drawn from, so the timer can tell when a
+  // read brought nothing new.
+  function everythingKey() {
+    return JSON.stringify([state.library, state.everything, state.sources, state.everythingLoaded,
+      state.filter, state.groupBy, state.query, state.selectedRow,
+      state.current && [state.current.kind, state.current.id, state.current.rowId]]);
+  }
+
+  async function loadEverything({ timer = false } = {}) {
     try {
       const data = await requestRaw("/api/forge/everything");
       state.everything = data.rows || [];
@@ -1074,7 +1083,8 @@
     } catch (error) {
       toast(`Could not read everything that runs: ${error.message}`);
     }
-    if (state.library !== "sources") renderLibrary();
+    if (state.library === "sources" || (timer && everythingKey() === state.everythingDrawn)) return;
+    renderLibrary();
   }
 
   function sourceLine(item) {
@@ -1535,8 +1545,7 @@
     const nodeHost = q("#forge-nodes");
     const empty = q("#forge-empty");
     if (!world || !nodeHost) return;
-    world.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
-    q("#forge-zoom-value").textContent = `${Math.round(state.zoom * 100)}%`;
+    placeWorld();
     nodeHost.replaceChildren();
     const nodes = state.current?.nodes || [];
     empty.style.display = nodes.length ? "none" : "grid";
@@ -1544,6 +1553,17 @@
     measureCards();
     renderWires();
     syncTools();
+  }
+
+  // Pan and zoom move the one element that holds the cards and the wires;
+  // nothing on the board is rebuilt. At most once per frame.
+  function placeWorld() {
+    q("#forge-world").style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+    q("#forge-zoom-value").textContent = `${Math.round(state.zoom * 100)}%`;
+  }
+  let placing = 0;
+  function setWorldTransform() {
+    if (!placing) placing = requestAnimationFrame(() => { placing = 0; placeWorld(); });
   }
 
   function measureCards() {
@@ -3568,7 +3588,7 @@
     state.zoom = next;
     state.panX = x - worldX * next;
     state.panY = y - worldY * next;
-    renderBoard();
+    setWorldTransform();
   }
 
   function bindViewport() {
@@ -3590,7 +3610,7 @@
       if (Math.hypot(event.clientX - pan.x, event.clientY - pan.y) > 3) pan.moved = true;
       state.panX = pan.px + event.clientX - pan.x;
       state.panY = pan.py + event.clientY - pan.y;
-      renderBoard();
+      setWorldTransform();
     });
     viewport.addEventListener("pointerup", (event) => {
       if (state.connect) finishConnection(event);
@@ -3945,7 +3965,7 @@
     q("#forge-archive")?.addEventListener("click", archiveCurrent);
     // what runs on the Mac changes on its own: refresh the list while it shows
     setInterval(() => {
-      if (forgeShowing() && state.library !== "sources" && !document.hidden) loadEverything();
+      if (forgeShowing() && state.library !== "sources" && !document.hidden) loadEverything({ timer: true });
     }, 20000);
     q("#forge-add").addEventListener("click", (event) => { event.stopPropagation(); showAddMenu(event.currentTarget); });
     q("#forge-arrange").addEventListener("click", arrange);

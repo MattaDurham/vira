@@ -221,11 +221,19 @@ def api_history_grid(span: str = "day", since: str = "", until: str = "", projec
 
 @router.get("/api/history/timemap")
 def api_history_timemap(since: str = "", until: str = "", lane: str = "project",
-                        project: str = "", module: str = "", kind: str = "", app: str = ""):
+                        project: str = "", module: str = "", kind: str = "", app: str = "",
+                        missed: str = ""):
+    """`missed`=hour or day adds the scheduled runs that never happened,
+    judged in cells of that size."""
     f = _filters("", "", project, module, "", kind, "", app, "")
     try:
         with admission.cpu("history.timemap"):
-            return V.timemap(since=since, until=until, lane=lane, filters=f)
+            out = V.timemap(since=since, until=until, lane=lane, filters=f)
+        if missed:
+            with admission.cpu("history.grid"):
+                out["missed"] = V.missed_slots(span=missed, since=since, until=until,
+                                               project=project)
+        return out
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
 

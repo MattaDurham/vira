@@ -58,6 +58,7 @@ vm.runInContext(section('let _modelCat = null;', '// The Claude Code pixel-robot
 vm.runInContext(section('// Preparing a session is local UI state.', 'let runAction = null;'), context);
 vm.runInContext(section('// Preserve the resolved version:', '// The engine badge'), context);
 vm.runInContext(section('function providerBadge(', 'let _instCfg'), context);
+vm.runInContext(section('function agentLaneIndex(', 'function renderAgentLine('), context);
 vm.runInContext(section('const activeTerms = {};', '// A resumed conversation continues'), context);
 vm.runInContext(section('async function orphanResume(', '// Merge/discard'), context);
 const tick = () => new Promise((r) => setImmediate(r));
