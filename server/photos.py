@@ -3,7 +3,9 @@ map them to CRM person ids by shared email/phone. Deterministic sqlite reads;
 thumbnails cached on disk and re-extracted whenever the AddressBook stores
 change, so an updated contact photo reaches Vira without a restart.
 """
+import shutil
 import sqlite3
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -15,6 +17,13 @@ from . import fixtures, settings
 
 AB_GLOB = Path.home() / "Library" / "Application Support" / "AddressBook" / "Sources"
 CACHE = Path(__file__).resolve().parent.parent / "data" / "photo-cache"
+
+# A second copy of each large photo for the avatars in lists: contact photos
+# run to about 600 px a side and the largest avatar is 64 px, so a list of
+# people held over 100 MB of decoded pictures. World keeps the full photo,
+# because it zooms in. 256 covers 64 px on a 3x screen with room to spare.
+SMALL = CACHE / "small"
+SMALL_PX = 256
 
 # how often the watcher re-stats the AddressBook stores for changes
 RESCAN_S = 600
@@ -48,6 +57,34 @@ def _write_cache(pid, img):
         pass
     out.write_bytes(img)
     return out
+
+
+def _longest_side(src):
+    res = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(src)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=30)
+    sides = [int(line.split(":")[1]) for line in res.stdout.splitlines()
+             if line.strip().startswith("pixel") and line.split(":")[1].strip().isdigit()]
+    return max(sides, default=0)
+
+
+def _write_small(src):
+    """Keep SMALL's copy of one photo in step with it. A photo that is
+    already small, or a machine without sips, has no copy and the full
+    photo is served. Runs in the index build, never in a request."""
+    out = SMALL / src.name
+    if out.exists() and out.stat().st_mtime >= src.stat().st_mtime:
+        return
+    out.unlink(missing_ok=True)           # never outlive the photo it was made from
+    if not settings.IS_MAC or not shutil.which("sips") or _longest_side(src) <= SMALL_PX:
+        return
+    SMALL.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.stem + ".tmp.jpg")
+    res = subprocess.run(["sips", "-Z", str(SMALL_PX), str(src), "--out", str(tmp)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=30)
+    if res.returncode == 0 and tmp.exists():
+        tmp.replace(out)
+    else:
+        tmp.unlink(missing_ok=True)
 
 
 def _ab_stamp():
@@ -109,6 +146,11 @@ def build_index():
         except OSError:
             continue
     _built.set()
+    for src in list(_index.values()):
+        try:
+            _write_small(src)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
 
 
 def _watch_loop():
@@ -131,11 +173,21 @@ def start_background_build():
     threading.Thread(target=_watch_loop, daemon=True, name="vira-photos").start()
 
 
-def photo_path(pid):
+def photo_path(pid, small=False):
+    """The contact photo on disk, or None. `small` asks for the avatar copy
+    and gets the full photo until one that matches it exists."""
     if settings.fixture_mode():
         return fixtures.avatar(pid)
-    p = _index.get(pid)
-    if p and p.exists():
-        return p
-    cached = CACHE / f"{pid}.jpg"
-    return cached if cached.exists() else None
+    full = _index.get(pid)
+    if not (full and full.exists()):
+        full = CACHE / f"{pid}.jpg"
+        if not full.exists():
+            return None
+    if small:
+        copy = SMALL / full.name
+        try:
+            if copy.stat().st_mtime >= full.stat().st_mtime:
+                return copy
+        except OSError:
+            pass
+    return full

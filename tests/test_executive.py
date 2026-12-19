@@ -47,7 +47,7 @@ class ExecutiveTests(unittest.TestCase):
             mock.patch.object(executive.settings, "fixture_mode", return_value=False),
             mock.patch("server.mail.accounts_view", return_value={"accounts": []}),
             mock.patch("server.calendarplan.destinations", create=True,
-                       side_effect=lambda: {"selected": {"id": "example", "name": "Personal"}
+                       side_effect=lambda **_kw: {"selected": {"id": "example", "name": "Personal"}
                                             if self.cfg.get("assistant_calendar_name") or self.cfg.get("assistant_calendar_id")
                                             else None, "calendars": [], "available": True}),
             mock.patch.object(executive.crm, "_load", side_effect=lambda: copy.deepcopy(self.corpus)),
@@ -93,6 +93,54 @@ class ExecutiveTests(unittest.TestCase):
             self.assertIn("health:assistant", ids)
             self.assertIn("assistant:calendar:unknown-write", ids)
             self.assertIn("assistant:calendar:no-slot", ids)
+
+    def test_attention_never_pays_for_the_whole_status(self):
+        # Every open page reads these rows every 5 s. The drafts filter has
+        # to reach the store read, and the source links must not be looked up.
+        from server import assistantresources, calendarplan, mail
+        with mock.patch.object(calendarplan, "list_drafts", return_value=[]) as drafts:
+            rows = executive.attention_rows()
+        self.assertEqual([r["title"] for r in rows], ["Send the revised outline"])
+        assistantresources.enrich.assert_not_called()
+        mail.accounts_view.assert_not_called()
+        keep = drafts.call_args.kwargs["only"]
+        self.assertTrue(keep({"status": "uncertain"}))
+        self.assertTrue(keep({"status": "suggested", "schedule_kind": "commitment", "start": ""}))
+        self.assertFalse(keep({"status": "suggested"}))
+        self.assertFalse(keep({"status": "suggested", "schedule_kind": "commitment", "start": "2026-09-11"}))
+
+    def test_attention_still_says_when_a_store_cannot_be_read(self):
+        from server import calendarplan
+        with mock.patch.object(calendarplan, "list_drafts", side_effect=ValueError("broken")):
+            rows = executive.attention_rows()
+        self.assertEqual(rows[0]["id"], "health:assistant")
+        self.assertIn("Calendar drafts need repair", rows[0]["sub"])
+
+    def test_screen_copy_drops_internal_fields_and_leaves_the_rows_whole(self):
+        snap = {"calendar": {"drafts": [{"id": "d1", "title": "Block", "updated_at": "now", "quote": "q",
+                                         "evidence": [{"id": "x", "quote": "said", "message_id": "m"}, "plain"]}],
+                             "destinations": {"selected": None}},
+                "reminders": [dict(executive.reminders(NOW)[0], resources=[{"kind": "email", "message_id": "m"}])]}
+        before = copy.deepcopy(snap)
+        out = executive.for_screen(snap)
+        self.assertEqual(snap, before, "the caller's rows are not touched")
+        self.assertEqual(out["calendar"]["drafts"], [{"id": "d1", "title": "Block", "quote": "q",
+                                                      "evidence": [{"quote": "said"}, "plain"]}])
+        self.assertEqual(out["calendar"]["destinations"], {"selected": None})
+        row = out["reminders"][0]
+        self.assertEqual(row["resources"], [{"kind": "email", "message_id": "m"}], "a link keeps its locator")
+        self.assertEqual(sorted(row["evidence"][0]), ["channel", "quote", "when"])
+        self.assertNotIn("subject_key", row)
+        self.assertEqual(executive.for_screen({}), {})
+
+    def test_screen_reads_none_of_the_fields_left_out(self):
+        # The list of fields to leave out is only right while the screen
+        # ignores them; a later use of one fails here, not as a blank line.
+        source = (Path(__file__).resolve().parent.parent / "static" / "assistant.js").read_text(encoding="utf-8")
+        for var, names in (("r", executive._REMINDER_INTERNAL), ("row", executive._REMINDER_INTERNAL),
+                           ("reminder", executive._REMINDER_INTERNAL), ("d", executive._DRAFT_INTERNAL)):
+            for name in names:
+                self.assertNotRegex(source, rf"(?<![\w.]){var}\??\.{name}\b")
 
     def test_undated_stale_and_them_owed_have_different_phone_policy(self):
         self.corpus["profiles"]["p_test"]["open_loops"] = [

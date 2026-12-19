@@ -470,8 +470,53 @@ def _calendar_drafts(only=None):
         return {"drafts": [], "error": f"Calendar drafts need repair ({type(exc).__name__})."}
 
 
-def status(source_items=()):
+def _calendar_destinations():
     from . import calendarplan
+    try:
+        return calendarplan.destinations(stale_ok=True)
+    except Exception:
+        return {"available": False, "calendars": [], "selected": None,
+                "error": "Calendar selection could not be checked."}
+
+
+def settings_view():
+    return {"settings": config(), "fixture": settings.fixture_mode(),
+            "calendar": {"destinations": _calendar_destinations()}}
+
+
+# What static/assistant.js never reads. These were half of a 2.7 MB answer
+# fetched every 30 s, and updated_at alone made each one look new, so the
+# page rebuilt about 21,000 elements to show the same list. Naming what to
+# leave out, not what to keep, means a new field reaches the page by default.
+_REMINDER_INTERNAL = frozenset({"assistant_key", "subject_key", "source", "since",
+                                "priority", "due_quote", "notify_eligible"})
+_DRAFT_INTERNAL = frozenset({"source", "source_key", "links", "created_at", "updated_at",
+                             "time_quote", "owner_only_quote", "commitment_key", "subject_key",
+                             "planned_at", "commitment_what", "due_quote", "due_updated_by_owner"})
+_EVIDENCE_SHOWN = ("quote", "text", "what", "channel", "when")
+
+
+def _screen_row(row, internal):
+    out = {k: v for k, v in row.items() if k not in internal}
+    if isinstance(out.get("evidence"), list):
+        out["evidence"] = [{k: ref[k] for k in _EVIDENCE_SHOWN if k in ref}
+                           if isinstance(ref, dict) else ref for ref in out["evidence"]]
+    return out
+
+
+def for_screen(snap):
+    """status() without the fields no screen shows. A copy: attention_rows
+    and the worker read the full rows."""
+    out = dict(snap)
+    if isinstance(out.get("reminders"), list):
+        out["reminders"] = [_screen_row(r, _REMINDER_INTERNAL) for r in out["reminders"]]
+    if isinstance(out.get("calendar"), dict):
+        out["calendar"] = dict(out["calendar"], drafts=[
+            _screen_row(d, _DRAFT_INTERNAL) for d in out["calendar"].get("drafts", [])])
+    return out
+
+
+def status(source_items=()):
     cfg = config()
     state, reminder_rows = _delivery()
     try:
@@ -483,11 +528,7 @@ def status(source_items=()):
             row["resources_note"] = "Source links could not be loaded. Your commitment is still saved."
     contact = _contact_status()
     calendar = _calendar_drafts()
-    try:
-        calendar["destinations"] = calendarplan.destinations(stale_ok=True)
-    except Exception:
-        calendar["destinations"] = {"available": False, "calendars": [], "selected": None,
-                                    "error": "Calendar selection could not be checked."}
+    calendar["destinations"] = _calendar_destinations()
     notices = []
     if not contact.get("mail_body_index"):
         notices.append("Email body indexing is off; full email history and sent replies are not covered.")

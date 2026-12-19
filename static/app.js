@@ -423,7 +423,7 @@ function avatarNode(personId, name, known = true, hasPhoto = true) {
   if (personId && hasPhoto) {
     const img = document.createElement("img");
     img.loading = "lazy"; // the A-Z list is the full registry
-    img.src = "/api/photo/" + personId;
+    img.src = "/api/photo/" + personId + "?s=256";
     img.alt = "";
     img.onerror = () => { img.remove(); a.textContent = initials(name); };
     a.appendChild(img);
@@ -722,6 +722,10 @@ function startStream() {
   // fallback when the stream is down.
   es.addEventListener("session", (e) => {
     try { onSessionEvent(JSON.parse(e.data)); } catch { /* malformed */ }
+  });
+  // the restart queue changed phase (restart.js, which loads after this file)
+  es.addEventListener("restart", (e) => {
+    try { onRestartEvent(JSON.parse(e.data)); } catch { /* malformed */ }
   });
 }
 
@@ -31220,7 +31224,7 @@ async function readerProbe() {
   // the curated working set rather than the catalog.
   try { await fetchReaderPages(); } catch { readerPages = []; }
   let queued = 0;
-  try { queued = (await api("/api/reading/list")).counts?.total || 0; }
+  try { queued = (await api("/api/reading/count")).total || 0; }
   catch { queued = 0; }
   if ((readerPages && readerPages.length) || queued) return;
   document.querySelector('.dock-item[data-dock="reader"]')?.remove();

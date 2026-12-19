@@ -24,7 +24,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Core / Shell](../shell/README.md), [Work / Sessions](../../work/sessions/README.md)
 
-### Files (32)
+### Files (34)
 
 **Server**
 
@@ -32,6 +32,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 |---|---|
 | `server/admission.py` | Admission control for CPU-bound request work — the guard that keeps one busy window from freezing the whole server. |
 | `server/backup.py` | Local backup rotation for the canonical, non-regenerable data in data/. |
+| `server/compress.py` | Gzip for text answers, so a tablet on Tailscale receives a fifth of the bytes. |
 | `server/filelock.py` | Tiny cross-process file lock shared by the JSON stores. |
 | `server/gitutil.py` | One home for the git subprocess call. |
 | `server/instance.py` | Runtime identity and ownership for parallel Vira processes. |
@@ -60,6 +61,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/test_async_controls.py` | Behavior regressions for request ownership and slow Config/poll responses. |
 | `tests/test_backup_assistant.py` | Durable assistant ledgers enter the local rotation as complete files. |
 | `tests/test_bucket_a.py` | Bucket-A self-protection fixes (external audit 2026-07-16, EVALUATION.md triage A; executed 2026-07-20 as decision D5): profile writes fail closed with quara... |
+| `tests/test_compress.py` | Which answers are compressed, through the real middleware and a client. |
 | `tests/test_instance_runtime.py` | Parallel processes retain full capabilities and own only their execution. |
 | `tests/test_jsonstore.py` | jsonstore — the shared JSON-store discipline (and its two adopters). |
 | `tests/test_platform.py` | Mac-only seams must degrade, never crash, off-Mac (P0 portable core). |

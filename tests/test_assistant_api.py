@@ -130,6 +130,15 @@ class AssistantAPI(unittest.TestCase):
         tick.assert_not_called()
         self.send.assert_not_called()
 
+    def test_settings_route_carries_the_calendar_card_and_no_lists(self):
+        response = self.client.get("/api/assistant/settings")
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(sorted(body), ["calendar", "fixture", "settings"])
+        self.assertEqual(body["settings"]["assistant_calendar_name"], "Synthetic personal")
+        self.assertEqual(list(body["calendar"]), ["destinations"])
+        self.assertEqual(body["calendar"]["destinations"]["selected"]["id"], "synthetic")
+
     def test_focused_page_loads_only_the_assistant_entry_point(self):
         response = self.client.get("/assistant")
         self.assertEqual(response.status_code, 200)

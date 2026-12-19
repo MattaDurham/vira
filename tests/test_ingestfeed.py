@@ -292,6 +292,22 @@ class Feed(Base):
         dates = [i["date"] for i in ingestfeed.feed(force=True)["items"]]
         self.assertEqual(dates, sorted(dates, reverse=True))
 
+    def test_the_reader_gets_one_picture_path_and_the_true_count(self):
+        for n in (1, 2, 3):
+            self.asset(f"wiki/assets/b/{n}.png")
+        self.write("b", "title: B\ntype: source-summary\ntags: [notes-app]",
+                   "\n".join(f"![[wiki/assets/b/{n}.png]]" for n in (1, 2, 3)))
+        everything = [s["id"] for s in ingestfeed.SOURCES] + ["other"]
+        ingestfeed.scan(force=True)
+        full = ingestfeed.feed(sources=everything)
+        cover = ingestfeed.feed(sources=everything, cover_only=True)
+        pick = lambda feed: next(c for c in feed["items"] if c["path"].endswith("b.md"))  # noqa: E731
+        self.assertEqual(pick(cover)["images"], [{"path": pick(full)["images"][0]["path"]}])
+        self.assertEqual(pick(cover)["image_count"], 3)
+        self.assertEqual(cover["images"], full["images"])
+        self.assertEqual(len(pick(ingestfeed.feed(sources=everything))["images"]), 3,
+                         "the cached card keeps its whole list")
+
     def test_no_read_state_rides_the_feed(self):
         # Read marks were removed (owner's call, 2026-11-04): nothing on a
         # card or in the totals says whether it was read.

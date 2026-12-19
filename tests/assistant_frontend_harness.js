@@ -183,7 +183,7 @@ const card = (id) => host.querySelectorAll("[data-assistant-id]").find((n) => n.
   // saving through /api/assistant/config. Nothing about texts or email.
   const calendarHost = new Element("div");
   await ui.calendarCard(calendarHost);
-  assert.equal(requests.at(-1), "/api/assistant");
+  assert.equal(requests.at(-1), "/api/assistant/settings", "the card never fetches the reminder list");
   const cfield = (name, parent = calendarHost) =>
     [...parent.querySelectorAll("input"), ...parent.querySelectorAll("select")].find((n) => n.name === name);
   assert.equal(cfield("assistant_calendar_id").value, "saved-name");

@@ -60,13 +60,9 @@ INDEX_SECS = 10
 # Listening ports and Vira instances are re-read this often.
 INSTANCE_SECS = 10
 INSTANCE_PORTS = range(8377, 8400)    # live is 8377; branch instances 8378-8399
-# Vira's own change log groups are rebuilt at most this often.
-CHANGELOG_SECS = 300
 # Repositories scanned. Sessions roam; the ones most recently worked in
 # are the ones whose branches matter.
 REPOS_MAX = 16
-# Days of landings and change-log entries shown in the timeline.
-TIMELINE_DAYS = 60
 STATUS_RANK = {"Needs you": 0, "Working": 1, "Jobs running": 2, "Idle": 3, "Closed": 4}
 BASE_NAMES = {"main", "master", "trunk", "develop", "HEAD"}
 
@@ -373,7 +369,6 @@ class Fleet:
         self.sigs = {}             # repo root -> (signature, scanned at)
         self.roots_seen = {}       # repo root -> last session activity ms
         self.inst = ([], [], 0.0)  # instances, listener pids, read at
-        self.vira_log = (0.0, None)
         self.live_lock = threading.Lock()
         self.slow_lock = threading.Lock()
         self.last_rows = []
@@ -1210,37 +1205,7 @@ class Fleet:
         for root, scan in list(self.scans.items()):
             repos.append(label_repo(scan, live, self.inst[0], t_now))
         repos.sort(key=lambda r: -self.roots_seen.get(r["root"], 0))
-        week = [dict(id=r["id"], tool=r["tool"], title=r["title"], project=r["project"],
-                     start=r.get("startedAt") or r.get("createdAt") or r.get("lastAt"),
-                     end=r.get("lastAt") or r.get("startedAt"), live=r["live"], status=r["status"])
-                for r in rows if (r.get("lastAt") or 0) > t_now - WEEK_MS]
-        week.sort(key=lambda w: w["start"] or 0)
-        return dict(at=t_now, repos=repos, calls=self.call_rows, week=week,
-                    viraRepo=own, viraLog=self._vira_log(t_now))
-
-    def _vira_log(self, t_now):
-        """Vira's own change log (retros, ideas, jobs by local day), shown
-        beside the landings in Vira's lane."""
-        at, groups = self.vira_log
-        if groups is not None and time.time() - at < CHANGELOG_SECS:
-            return groups
-        try:
-            built = changelog.groups()
-        except Exception as e:  # noqa: BLE001 - a broken source is a note, not a crash
-            log("changelog failed:", repr(e))
-            built = []
-        cutoff = time.strftime("%Y-%m-%d", time.localtime((t_now - TIMELINE_DAYS * DAY_MS) / 1000))
-        groups = []
-        for g in built:
-            if g["date"] < cutoff:
-                continue
-            # A dropped idea is a decision not to change anything; the
-            # timeline is what changed.
-            groups.append(dict(date=g["date"], goal=g.get("goal") or "", entries=[
-                dict(text=fc.clip(e.get("text") or "", 300), kind=e.get("kind"), ts=e.get("ts"),
-                     source=e.get("source")) for e in g["entries"][:40] if e.get("kind") != "dropped"]))
-        self.vira_log = (time.time(), groups)
-        return groups
+        return dict(at=t_now, repos=repos, calls=self.call_rows, viraRepo=own)
 
     # ----- everything at once
 

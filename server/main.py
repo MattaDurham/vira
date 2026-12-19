@@ -29,7 +29,7 @@ from . import (
                backup, brainchat, brief, virachat, sourcehealth,
                admininbox, briefstate, changelog,
                circuits,
-               companion,
+               companion, compress,
                contactcard, contactsync,
                correspondence, reminderstickies, workresults,
                crmindex,
@@ -104,6 +104,9 @@ ROOT = Path(__file__).resolve().parent.parent
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 app = FastAPI(title="Vira")
+# Added first, so it sits innermost: it sees a JSON answer as one body, and
+# the request still counts as work until its last compressed byte is sent.
+app.add_middleware(compress.Middleware)
 app.add_middleware(runtimework.Middleware)
 app.include_router(correspondence.router)
 app.include_router(reminderstickies.router)
@@ -1702,8 +1705,9 @@ def api_subs_evidence(mid: str):
 
 
 @app.get("/api/photo/{pid}")
-def api_photo(pid: str):
-    p = photos.photo_path(pid)
+def api_photo(pid: str, s: int | None = None):
+    """A contact photo; `s` is the size in pixels the caller draws it at."""
+    p = photos.photo_path(pid, small=bool(s and s <= photos.SMALL_PX))
     if not p:
         raise HTTPException(404, "no photo")
     # no-cache = revalidate each time (cheap local 304s), so a refreshed
@@ -2129,10 +2133,15 @@ def api_feed_read_all(req: ReadAllReq):
 @app.get("/api/assistant")
 def api_assistant():
     if settings.fixture_mode() or settings.sandboxed():
-        return executive.status()
-    with watcher.lock:
-        source_items = list(watcher.feed)
-    return executive.status(source_items=source_items)
+        snap = executive.status()
+    else:
+        with watcher.lock:
+            source_items = list(watcher.feed)
+        snap = executive.status(source_items=source_items)
+    # A Response, not a dict (the api_ingestfeed rule): this is the largest
+    # answer a page polls, and FastAPI would walk and serialize a plain dict
+    # on the event loop, holding up every other request while it did.
+    return JSONResponse(executive.for_screen(snap))
 
 
 @app.get("/assistant")
@@ -2144,6 +2153,13 @@ def assistant_page():
 def api_assistant_calendars(refresh: bool = False):
     from . import calendarplan
     return calendarplan.destinations(refresh=refresh)
+
+
+@app.get("/api/assistant/settings")
+def api_assistant_settings():
+    """What the calendar card in Config shows, without the reminder and
+    draft lists that /api/assistant carries."""
+    return executive.settings_view()
 
 
 @app.post("/api/assistant/config")
@@ -2993,6 +3009,13 @@ def api_reading_list():
             "tagging": doctags.status(docs)}
 
 
+@app.get("/api/reading/count")
+def api_reading_count():
+    """How many documents the Reader holds: all a page needs at startup to
+    decide whether the Reader has anything to open."""
+    return readinglist.counts()
+
+
 @app.post("/api/reading/list/tag")
 def api_reading_list_tag(batches: int = 1):
     """Tag pending documents. Bounded — a click can never become an unbounded
@@ -3062,7 +3085,8 @@ def api_ingestfeed(sources: str = "", force: bool = False):
         # every one of them before serializing — measured 9s per request
         # against 0.08s for a plain json.dumps of the same dict. The feed is
         # already plain JSON-safe types, so encode it directly.
-        return JSONResponse(ingestfeed.feed(sources=want, force=force))
+        return JSONResponse(ingestfeed.feed(sources=want, force=force,
+                                            cover_only=True))
 
 
 @app.get("/api/vault/asset")
@@ -3245,6 +3269,13 @@ def api_group_send(req: GroupSendReq):
 
 @app.get("/api/stream")
 async def api_stream():
+    # A third kind of frame, `event: restart`, says when the restart queue
+    # changes phase. It is read from the coordinator on each turn of the loop
+    # below rather than published: the frame says "go and look", so a page
+    # that connects late gets the current phase first, and nothing is queued
+    # for it meanwhile. Pages used to ask every 2 s, which made this the most
+    # requested route on the server.
+    #
     # One SSE channel, two producers: the iMessage watcher (unnamed `data:`
     # frames, consumed by the feed's onmessage) and the live-session registry
     # (`event: session` frames — permission requests, transcript pokes,
@@ -3255,10 +3286,14 @@ async def api_stream():
     session.sessions.subscribe(q)
 
     async def gen():
-        ticks = 0
+        ticks, restart_mark = 0, None
         try:
             yield "event: hello\ndata: {}\n\n"
             while True:
+                mark = restart.coordinator.mark()
+                if mark != restart_mark:
+                    restart_mark = mark
+                    yield f"event: restart\ndata: {json.dumps(mark)}\n\n"
                 try:
                     while True:  # drain bursts fully each tick
                         item = q.get_nowait()
