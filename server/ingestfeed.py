@@ -362,12 +362,19 @@ def scan(force=False):
     return cards, counts
 
 
-def feed(sources=None, force=False):
-    """The shelf: cards for the selected sources, plus what was left out."""
+def feed(sources=None, force=False, cover_only=False):
+    """The shelf: cards for the selected sources, plus what was left out.
+
+    `cover_only` is for the Reader, which draws one picture per card: it
+    keeps that picture's path and leaves the rest of the list out (it was
+    7 of the payload's 9 MB). `image_count` still says how many there are."""
     cards, counts = scan(force=force)
     want = set(sources) if sources else set(DEFAULT_ON)
     # Copies, never the cached dicts: `scan()` hands back the cache itself.
     shown = [dict(c) for c in cards if c["source"] in want]
+    if cover_only:
+        for card in shown:
+            card["images"] = [{"path": im["path"]} for im in card["images"][:1]]
     known = {s["id"] for s in SOURCES}
     chips = [{"id": s["id"], "label": s["label"], "glyph": s["glyph"],
               "count": counts.get(s["id"], 0), "on": s["id"] in want}

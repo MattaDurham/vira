@@ -35,7 +35,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [People / CRM](../crm/README.md)
 
-### Files (11)
+### Files (12)
 
 **Server**
 
@@ -57,6 +57,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/test_contactsync.py` | Contacts sync: the survey, the watermark, the inbound writes, the push, card creation and the review list, over a temp CRM and synthetic Apple cards (load_ca... |
 | `tests/test_crmmerge.py` | CRM duplicates and the merge (server/crmmerge.py) over a temp CRM root, a temp card overlay, a temp sync store and a temp merge store. |
 | `tests/test_names.py` | server/names.py: the one answer to "could these two names be one person?" that the merge, the fold and the import check share. |
+| `tests/test_photos.py` | The avatar copy of a contact photo: used when it matches, never stale. |
 
 ### Routes (10)
 

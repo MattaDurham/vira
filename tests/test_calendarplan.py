@@ -246,6 +246,92 @@ class DestinationDiscovery(CalendarFixture):
         self.assertIsNone(found["selected"])
         self.assertIn("Calendar access unavailable", found["error"])
 
+    def age(self, seconds):
+        plans._destination_cache["at"] = plans.time.monotonic() - seconds
+
+    def test_a_screen_never_waits_for_an_ageing_calendar_list(self):
+        plans.destinations()
+        self.age(plans.DESTINATION_FRESH_S + 1)
+        renamed = copy.deepcopy(plans._metadata_native.return_value)
+        renamed["calendars"][0]["name"] = "Renamed"
+        renamed["calendars"][0]["is_default"] = True
+        self.cfg["assistant_calendar_name"] = ""
+        plans._metadata_native.return_value = renamed
+        later = []
+        with mock.patch.object(plans, "_spawn", later.append):
+            self.assertEqual(plans.destinations(stale_ok=True)["selected"]["name"], "Personal test")
+            plans.destinations(stale_ok=True)
+            self.assertEqual(len(later), 1, "one refresh, however many screens ask")
+            self.assertEqual(plans._metadata_native.call_count, 1)
+            later.pop()()
+            self.assertEqual(plans.destinations(stale_ok=True)["selected"]["name"], "Renamed")
+            self.age(plans.DESTINATION_FRESH_S + 1)
+            plans.destinations(stale_ok=True)
+            self.assertEqual(len(later), 1, "the next ageing list is refreshed too")
+            later.pop()()
+
+    def test_a_decision_to_write_never_uses_an_ageing_list(self):
+        plans.destinations()
+        self.age(plans.DESTINATION_FRESH_S + 1)
+        with mock.patch.object(plans, "_spawn") as spawn:
+            plans.destinations()
+            self.assertEqual(plans._metadata_native.call_count, 2)
+            self.age(plans.DESTINATION_STALE_S + 1)
+            plans.destinations(stale_ok=True)
+            self.assertEqual(plans._metadata_native.call_count, 3, "too old even for a screen")
+        spawn.assert_not_called()
+
+    def test_the_settings_card_never_opens_on_an_old_failure(self):
+        from server import executive
+        working = plans._metadata_native.return_value
+        plans._metadata_native.side_effect = RuntimeError("not authorized")
+        self.assertIn("not authorized", plans.destinations()["error"])
+        self.age(plans.DESTINATION_FRESH_S + 1)
+        plans._metadata_native.side_effect = None
+        plans._metadata_native.return_value = working
+        with mock.patch.object(plans, "_spawn"):
+            self.assertIn("not authorized", plans.destinations(stale_ok=True)["error"])
+            self.assertTrue(executive.settings_view()["calendar"]["destinations"]["available"])
+
+    def test_a_slow_calendar_read_holds_up_nobody_who_has_a_list(self):
+        plans.destinations()
+        self.age(plans.DESTINATION_FRESH_S + 1)
+        entered, release = threading.Event(), threading.Event()
+        value = plans._metadata_native.return_value
+
+        def slow():
+            entered.set()
+            release.wait(10)
+            return value
+        plans._metadata_native.side_effect = slow
+        reader = threading.Thread(target=plans.destinations, kwargs={"refresh": True})
+        reader.start()
+        try:
+            self.assertTrue(entered.wait(10))
+            with mock.patch.object(plans, "_spawn"):
+                self.assertTrue(plans.destinations(stale_ok=True)["available"])
+            self.assertTrue(reader.is_alive(), "answered while the read was still running")
+        finally:
+            release.set()
+            reader.join(10)
+
+    def test_a_list_reads_settings_calendars_and_commitments_once(self):
+        for n in range(6):
+            self.stage(dict(PROPOSAL, title=f"Writing time {n}"), dict(SOURCE, id=f"mail-{n}"))
+        ids = [d["id"] for d in plans.list_drafts()]
+        self.assertEqual(len(ids), 6)
+        for ident in ids[:3]:
+            self.mutate_draft(ident, schedule_kind="commitment", status="blocked")
+        self.current.side_effect = self.real_current_commitment
+        plans.settings.raw.reset_mock()
+        with mock.patch("server.executive.commitment_records", return_value=[]) as records, \
+             mock.patch.object(plans, "destinations", wraps=plans.destinations) as asked:
+            rows = plans.list_drafts()
+            self.assertEqual(len(rows), 6)
+            self.assertEqual(records.call_count, 1)
+            self.assertEqual(asked.call_count, 1)
+            self.assertEqual(len(plans.list_drafts(only=lambda d: d["status"] == "blocked")), 3)
+
     def test_destination_is_revalidated_immediately_before_creation(self):
         draft = self.stage()
         plans._metadata_native.return_value = {"calendars": [], "default_id": ""}

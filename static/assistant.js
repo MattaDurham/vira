@@ -294,7 +294,7 @@ window.ViraAssistant = (() => {
     const wait = node("p", "hint waiting", "Reading calendars...");
     container.appendChild(wait);
     try {
-      const data = await request("/api/assistant");
+      const data = await request("/api/assistant/settings");
       wait.remove();
       calendarSettings(container, data);
     } catch (e) {

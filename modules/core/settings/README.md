@@ -22,7 +22,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Core / Shell](../shell/README.md), [Core / Runtime](../runtime/README.md), [Core / Setup](../setup/README.md), [Models / Backends](../../models/backends/README.md)
 
-### Files (10)
+### Files (11)
 
 **Server**
 
@@ -46,6 +46,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/test_config_ui.py` | Exercise Config status, navigation and connector progress through real renderers. |
 | `tests/test_provider_disable.py` | The provider disable switch - config `providers_disabled`. |
 | `tests/test_secrets.py` | The secrets ladder: OS store first, locked file as the portable floor. |
+| `tests/test_settings_pinned.py` | settings.pinned(): one read of the config for one listing, and no longer. |
 | `tests/test_settingschema.py` | The one settings table: every key declared once, every writer through settings.save, the public template generated from the table. |
 
 **Other**

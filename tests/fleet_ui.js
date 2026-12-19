@@ -167,11 +167,8 @@ const repos = {
     { root: "/r/beta", name: "beta", landings: [
       { at: NOW - 3 * H, tool: "codex", branch: "codex/y", subject: "Merge branch codex/y", pr: null, files: 2, insertions: 5, deletions: 0 }],
       changelog: [] }],
-  viraLog: [{ date: "x", entries: [{ text: "Shipped the thing", kind: "ship", ts: new Date(NOW - 4 * H).toISOString(), source: "retro" }] }],
   calls: [{ folder: "alpha", kind: "library tagging", today: 2, week: 10, last: NOW - H },
           { folder: "beta", kind: "other", today: 0, week: 5, last: NOW - DAY }],
-  week: [{ id: "w1", tool: "claude", project: "alpha", title: "W", start: NOW - 9 * DAY, end: NOW - 2 * DAY },
-         { id: "i1", tool: "codex", project: "beta", title: "I", start: NOW - H, end: NOW, live: true }],
 };
 const calls = F.callRows(repos.calls, f());
 assert.equal(calls[0].weekW, 1, "the busiest row fills its cell");

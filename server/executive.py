@@ -446,15 +446,81 @@ def tick(*, automatic=False):
         _tick_lock.release()
 
 
-def status(source_items=()):
-    from . import calendarplan, contactintel
-    cfg = config()
+def _delivery():
+    """(delivery state, reminder rows), with an unreadable store said aloud."""
     try:
-        state = _state()
-        reminder_rows = reminders()
+        return _state(), reminders()
     except (OSError, ValueError):
-        state = {"last_error": "Assistant delivery state needs repair; reminders are held."}
-        reminder_rows = []
+        return {"last_error": "Assistant delivery state needs repair; reminders are held."}, []
+
+
+def _contact_status():
+    from . import contactintel
+    try:
+        return contactintel.status()
+    except Exception as exc:
+        return {"last_error": f"Message processing status unavailable ({type(exc).__name__})."}
+
+
+def _calendar_drafts(only=None):
+    from . import calendarplan
+    try:
+        return {"drafts": calendarplan.list_drafts(only=only, stale_ok=True)}
+    except Exception as exc:
+        return {"drafts": [], "error": f"Calendar drafts need repair ({type(exc).__name__})."}
+
+
+def _calendar_destinations(stale_ok=False):
+    from . import calendarplan
+    try:
+        return calendarplan.destinations(stale_ok=stale_ok)
+    except Exception:
+        return {"available": False, "calendars": [], "selected": None,
+                "error": "Calendar selection could not be checked."}
+
+
+def settings_view():
+    """The Config card asks once and does not poll, so it waits for a current
+    calendar list instead of showing an ageing one it would never correct."""
+    return {"settings": config(), "fixture": settings.fixture_mode(),
+            "calendar": {"destinations": _calendar_destinations()}}
+
+
+# What static/assistant.js never reads. These were half of a 2.7 MB answer
+# fetched every 30 s, and updated_at alone made each one look new, so the
+# page rebuilt about 21,000 elements to show the same list. Naming what to
+# leave out, not what to keep, means a new field reaches the page by default.
+_REMINDER_INTERNAL = frozenset({"assistant_key", "subject_key", "source", "since",
+                                "priority", "due_quote", "notify_eligible"})
+_DRAFT_INTERNAL = frozenset({"source", "source_key", "links", "created_at", "updated_at",
+                             "time_quote", "owner_only_quote", "commitment_key", "subject_key",
+                             "planned_at", "commitment_what", "due_quote", "due_updated_by_owner"})
+_EVIDENCE_SHOWN = ("quote", "text", "what", "channel", "when")
+
+
+def _screen_row(row, internal):
+    out = {k: v for k, v in row.items() if k not in internal}
+    if isinstance(out.get("evidence"), list):
+        out["evidence"] = [{k: ref[k] for k in _EVIDENCE_SHOWN if k in ref}
+                           if isinstance(ref, dict) else ref for ref in out["evidence"]]
+    return out
+
+
+def for_screen(snap):
+    """status() without the fields no screen shows. A copy: attention_rows
+    and the worker read the full rows."""
+    out = dict(snap)
+    if isinstance(out.get("reminders"), list):
+        out["reminders"] = [_screen_row(r, _REMINDER_INTERNAL) for r in out["reminders"]]
+    if isinstance(out.get("calendar"), dict):
+        out["calendar"] = dict(out["calendar"], drafts=[
+            _screen_row(d, _DRAFT_INTERNAL) for d in out["calendar"].get("drafts", [])])
+    return out
+
+
+def status(source_items=()):
+    cfg = config()
+    state, reminder_rows = _delivery()
     try:
         from . import assistantresources
         assistantresources.enrich(reminder_rows, source_items)
@@ -462,19 +528,9 @@ def status(source_items=()):
         for row in reminder_rows:
             row["resources"] = []
             row["resources_note"] = "Source links could not be loaded. Your commitment is still saved."
-    try:
-        contact = contactintel.status()
-    except Exception as exc:
-        contact = {"last_error": f"Message processing status unavailable ({type(exc).__name__})."}
-    try:
-        calendar = {"drafts": calendarplan.list_drafts()}
-    except Exception as exc:
-        calendar = {"drafts": [], "error": f"Calendar drafts need repair ({type(exc).__name__})."}
-    try:
-        calendar["destinations"] = calendarplan.destinations()
-    except Exception:
-        calendar["destinations"] = {"available": False, "calendars": [], "selected": None,
-                                    "error": "Calendar selection could not be checked."}
+    contact = _contact_status()
+    calendar = _calendar_drafts()
+    calendar["destinations"] = _calendar_destinations(stale_ok=True)
     notices = []
     if not contact.get("mail_body_index"):
         notices.append("Email body indexing is off; full email history and sent replies are not covered.")
@@ -518,30 +574,39 @@ def status(source_items=()):
     }
 
 
+def _draft_needs_owner(draft):
+    """A calendar draft Attention shows: a write to check, a blocked one, or
+    a task with no time yet. The rest stay suggestions on the Day surface."""
+    return draft.get("status") in ("creating", "uncertain", "blocked") or (
+        draft.get("schedule_kind") == "commitment" and not draft.get("start"))
+
+
 def attention_rows():
+    """Read every 5 s by every open page, so it reads only what it shows:
+    never the whole status(), which checks every draft and looks up every
+    reminder's source links."""
     if not config()["assistant_enabled"]:
         return []
     from . import attention
-    snap = status()
+    state, reminder_rows = _delivery()
+    contact = _contact_status()
+    calendar = _calendar_drafts(only=_draft_needs_owner)
     out = []
-    error = (snap["last_error"] or snap["contact"].get("last_error")
-             or snap["calendar"].get("error"))
-    if not error and snap["contact"].get("errors"):
+    error = (state.get("last_error") or _worker_error or contact.get("last_error")
+             or calendar.get("error"))
+    if not error and contact.get("errors"):
         error = "Some messages could not be processed; review the assistant's source status."
     if error:
         out.append(attention._row("health:assistant", "assistant", "blocked", True,
                                   "Assistant needs attention", str(error), "Open assistant",
-                                  activity_at=snap["last_run"]))
-    for draft in snap["calendar"].get("drafts", []):
-        if draft.get("status") not in ("creating", "uncertain", "blocked") and not (
-                draft.get("schedule_kind") == "commitment" and not draft.get("start")):
-            continue
+                                  activity_at=state.get("last_run")))
+    for draft in calendar["drafts"]:
         out.append(attention._row(
             "assistant:calendar:" + draft["id"], "assistant", "blocked", True,
             draft.get("title") or "Calendar block needs attention",
             draft.get("reason") or "Review calendar scheduling status", "Open assistant",
             activity_at=draft.get("updated_at") or draft.get("created_at")))
-    for row in snap["reminders"]:
+    for row in reminder_rows:
         if row["priority"] != "high" or row["owed_by"] != "me":
             continue
         out.append(attention._row(

@@ -2,6 +2,11 @@
 const restartSheet = bindSheet("#restart-sheet");
 let restartOperation = "restart", restartStatus = null, restartBoot = null;
 let restartBusy = false, restartDeadline = null, restartOpener = null;
+let restartCheckedAt = 0;
+// With nothing queued and the dialog closed, the event stream says when the
+// queue changes; this slow check covers a stream that is down.
+const RESTART_IDLE_CHECK_MS = 60000;
+const restartWatching = () => !!restartBoot || !!restartSheet.node?.classList.contains("open");
 
 function renderRestart(status) {
   restartStatus = status;
@@ -56,6 +61,7 @@ function renderRestart(status) {
 }
 
 async function refreshRestart() {
+  restartCheckedAt = Date.now();
   try {
     const status = await api("/api/restart");
     renderRestart(status);
@@ -127,5 +133,12 @@ $("#restart-sheet").addEventListener("keydown", (event) => {
   if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
 });
-startPoll(refreshRestart, 2000);
+// The stream's `restart` frame: sent once on connecting, then on each change.
+function onRestartEvent(mark) {
+  if (restartWatching() || mark.phase !== "idle"
+      || (restartStatus && restartStatus.phase !== mark.phase)) return refreshRestart();
+}
+startPoll(() => {
+  if (restartWatching() || Date.now() - restartCheckedAt >= RESTART_IDLE_CHECK_MS) return refreshRestart();
+}, 2000);
 refreshRestart();

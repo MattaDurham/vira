@@ -12,7 +12,8 @@
     "tests/config_frontend_harness.js",
     "tests/test_provider_disable.py",
     "tests/test_settingschema.py",
-    "tests/test_secrets.py"
+    "tests/test_secrets.py",
+    "tests/test_settings_pinned.py"
   ],
   "routes": [
     "/api/settings",

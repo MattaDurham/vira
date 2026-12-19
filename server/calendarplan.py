@@ -56,7 +56,9 @@ LANES = ("personal", "kids", "family")
 LANE_KEYS = {"kids": ("assistant_calendar_kids_id", "assistant_calendar_kids_name"),
              "family": ("assistant_calendar_family_id", "assistant_calendar_family_name")}
 _destination_cache = {"at": 0, "value": None}
-_destination_lock = threading.Lock()
+_destination_lock = threading.Lock()         # guards the cache; held for a lookup, never a read
+_destination_read_lock = threading.Lock()    # one osascript at a time
+_destination_refreshing = False
 
 # Some Calendar versions advertise calendarIdentifier but fail when it is
 # read. The object specifier still carries the native identifier; parse its
@@ -127,7 +129,75 @@ def _metadata_native():
             "default_source": str(value.get("default_source") or "")}
 
 
-def destinations(refresh=False):
+# How old the calendar list may get. Under FRESH anyone uses it. Up to STALE
+# a screen (stale_ok) still gets it at once while one background read
+# replaces it: the read is osascript, 1.5 s on a good day and 15 s at its
+# timeout, and it used to run inside the lock every Attention and assistant
+# request needs. Everyone else, above all a decision to write an event, waits
+# for a list under FRESH, and the write itself always reads again.
+DESTINATION_FRESH_S = 60
+DESTINATION_STALE_S = 600
+
+
+def _spawn(fn):
+    threading.Thread(target=fn, name="vira-calendar-list", daemon=True).start()
+
+
+def _destination_age():
+    """(value, seconds old), or (None, None) before the first read."""
+    with _destination_lock:
+        value, at = _destination_cache["value"], _destination_cache["at"]
+    return (value, time.monotonic() - at) if value is not None else (None, None)
+
+
+def _read_destinations(force=False):
+    """Read the calendar list, one reader at a time, and store it."""
+    with _destination_read_lock:
+        value, age = _destination_age()
+        if not force and value is not None and age < DESTINATION_FRESH_S:
+            return value                  # another caller read it while we waited
+        try:
+            value = dict(_metadata_native(), available=True, error="")
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            value = {"error": "Calendar metadata is unavailable: " + str(exc)}
+        with _destination_lock:
+            _destination_cache.update(value=value, at=time.monotonic())
+        return value
+
+
+def _refresh_destinations_later():
+    global _destination_refreshing
+    with _destination_lock:
+        if _destination_refreshing:
+            return
+        _destination_refreshing = True
+
+    def run():
+        global _destination_refreshing
+        try:
+            _read_destinations()
+        finally:
+            with _destination_lock:
+                _destination_refreshing = False
+    try:
+        _spawn(run)
+    except RuntimeError:                  # no thread to be had; the next call retries
+        with _destination_lock:
+            _destination_refreshing = False
+
+
+def _destination_value(refresh, stale_ok):
+    if not refresh:
+        value, age = _destination_age()
+        if value is not None and age < DESTINATION_FRESH_S:
+            return value
+        if value is not None and stale_ok and age < DESTINATION_STALE_S:
+            _refresh_destinations_later()
+            return value
+    return _read_destinations(force=refresh)
+
+
+def destinations(refresh=False, stale_ok=False):
     """Discover an explicit destination or the verified system default.
 
     A sole writable calendar is an explicit fallback, never mislabeled as
@@ -139,14 +209,7 @@ def destinations(refresh=False):
         return dict(empty, reason="Calendar discovery is disabled in sandbox and fixture instances.")
     if not settings.IS_MAC:
         return dict(empty, reason="Calendar destination discovery requires macOS.")
-    with _destination_lock:
-        if refresh or _destination_cache["value"] is None or time.monotonic() - _destination_cache["at"] >= 60:
-            try:
-                value = dict(_metadata_native(), available=True, error="")
-            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-                value = dict(empty, error="Calendar metadata is unavailable: " + str(exc))
-            _destination_cache.update(value=value, at=time.monotonic())
-        out = dict(empty, **copy.deepcopy(_destination_cache["value"]))
+    out = dict(empty, **copy.deepcopy(_destination_value(refresh, stale_ok)))
     calendars = out["calendars"]
     cfg = settings.raw()
     out["lanes"] = {lane: _lane_destination(lane, calendars, cfg) for lane in LANE_KEYS}
@@ -579,13 +642,36 @@ def commitment_identity(loop, subject_key):
     return subject_key, loop.get("assistant_key")
 
 
-def _current_commitment(draft):
+class _Listing:
+    """What every row of one list_drafts answer needs, read once: the
+    calendar list, and the open commitments when a row asks for one. Built
+    per call and dropped with it, so nothing here can go stale; a write
+    passes none and reads each fact for itself."""
+
+    def __init__(self, target):
+        self.target = target
+        self._loops = None
+
+    def loop(self, identity):
+        if self._loops is None:
+            self._loops = _commitment_loops()
+        return self._loops.get(identity)
+
+
+def _commitment_loops():
+    """identity -> loop, the first record winning as a scan would."""
     # The executive combines CRM contacts and owner/service correspondence.
     # Import at call time to avoid an initialization dependency in workers.
     from . import executive
+    loops = {}
+    for row in executive.commitment_records():
+        loops.setdefault(commitment_identity(row["loop"], row["subject_key"]), row["loop"])
+    return loops
+
+
+def _current_commitment(draft, listing=None):
     identity = draft.get("subject_key"), draft.get("commitment_key")
-    return next((row["loop"] for row in executive.commitment_records()
-                 if commitment_identity(row["loop"], row["subject_key"]) == identity), None)
+    return listing.loop(identity) if listing else _commitment_loops().get(identity)
 
 
 def _work_settings():
@@ -919,9 +1005,9 @@ def _coverage_eligibility(draft):
     return ""
 
 
-def _commitment_eligibility(draft):
+def _commitment_eligibility(draft, listing=None):
     try:
-        details = _commitment_details(_current_commitment(draft))
+        details = _commitment_details(_current_commitment(draft, listing))
         if (details["what"] != draft.get("commitment_what") or details["due"] != draft.get("due")
                 or details["due_quote"] != draft.get("due_quote")):
             return "The source commitment changed; review its existing calendar suggestion."
@@ -942,7 +1028,8 @@ def _commitment_eligibility(draft):
     return ""
 
 
-def _eligibility(draft, automatic=True):
+def _eligibility(draft, automatic=True, listing=None):
+    """Why this draft cannot be created, or ""."""
     cfg = settings.raw()
     if settings.sandboxed():
         return "Calendar writes are disabled in sandbox instances."
@@ -962,15 +1049,15 @@ def _eligibility(draft, automatic=True):
         return "Automatic calendar creation is off; this remains a suggestion."
     if not settings.IS_MAC:
         return "Personal calendar creation requires Calendar.app on macOS; export the draft instead."
-    target = destinations()
+    target = listing.target if listing else destinations()
     if not target.get("selected"):
         return target["reason"] or "Choose a writable calendar from the discovered list."
     if (draft.get("lane") or "personal") != "personal":
-        return _lane_eligibility(draft)
+        return _lane_eligibility(draft, listing)
     if draft.get("attendees") or draft.get("owner_only") is not True:
         return "Events involving other people remain suggestions; Vira does not send invitations."
     if draft.get("schedule_kind") == "commitment":
-        return _commitment_eligibility(draft)
+        return _commitment_eligibility(draft, listing)
     if draft.get("schedule_kind") == "appointment":
         return _appointment_eligibility(draft)
     if draft.get("source", {}).get("is_from_me") is not True:
@@ -999,13 +1086,13 @@ def _eligibility(draft, automatic=True):
     return ""
 
 
-def _lane_eligibility(draft):
+def _lane_eligibility(draft, listing=None):
     """A kids or family entry needs its dates and both times quoted from the
     source, exactly as a personal one does - nothing is invented - but not
     an owner request: a school notice or a partner's text is the source.
     Nobody is invited; the people it names are description text."""
     if draft.get("schedule_kind") == "commitment":
-        return _commitment_eligibility(draft)
+        return _commitment_eligibility(draft, listing)
     if draft.get("schedule_kind") == "coverage":
         return _coverage_eligibility(draft)
     if draft.get("schedule_kind") == "appointment":
@@ -1022,9 +1109,11 @@ def _lane_eligibility(draft):
     return ""
 
 
-def _view(draft):
-    out = copy.deepcopy(draft)
-    reason = _eligibility(out, automatic=False)
+def _view(draft, listing=None, owned=False):
+    """The draft as a screen sees it. `owned` says the caller holds the only
+    reference (a list just read from disk), so it is filled in directly."""
+    out = draft if owned else copy.deepcopy(draft)
+    reason = _eligibility(out, automatic=False, listing=listing)
     out["can_create"] = out.get("status") in {"suggested", "blocked"} and not reason
     try:
         _dates(out)
@@ -1043,10 +1132,20 @@ def get(draft_id):
     return _view(draft) if draft else None
 
 
-def list_drafts(include_closed=False):
-    drafts = _read()["drafts"].values()
-    return [_view(d) for d in sorted(drafts, key=lambda d: d.get("created_at", ""), reverse=True)
-            if include_closed or d.get("status") not in CLOSED]
+def list_drafts(include_closed=False, only=None, stale_ok=False):
+    """Every open draft, newest first. `only(draft)` picks rows before the
+    per-draft checks, for a caller that shows a few of them. `stale_ok` is
+    destinations()'s, for a screen."""
+    drafts = [d for d in sorted(_read()["drafts"].values(),
+                                key=lambda d: d.get("created_at", ""), reverse=True)
+              if (include_closed or d.get("status") not in CLOSED) and (only is None or only(d))]
+    if not drafts:
+        return []
+    # One calendar list and one settings read for the whole answer. The list
+    # comes first: it can wait on Calendar.app, and a pinned read must not.
+    listing = _Listing(destinations(stale_ok=stale_ok))
+    with settings.pinned():
+        return [_view(d, listing=listing, owned=True) for d in drafts]
 
 
 def dismiss(draft_id):

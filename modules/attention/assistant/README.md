@@ -87,13 +87,14 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/test_notify_assistant_budget.py` | Executive reminder deliveries cannot spend either legacy notify budget. |
 | `tests/test_reminderstickies.py` | Pins retain identity and geometry while canonical reminder state changes. |
 
-### Routes (15)
+### Routes (16)
 
 Prefixes: `/api/assistant`, `/api/reminder-stickies`, `/api/brief/events`, `/assistant`, `/api/appointments`
 
 - `GET /api/assistant`
 - `GET /assistant`
 - `GET /api/assistant/calendars`
+- `GET /api/assistant/settings`
 - `POST /api/assistant/config`
 - `POST /api/assistant/reminders/{rid}`
 - `POST /api/assistant/calendar/{draft_id}`

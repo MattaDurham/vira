@@ -13,7 +13,8 @@
     "server/crmmerge.py",
     "server/names.py",
     "tests/test_crmmerge.py",
-    "tests/test_names.py"
+    "tests/test_names.py",
+    "tests/test_photos.py"
   ],
   "routes": [
     "/api/photo",

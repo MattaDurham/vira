@@ -43,6 +43,15 @@ class Coordinator:
         self.note = ""
         self.ticket = None
 
+    def mark(self):
+        """Which phase the queue is in, for the event stream to compare.
+
+        Takes no lock on purpose: the stream runs on the event loop, and
+        _tick holds the lock while it reads the session stores. A read torn
+        across a change is corrected on the stream's next turn."""
+        return {"boot_id": self.boot_id, "phase": self.phase,
+                "operation": self.operation, "mode": self.mode}
+
     def status(self):
         with self.lock:
             kind, name = update.supervisor()

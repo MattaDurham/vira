@@ -30,6 +30,54 @@ class RestartTests(unittest.TestCase):
     def tick(self):
         self.callbacks.pop(0)()
 
+    def test_mark_follows_the_phase_without_waiting_for_the_lock(self):
+        idle = self.queue.mark()
+        self.assertEqual(idle["phase"], "idle")
+        self.work = [{"id": "coding"}]
+        self.queue.request()
+        self.assertEqual(self.queue.mark(), dict(idle, phase="waiting"))
+        # _tick holds this lock while it reads the session stores, and the
+        # stream asks from the event loop: it must never queue behind that.
+        held, release = threading.Event(), threading.Event()
+
+        def hold():
+            with self.queue.lock:
+                held.set()
+                release.wait(10)
+        holder = threading.Thread(target=hold)
+        holder.start()
+        try:
+            self.assertTrue(held.wait(10))
+            self.assertEqual(self.queue.mark()["phase"], "waiting")
+        finally:
+            release.set()
+            holder.join(10)
+        self.queue.cancel()
+        self.assertEqual(self.queue.mark(), idle)
+
+    def test_stream_sends_the_phase_on_connecting_and_on_each_change(self):
+        import asyncio
+        import json
+        from server import main
+
+        async def frames():
+            response = await main.api_stream()
+            body, seen = response.body_iterator, []
+            try:
+                async for chunk in body:
+                    if chunk.startswith("event: restart"):
+                        seen.append(json.loads(chunk.split("data: ", 1)[1]))
+                        if len(seen) == 1:
+                            self.queue.request()
+                        else:
+                            return seen
+            finally:
+                await body.aclose()
+        self.work = [{"id": "coding"}]
+        with mock.patch.object(restart, "coordinator", self.queue):
+            seen = asyncio.run(asyncio.wait_for(frames(), 10))
+        self.assertEqual([m["phase"] for m in seen], ["idle", "waiting"])
+
     def test_wait_drains_new_work_and_restarts_once(self):
         self.work = [{"id": "coding"}]
         self.queue.request()
