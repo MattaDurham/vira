@@ -811,3 +811,15 @@
 .forge-runs-block { margin-top: 12px; }
 .forge-node[data-type="program"] .forge-node-path { font-family: var(--mono, ui-monospace, monospace); }
 .forge-field textarea[rows="2"], .forge-field textarea[rows="3"] { flex: none; min-height: 0; }
+
+/* an iPad's desk drops the blurs (see html.touch-tablet in style.css) */
+@media (min-width: 1100px) {
+  html.touch-tablet .forge-boardbar,
+  html.touch-tablet .forge-menu,
+  html.touch-tablet .forge-dialog-backdrop {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  html.touch-tablet .forge-boardbar {
+    background: linear-gradient(var(--bg-hud), var(--bg-hud)), var(--bg);
+  }
+}

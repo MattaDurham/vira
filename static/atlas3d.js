@@ -68,7 +68,9 @@ export function create(host) {
   } catch (e) { return null; }
   if (!renderer.getContext()) return null;
 
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  const fullRatio = Math.min(devicePixelRatio || 1, 2);
+  let tileScale = 1;        // below 1 only for a parked tile on an iPad
+  renderer.setPixelRatio(fullRatio);
   // the module's own stage gradient stays visible under the graph
   renderer.setClearColor(0x000000, 0);
   stage.insertBefore(canvas, stage.firstChild);
@@ -496,7 +498,7 @@ export function create(host) {
       pointGeo.setAttribute("aAlpha",
         new THREE.BufferAttribute(new Float32Array(n), 1));
       pointMat = new THREE.ShaderMaterial({
-        uniforms: { uScale: { value: H / (2 * Math.tan(
+        uniforms: { uScale: { value: tileScale * H / (2 * Math.tan(
           (NAV.fov * Math.PI / 180) / 2)) },
           uSphere: { value: S.display.sphericalNodes ? 1 : 0 } },
         vertexShader: POINT_VERT, fragmentShader: POINT_FRAG,
@@ -1279,7 +1281,7 @@ export function create(host) {
     // slow drift - the Image Atlas's idle auto-orbit, paused while a
     // selection owns the stage (its analogue of a focused photo)
     if (S.display.autoRotate && !host.reducedMotion
-        && idleT > NAV.driftAfter && !S.sel.size
+        && idleT > NAV.driftAfter && !S.sel.size && !host.parkedTouch?.()
         && (interacted || !restoredCam)) {
       controls.azimuthAngle += NAV.driftRate * dt;
       needsRender = true;
@@ -1319,12 +1321,14 @@ export function create(host) {
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h) return;
     W = w; H = h;
+    const scale = host.parkedTouch?.() ? host.tileZoom() : 1;
+    if (scale !== tileScale) renderer.setPixelRatio(fullRatio * (tileScale = scale));
     renderer.setSize(w, h, false);
     canvas.style.width = w + "px";
     canvas.style.height = h + "px";
     edgeMat.uniforms.uHalfRes.value.set(w / 2, h / 2);
     if (pointMat)
-      pointMat.uniforms.uScale.value = h / (2 * Math.tan(
+      pointMat.uniforms.uScale.value = tileScale * h / (2 * Math.tan(
         (NAV.fov * Math.PI / 180) / 2));
     if (camera) {
       camera.aspect = w / h;

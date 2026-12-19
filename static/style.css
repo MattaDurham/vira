@@ -3954,7 +3954,7 @@ body.nd-drag { user-select: none; -webkit-user-select: none; }
      the profile recedes with the rest, and dismissing pops back to it. */
   body.focus-mode .fwin,
   body.focus-mode .panel {
-    filter: blur(3px) brightness(.72) saturate(.85);
+    filter: var(--recede-filter, blur(3px) brightness(.72) saturate(.85));
     transform: scale(.965);
     pointer-events: none;
   }
@@ -4005,7 +4005,7 @@ body.nd-drag { user-select: none; -webkit-user-select: none; }
      mode outranks it, or an open profile would be dimmed by the workspace
      behind it. */
   body.find-workspace:not(.focus-mode) .fwin:not(.find-member):not(.win-clear) {
-    filter: blur(3px) brightness(.72) saturate(.85);
+    filter: var(--recede-filter, blur(3px) brightness(.72) saturate(.85));
     transition: filter .18s ease;
   }
   body.find-workspace:not(.focus-mode) .fwin:not(.find-member):hover,
@@ -4023,6 +4023,42 @@ body.nd-drag { user-select: none; -webkit-user-select: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .fwin, .toast, .dock-item, .panel { transition: none; }
+}
+
+/* ---------- the iPad's desk: the same windows, without the costly layers ----
+   Every rule here needs html.touch-tablet, which index.html sets only on an
+   iPad. A blur is recomputed whenever anything behind it moves, so on the
+   iPad each translucent surface is laid over a solid colour instead. */
+@media (min-width: 1100px) {
+  html.touch-tablet { --recede-filter: brightness(.72) saturate(.85); }
+  html.touch-tablet .fwin,
+  html.touch-tablet .dock,
+  html.touch-tablet .world-time,
+  html.touch-tablet .research-claims-head,
+  html.touch-tablet .research-inspector-head,
+  html.touch-tablet .atlas-article-nav {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  /* the blur also made each window the box its fixed children sit in, and
+     two states turn the transform off; containment keeps that true */
+  html.touch-tablet .fwin { contain: layout; }
+  html.touch-tablet .fwin:not(.term-window) {
+    background: linear-gradient(var(--bg-window), var(--bg-window)), var(--bg);
+  }
+  html.touch-tablet .dock {
+    background: linear-gradient(var(--bg-hud), var(--bg-hud)), var(--bg);
+  }
+  /* A shut panel is only transparent, so it is still a full layer. Hide it
+     once it has faded. Not on the Mac: Cmd-F finds text in shut panels. */
+  html.touch-tablet .panel { visibility: hidden; }
+  html.touch-tablet .panel.open { visibility: visible; }
+}
+@media (min-width: 1100px) and (prefers-reduced-motion: no-preference) {
+  html.touch-tablet .panel {
+    transition: transform .2s ease, opacity .2s ease, filter .3s ease,
+                visibility 0s linear .2s;
+  }
+  html.touch-tablet .panel.open { transition-delay: 0s; }
 }
 
 /* ---------- daily brief ---------- */

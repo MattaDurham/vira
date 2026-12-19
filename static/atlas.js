@@ -164,7 +164,37 @@
   // flat. R3 is null until asked, then the renderer or false.
   let R3 = null;
 
+  // On an iPad a parked World tile is a thumbnail that the renderer would
+  // still draw at the full size of its unzoomed page, and keep orbiting. So
+  // while the tile is parked there, atlas3d.js draws only the pixels that
+  // show and leaves the camera still. Never true on a Mac or a phone.
+  let tileWin = null;
+  function parkedTouch() {
+    return !!(window.VIRA_TOUCH_TABLET
+      && tileWin?.classList.contains("fwin-locked"));
+  }
+  // The zoom control writes inline zoom, and engines disagree on whether a
+  // measured rect includes it, so read what was written.
+  function tileZoom() {
+    let z = 1;
+    for (let n = stage; n && n !== tileWin; n = n.parentElement)
+      z *= parseFloat(n.style.zoom) || 1;
+    return Math.min(1, z);
+  }
+  function watchTile() {
+    if (tileWin || !window.VIRA_TOUCH_TABLET) return;
+    tileWin = stage.closest(".fwin");
+    if (!tileWin) return;
+    let was = parkedTouch();
+    new MutationObserver(() => {
+      if (parkedTouch() === was) return;
+      was = !was;
+      if (R3) R3.resize();
+    }).observe(tileWin, { attributes: true, attributeFilter: ["class"] });
+  }
+
   async function ensure3D() {
+    watchTile();
     if (R3 !== null) return R3;
     R3 = false;
     try {
@@ -172,6 +202,7 @@
       const r = mod.create({
         stage, S,
         reducedMotion: REDUCED_MOTION,
+        parkedTouch, tileZoom,
         isShown, isEdgeShown, matchDim, tileColor, initials, firstLast,
         onHover: hitHover,
         onSelect: hitSelect,

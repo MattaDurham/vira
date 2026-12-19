@@ -28315,11 +28315,10 @@ function initConstellation() {
   document.documentElement.addEventListener("pointerleave", leave);
 
   const LINK = 120, MLINK = 170;
-  let last = performance.now();
+  let last = performance.now(), drawn = -1e4;
   const step = (t) => {
     const dt = Math.min(0.05, (t - last) / 1000);
     last = t;
-    ctx.clearRect(0, 0, W, H);
     for (const p of parts) {
       const dxm = mouse.x - p.x, dym = mouse.y - p.y;
       const dm2 = dxm * dxm + dym * dym;
@@ -28335,6 +28334,13 @@ function initConstellation() {
       if (p.x < -12) p.x = W + 12; else if (p.x > W + 12) p.x = -12;
       if (p.y < -12) p.y = H + 12; else if (p.y > H + 12) p.y = -12;
     }
+    // an iPad moves them every frame but paints at most 24 times a second
+    if (window.VIRA_TOUCH_TABLET && animated && t - drawn < 1000 / 24) {
+      raf = requestAnimationFrame(step);
+      return;
+    }
+    drawn = t;
+    ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = "rgba(138,132,120,.5)";
     for (const p of parts) {
       ctx.beginPath();
@@ -32682,6 +32688,7 @@ function initLayout() {
 function initDesktop() {
   document.body.classList.add("desktop");
   window.ViraBackgrounds.init({ read: lsGet, write: (key, value) => uiPush(key, lsSet(key, value)),
+    writeHere: lsSet,
     constellation: initConstellation,
     canInteract: target => !editing && isDesktopOpenSpace(target) });
   const stored = desktopStore();
