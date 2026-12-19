@@ -376,5 +376,139 @@ class Table(unittest.TestCase):
             {"youtube", "x", "voice-memo", "plaud", "notes", "chrome-reading"})
 
 
+class Pending(Base):
+    """A saved capture with no summary yet is listed, from the raw file
+    itself, until its summary arrives (84 Chrome reading list pages sat
+    unlisted for twelve days while the nightly summary run failed)."""
+
+    PAGE = ("title: \"A saved page\"\n"
+            "source: \"https://example.com/a-page\"\n"
+            "created: 2026-11-28\n"
+            "description: \"What the page says.\"")
+
+    def raw(self, rel, fm=None, body="words " * 440):
+        p = self.root / "raw" / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(note(fm or self.PAGE, body), encoding="utf-8")
+        return p
+
+    def pending(self, **kw):
+        return [c for c in ingestfeed.scan(force=True, **kw)[0]
+                if c.get("pending")]
+
+    def test_a_saved_page_with_no_summary_is_listed_from_the_raw_file(self):
+        self.raw("chrome-reading-list/2026-11-28-a-page.md")
+        (c,) = self.pending()
+        self.assertEqual(
+            (c["source"], c["path"], c["title"], c["date"], c["url"]),
+            ("chrome-reading", "raw/chrome-reading-list/2026-11-28-a-page.md",
+             "A saved page", "2026-11-28", "https://example.com/a-page"))
+        self.assertEqual(c["blurb"], "What the page says.")
+        self.assertEqual(c["minutes"], 2)
+        self.assertEqual(c["raws"], [c["path"]])
+
+    def test_it_is_the_summary_once_the_summary_arrives(self):
+        self.raw("chrome-reading-list/2026-11-28-a-page.md")
+        self.write("a-page", "title: Summary\ntype: source-summary\n"
+                   "source: \"[[raw/chrome-reading-list/2026-11-28-a-page.md]]\"")
+        cards = ingestfeed.scan(force=True)[0]
+        self.assertEqual([(c["title"], bool(c.get("pending"))) for c in cards],
+                         [("Summary", False)])
+
+    def test_a_pointer_however_it_is_spelled_covers_the_capture(self):
+        self.raw("x-bookmarks/x-one/capture.md")
+        self.raw("x-bookmarks/x-two/capture.md")
+        self.raw("youtube-subs/Chan-ABC.md")
+        self.write("s", "title: S\ntype: source-summary", "\n".join((
+            "[[raw/x-bookmarks/x-one]]",                  # the folder
+            "[[raw/x-bookmarks/x-two/frames/1.jpg|a still]]",  # inside it
+            "[[raw/youtube-subs/chan-abc#Notes]]")))      # no .md, other case
+        self.assertEqual(self.pending(), [])
+
+    def test_every_pointer_of_a_merged_summary_counts_not_the_first_eight(self):
+        for n in range(10):
+            self.raw(f"voice-memos/memo-{n}.md")
+        self.write("merged", "title: M\ntype: source-summary", "\n".join(
+            f"[[raw/voice-memos/memo-{n}.md]]" for n in range(10)))
+        self.assertEqual(self.pending(), [])
+        card = next(c for c in ingestfeed.scan()[0] if c["title"] == "M")
+        self.assertEqual(len(card["raws"]), 8, "the card still shows eight")
+
+    def test_a_capture_folder_one_level_down_is_found(self):
+        self.raw("notes-app/captures/instagram-XYZ/capture.md",
+                 fm="type: capture\ncaptured: \"2026-10-23\"\n"
+                    "source_url: \"https://example.com/p/XYZ\"\n"
+                    "title: \"A fetched post\"")
+        (c,) = self.pending()
+        self.assertEqual((c["source"], c["title"], c["date"], c["url"]),
+                         ("notes", "A fetched post", "2026-10-23",
+                          "https://example.com/p/XYZ"))
+
+    def test_other_files_in_a_capture_folder_are_not_captures(self):
+        self.raw("youtube-subs/vid-1/capture.md")
+        self.raw("youtube-subs/vid-1/transcript.md")
+        self.raw("youtube-subs/no-capture-yet/transcript.md")
+        (self.root / "raw" / "youtube-subs" / ".gitkeep").write_text(
+            "", encoding="utf-8")
+        self.assertEqual([c["path"] for c in self.pending()],
+                         ["raw/youtube-subs/vid-1/capture.md"])
+
+    def test_a_folder_no_routine_saves_into_is_not_listed(self):
+        self.raw("reading-room/A talk.md")
+        self.raw("some-course/lesson.md")
+        self.assertEqual(self.pending(), [])
+
+    def test_a_file_with_no_frontmatter_takes_its_heading_and_file_day(self):
+        p = self.root / "raw" / "voice-memos" / "memo-2026.md"
+        p.parent.mkdir(parents=True)
+        p.write_text("# Thoughts on the drive\n\nwords\n", encoding="utf-8")
+        stamp = 1_800_000_000                       # 2027-01-15 UTC
+        import os
+        import time
+        os.utime(p, (stamp, stamp))
+        (c,) = self.pending()
+        self.assertEqual(c["title"], "Thoughts on the drive")
+        self.assertEqual(c["date"],
+                         time.strftime("%Y-%m-%d", time.localtime(stamp)))
+        self.assertEqual(c["url"], "")
+
+    def test_a_capture_saved_later_shows_without_a_forced_scan(self):
+        import os
+        top = self.root / "raw" / "chrome-reading-list"
+        top.mkdir(parents=True)
+        self.assertEqual(self.pending(), [])
+        self.raw("chrome-reading-list/later.md")
+        st = top.stat()
+        os.utime(top, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+        ingestfeed._cache["at"] = 0.0         # step past the short TTL
+        self.assertEqual(
+            [c["path"] for c in ingestfeed.scan()[0] if c.get("pending")],
+            ["raw/chrome-reading-list/later.md"])
+
+    def test_a_capture_file_written_into_a_waiting_folder_is_picked_up(self):
+        import os
+        folder = self.root / "raw" / "x-bookmarks" / "x-slow"
+        folder.mkdir(parents=True)
+        self.assertEqual(self.pending(), [])
+        self.raw("x-bookmarks/x-slow/capture.md")
+        st = folder.stat()
+        os.utime(folder, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+        ingestfeed._cache["at"] = 0.0
+        self.assertEqual(
+            [c["path"] for c in ingestfeed.scan()[0] if c.get("pending")],
+            ["raw/x-bookmarks/x-slow/capture.md"])
+
+    def test_the_feed_and_status_say_how_many_are_waiting(self):
+        self.raw("chrome-reading-list/a.md")
+        self.raw("instagram/b.md")                 # a source that is off
+        self.write("y", "title: Y\ntype: source-summary\ntags: [youtube]")
+        f = ingestfeed.feed(force=True)
+        self.assertEqual((f["shown"], f["pending"]), (2, 1))
+        chips = {c["id"]: c["count"] for c in f["sources"]}
+        self.assertEqual((chips["chrome-reading"], chips["instagram"]), (1, 1))
+        st = ingestfeed.status()
+        self.assertEqual((st["summaries"], st["pending"]), (1, 2))
+
+
 if __name__ == "__main__":
     unittest.main()

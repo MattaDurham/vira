@@ -515,6 +515,7 @@
     who.appendChild(el("div", "rx-name", rxTitle(it)));
     who.appendChild(el("div", "rx-meta", [READER_KIND[it.kind] || it.kind,
       tagged ? topic : "", rxShortDate(it),
+      it.pending ? "summary pending" : "",
       it.missing ? "no longer where it was saved" : ""].filter(Boolean).join(" · ")));
     by.appendChild(who);
     foot.appendChild(by);
