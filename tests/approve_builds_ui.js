@@ -133,8 +133,9 @@ const settings = (perm) => ({ cwd: '~/workspace/vira', model: '', provider: null
                            awaiting: 'permission', started: Date.now() / 1000 }];
   // Only the idea's own row is redrawn, in place.
   c.ideasCache = [{ id: 'idea_1' }, { id: 'idea_2' }];
-  const rows = c.ideasCache.map((i) => Object.assign(new Element(), { dataset: { ideaId: i.id }, _banner: '',
-    replaceWith(n) { n.dataset.ideaId = i.id; rows[rows.indexOf(this)] = n; } }));
+  const drawnRow = (row, id) => Object.assign(row, { dataset: { ideaId: id },
+    replaceWith(n) { rows[rows.indexOf(this)] = drawnRow(n, id); } });
+  const rows = c.ideasCache.map((i) => drawnRow(Object.assign(new Element(), { _banner: '' }), i.id));
   $('#ideas-list').querySelectorAll = () => rows.slice();
   const other = rows[1];
   banners = [];
