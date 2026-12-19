@@ -9,10 +9,12 @@ boots against the committed fixtures/ dataset instead — one contact, Vira
 themself, whose thread and dossier double as the usage tour. Set
 "fixture_mode": true/false in data/config.json to force it either way.
 """
+import contextlib
 import json
 import os
 import shutil
 import sys
+from contextvars import ContextVar
 from pathlib import Path
 
 from . import settingschema
@@ -57,7 +59,33 @@ FIXTURE_CRM = ROOT / "data" / "fixture-crm"
 DEFAULTS = settingschema.DEFAULTS
 
 
+_pinned: ContextVar = ContextVar("vira_settings_pinned", default=None)
+
+
+@contextlib.contextmanager
+def pinned():
+    """Every settings read inside this block answers from one file read.
+
+    For a READ that asks about many rows at once: listing about 1,000
+    calendar drafts opened and parsed data/config.json 6,228 times, most of
+    a half-second call. It also keeps one answer consistent if a save lands
+    halfway through. Never hold it across a write decision or a wait: the
+    values are as old as the block. It covers this call only (a context
+    variable), so no other request sees a pinned value."""
+    if _pinned.get() is not None:      # already inside one; keep that read
+        yield
+        return
+    token = _pinned.set(raw())
+    try:
+        yield
+    finally:
+        _pinned.reset(token)
+
+
 def raw():
+    held = _pinned.get()
+    if held is not None:
+        return dict(held)
     try:
         return json.loads(CONFIG_PATH.read_text())
     except (OSError, json.JSONDecodeError):
