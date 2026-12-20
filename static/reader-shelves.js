@@ -168,6 +168,7 @@
     meta.appendChild(badge(it));
     const d = pictureOf(it) ? shortDate(it) : "";
     if (d) meta.appendChild(el("span", "shv-date", d));
+    if (it.pending) meta.appendChild(el("span", "shv-date", "summary pending"));
     return meta;
   }
 

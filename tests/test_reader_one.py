@@ -91,8 +91,13 @@ const row = readerCaptureRow({
 });
 const odd = readerCaptureRow({ id: "if2", path: "wiki/b.md", title: "B",
   source: "mystery", date: "", topics: [], images: [] });
+const waiting = readerCaptureRow({ id: "if3", path: "raw/x/c.md", title: "C",
+  source: "x", date: "2026-11-28", blurb: "What it says.", topics: [],
+  images: [], pending: true });
+const bare = readerCaptureRow({ id: "if4", path: "raw/x/d.md", title: "D",
+  source: "x", date: "2026-11-28", topics: [], images: [], pending: true });
 process.stdout.write(JSON.stringify({
-  row, odd,
+  row, odd, waiting, bare,
   bucket: rdocBucket(row), undated: rdocBucket(odd),
   label: rdocGroupLabel("2026-11"),
 }));
@@ -129,6 +134,16 @@ class CaptureRows(unittest.TestCase):
     def test_an_unknown_source_is_other_and_has_no_thumb(self):
         self.assertEqual(self.out["odd"]["kind"], "other")
         self.assertEqual(self.out["odd"]["thumb"], "")
+
+    def test_a_capture_with_no_summary_yet_says_so_and_opens_the_saved_file(self):
+        w = self.out["waiting"]
+        self.assertTrue(w["pending"])
+        self.assertEqual(w["blurb"], "Summary pending. What it says.")
+        self.assertEqual((w["locator_kind"], w["locator"], w["missing"]),
+                         ("vault", "raw/x/c.md", False))
+        self.assertEqual(self.out["bare"]["blurb"], "Summary pending")
+        self.assertFalse(self.out["row"]["pending"])
+        self.assertEqual(self.out["row"]["blurb"], "b")
 
     def test_month_buckets_and_labels(self):
         self.assertEqual(self.out["bucket"], "2026-11")

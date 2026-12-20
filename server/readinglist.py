@@ -81,6 +81,10 @@ MAX_TEXT = 300
 
 _DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 
+# How a document in the Sessions vault is addressed: the note viewer's
+# source-aware path for that vault (server/vault.py, SOURCE_PREFIX + its id).
+SESSIONS_PREFIX = "@sessions/"
+
 # Vault subdirectories that carry readable documents, and the kind each yields.
 # Empty vault_root leaves all of this dormant, which is the correct state on an
 # install with no notes tree.
@@ -191,8 +195,19 @@ def forget(item_id):
 # ---------------------------------------------------------------- resolving --
 
 def _vault_file(rel):
-    root = settings.get("vault_root")
-    if not root:
+    """The file behind a vault locator, or None.
+
+    A locator that starts with SESSIONS_PREFIX belongs to the Sessions vault,
+    which has its own root (see _sessions_vault_retros, which writes that
+    prefix). Looking for it under vault_root read every retro as missing, so
+    no retro opened."""
+    if rel.startswith(SESSIONS_PREFIX):
+        from . import sessionvault
+        root = sessionvault.vault_root()
+        rel = rel[len(SESSIONS_PREFIX):]
+    else:
+        root = settings.get("vault_root")
+    if not root or not rel:
         return None
     p = (Path(root).expanduser() / rel)
     try:
@@ -382,7 +397,8 @@ def _sessions_vault_retros():
     out = []
     for f in sessionvault.retro_files():
         rel = f.relative_to(root).as_posix()
-        out.append({"title": f.stem, "kind": "retro", "locator": f"@sessions/{rel}",
+        out.append({"title": f.stem, "kind": "retro",
+                    "locator": f"{SESSIONS_PREFIX}{rel}",
                     "locator_kind": "vault", "created": _file_created(f, f.stem)})
     return out
 
@@ -403,7 +419,55 @@ def _vault_documents():
             found.append({"title": f.stem, "kind": kind,
                           "locator": f"{sub}/{f.name}", "locator_kind": "vault",
                           "created": _file_created(f, f.stem)})
+    found += _vault_plans(base)
     found += _sessions_vault_retros()
+    return found
+
+
+_HEADING_RE = re.compile(r"^#\s+(.+?)\s*$", re.M)
+
+
+def _vault_plans(base):
+    """Plan files in the vault's plans folder that the plans registry does not
+    hold. The registry (plans.py) is the first source for a plan; it can be
+    lost while the files stay, and then nothing listed them. A file the
+    registry does hold is left to _plans(), so a plan shows once.
+
+    The folder is matched without regard to case: plans.py writes `plans/`,
+    and a vault made by hand may spell it `Plans/`."""
+    from . import plans
+    try:
+        dirs = sorted(d for d in base.iterdir()
+                      if d.is_dir() and d.name.lower() == plans.PLANS_SUBDIR)
+    except OSError:
+        return []
+    held = set()
+    try:
+        for p in plans.list_plans():
+            rel = p.get("relative_path") or ""
+            if rel:
+                held.add(rel.lower())
+    except Exception:                         # noqa: BLE001 - as _plans()
+        pass
+    found = []
+    for d in dirs:
+        try:
+            files = sorted(d.glob("*.md"))
+        except OSError:
+            continue
+        for f in files:
+            rel = f"{d.name}/{f.name}"
+            if rel.lower() in held:
+                continue
+            try:
+                head = f.read_text(encoding="utf-8", errors="replace")[:4096]
+            except OSError:
+                continue
+            m = _HEADING_RE.search(head)
+            found.append({"title": _clean(m.group(1)) if m else f.stem,
+                          "kind": "plan", "locator": rel,
+                          "locator_kind": "vault",
+                          "created": _file_created(f, f.stem)})
     return found
 
 
@@ -568,4 +632,46 @@ def backfill(source="backfill"):
             continue
         if not before:
             added += 1
-    return {"added": added, **counts()}
+    return {"added": added, "removed": prune_dead_twins(), **counts()}
+
+
+def prune_dead_twins():
+    """Drop each row whose file is gone when another row of the same slug
+    points to a file that is there. Returns how many rows were dropped.
+
+    The case this exists for: a set of documents moves (the retros moved to
+    the Sessions vault), the sweep registers the new addresses, and the old
+    rows stay for good because nothing removes a row. _dedupe hides them on
+    screen only while their twin is listed.
+
+    A row whose file is gone and has NO live twin is kept, marked missing: that
+    is a real loss and the list should still show it. A plan row is never
+    dropped here (plans.py answers for it), and the document itself is never
+    touched: the registry holds addresses only.
+
+    The complete set is loaded here, never taken from a caller. The file checks
+    run outside the store lock; the locked step then drops a row only if it
+    still holds the address that was checked."""
+    items = _load()["items"]
+    live = {i.get("slug") for i in items if i.get("slug") and not _missing(i)}
+    dead = {i["id"]: (i.get("locator_kind"), i.get("locator"))
+            for i in items
+            if i.get("id") and i.get("slug") in live
+            and i.get("locator_kind") != "plan" and _missing(i)}
+    if not dead:
+        return 0
+    removed = []
+
+    def fn(s):
+        keep = []
+        for it in s["items"]:
+            if dead.get(it.get("id")) == (it.get("locator_kind"),
+                                          it.get("locator")):
+                removed.append(it["id"])
+            else:
+                keep.append(it)
+        s["items"] = keep
+        return s
+
+    jsonstore.mutate(STORE, fn, _blank())
+    return len(removed)

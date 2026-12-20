@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from server import plans, reading, readinglist, settings
+from server import plans, reading, readinglist, sessionvault, settings
 
 
 class Base(unittest.TestCase):
@@ -221,7 +221,8 @@ class BackfillTests(Base):
         — in a fresh worktree, in CI, and in the live checkout whose real
         static/docs/ holds dozens of documents. A source that reads the
         checkout instead of the fixture fails here first, and fails loudly."""
-        self.assertEqual(readinglist.backfill(), {"added": 0, "total": 0})
+        self.assertEqual(readinglist.backfill(),
+                         {"added": 0, "removed": 0, "total": 0})
 
     def test_backfill_finds_dossiers_and_reads_their_titles(self):
         self.dossier("audit", "Where we stand - end-of-week audit")
@@ -265,7 +266,7 @@ class AgeTests(Base):
         self._aged("ancient", 90)
         self._aged("today", 0)
         out = readinglist.backfill()
-        self.assertEqual(out, {"added": 2, "total": 2})
+        self.assertEqual(out, {"added": 2, "removed": 0, "total": 2})
         self.assertEqual(sorted(i["title"] for i in readinglist.library()),
                          ["Ancient", "Today"])
 
@@ -467,6 +468,144 @@ class WalkthroughResolutionTests(Base):
                                Path(self.tmp.name) / "absent"):
             readinglist.register("Film", "walkthrough", "/walkthroughs/x/")
             self.assertTrue(readinglist.library()[0]["missing"])
+
+
+class SessionsVaultTests(Base):
+    """Retros live in the Sessions vault, addressed `@sessions/<path>`. The
+    file check looked for that address under vault_root, so every retro read
+    as missing and none opened (2,472 of 2,472 on the owner's install)."""
+
+    def setUp(self):
+        super().setUp()
+        self.sessions = Path(self.tmp.name) / "sessions-vault"
+        folder = self.sessions / "2026" / "2026-11" / "2026-11-24" \
+            / "2026-11-24 0937 proj - Set up"
+        folder.mkdir(parents=True)
+        self.retro = folder / "2026-11-24 0937 proj.md"
+        self.retro.write_text("# proj\n", encoding="utf-8")
+        p = mock.patch.dict(sessionvault._override,
+                            {"root": str(self.sessions)})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_swept_retro_is_not_missing(self):
+        self.assertEqual(readinglist.backfill()["added"], 1)
+        row = readinglist.library()[0]
+        self.assertTrue(row["locator"].startswith("@sessions/"))
+        self.assertFalse(row["missing"])
+        self.assertEqual(readinglist.source_path(row), self.retro.resolve())
+
+    def test_a_retro_that_left_the_sessions_vault_is_missing(self):
+        readinglist.backfill()
+        self.retro.unlink()
+        self.assertTrue(readinglist.library()[0]["missing"])
+
+    def test_an_address_escaping_the_sessions_vault_resolves_to_nothing(self):
+        (Path(self.tmp.name) / "outside.md").write_text("x", encoding="utf-8")
+        self.assertIsNone(readinglist._vault_file("@sessions/../outside.md"))
+
+    def test_no_sessions_vault_reads_missing_rather_than_raising(self):
+        it = readinglist.register("r", "retro", "@sessions/a/b.md", "vault")
+        with mock.patch.dict(sessionvault._override, {"root": None}):
+            self.assertTrue(readinglist._decorate(it)["missing"])
+
+
+class DeadTwinTests(Base):
+    """Scan drops a row whose file is gone when a twin of the same slug points
+    to a file that exists: the 1,510 rows left behind when the retros moved."""
+
+    def _moved(self):
+        # the old address (file gone) and the new one (file there)
+        readinglist.register("2026-05-17 1009 proj", "retro",
+                             "Sessions/2026-05-17 1009 proj.md", "vault")
+        new = self.vault / "Moved" / "2026-05-17 1009 proj.md"
+        new.parent.mkdir(parents=True)
+        new.write_text("x", encoding="utf-8")
+        readinglist.register("2026-05-17 1009 proj", "retro",
+                             "Moved/2026-05-17 1009 proj.md", "vault")
+        return new
+
+    def test_scan_drops_the_dead_row_and_keeps_the_live_one(self):
+        self._moved()
+        self.assertEqual(readinglist.backfill()["removed"], 1)
+        rows = readinglist._load()["items"]
+        self.assertEqual([r["locator"] for r in rows],
+                         ["Moved/2026-05-17 1009 proj.md"])
+
+    def test_a_missing_row_with_no_live_twin_is_kept(self):
+        readinglist.register("Lost", "dossier", "Reports/lost.md", "vault")
+        self.assertEqual(readinglist.prune_dead_twins(), 0)
+        self.assertTrue(readinglist.library()[0]["missing"])
+
+    def test_two_dead_twins_are_both_kept(self):
+        new = self._moved()
+        new.unlink()
+        self.assertEqual(readinglist.prune_dead_twins(), 0)
+        self.assertEqual(len(readinglist._load()["items"]), 2)
+
+    def test_the_document_is_never_touched(self):
+        new = self._moved()
+        readinglist.prune_dead_twins()
+        self.assertTrue(new.is_file())
+
+    def test_a_row_readdressed_during_the_check_is_kept(self):
+        self._moved()
+        real = readinglist.jsonstore.mutate
+
+        def racing(path, fn, default, **kw):
+            # another process re-points the dead row before the locked step
+            def first(s):
+                for it in s["items"]:
+                    if it["locator"].startswith("Sessions/"):
+                        it["locator"] = "Elsewhere/now.md"
+                return fn(s)
+            return real(path, first, default, **kw)
+
+        with mock.patch.object(readinglist.jsonstore, "mutate", racing):
+            self.assertEqual(readinglist.prune_dead_twins(), 0)
+        self.assertEqual(len(readinglist._load()["items"]), 2)
+
+
+class PlanFolderTests(Base):
+    """Plan files in the vault's plans folder are listed even when the plans
+    registry does not hold them (76 files, 2 registry rows on the owner's
+    install)."""
+
+    def _plan_file(self, folder="Plans", name="2026-05-22-1154-vira-build.md",
+                   text="# The Build Plan\n\n## Summary\n"):
+        d = self.vault / folder
+        d.mkdir(parents=True, exist_ok=True)
+        (d / name).write_text(text, encoding="utf-8")
+        return f"{folder}/{name}"
+
+    def test_a_plan_file_is_listed_under_its_heading_and_date(self):
+        loc = self._plan_file()
+        self.assertEqual(readinglist.backfill()["added"], 1)
+        row = readinglist.library()[0]
+        self.assertEqual((row["kind"], row["locator"], row["locator_kind"]),
+                         ("plan", loc, "vault"))
+        self.assertEqual(row["title"], "The Build Plan")
+        self.assertTrue(row["created"].startswith("2026-05-22"))
+        self.assertFalse(row["missing"])
+
+    def test_a_file_with_no_heading_takes_its_name(self):
+        self._plan_file(text="no heading here\n")
+        readinglist.backfill()
+        self.assertEqual(readinglist.library()[0]["title"],
+                         "2026-05-22-1154-vira-build")
+
+    def test_the_folder_name_is_matched_without_case(self):
+        self._plan_file(folder="plans")
+        self.assertEqual(readinglist.backfill()["added"], 1)
+
+    def test_a_plan_the_registry_holds_shows_once(self):
+        loc = self._plan_file()
+        held = [{"id": "pl_1", "title": "The Build Plan",
+                 "relative_path": loc, "created": "2026-05-22T11:54:00"}]
+        with mock.patch.object(plans, "list_plans", return_value=held):
+            self.assertEqual(readinglist.backfill()["added"], 1)
+        rows = readinglist.library()
+        self.assertEqual([r["locator_kind"] for r in rows], ["plan"])
 
 
 if __name__ == "__main__":
