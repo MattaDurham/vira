@@ -30067,7 +30067,11 @@ function openReaderItem(it) {
 // left out.
 
 // Untagged work sorts last and is never hidden. The picture views read it.
-const RDOC_UNTAGGED = " untagged";
+// The first character of the value is a NUL byte, written as itself, so no
+// real tag or month can equal it. It is also the one byte that makes git
+// read this file as binary and leave its line endings alone on Windows;
+// .gitattributes now says so outright, so that no longer hangs on this line.
+const RDOC_UNTAGGED = " untagged";
 const RDOC_LIST_PAGE = 200;       // List rows drawn per page
 
 // The picture views bucket by month (their shelves and wall read this).
