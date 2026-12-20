@@ -24,7 +24,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** no other module directly
 
-### Files (49)
+### Files (47)
 
 **Server**
 
@@ -40,8 +40,6 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 | File | What it is |
 |---|---|
-| `static/app.js` | Vira frontend: feed, people, person page, suggestions, actions cockpit. |
-| `static/app.js` | Vira frontend: feed, people, person page, suggestions, actions cockpit. |
 | `static/app.js` | Vira frontend: feed, people, person page, suggestions, actions cockpit. |
 | `static/apple-touch-icon.png` |  |
 | `static/favicon.ico` |  |

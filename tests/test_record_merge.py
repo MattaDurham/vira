@@ -70,7 +70,7 @@ class RetiredResults(unittest.TestCase):
         self.assertIn("function setIdeaFiled(on) {", APP)
         render = _block(APP, "function renderQueue() {", 1800)
         self.assertIn("if (ideaFiledView) {", render)
-        self.assertIn("renderFiled(list, filed);", render)
+        self.assertIn("renderFiled(list, filed, queueIdeaRow);", render)
         pointer = _block(APP, "function appendFiledPointer(list, filed) {", 900)
         self.assertIn("setIdeaFiled(true)", pointer)
 
