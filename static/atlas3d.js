@@ -1248,6 +1248,7 @@ export function create(host) {
   });
 
   canvas.addEventListener("webglcontextrestored", () => {
+    if (disposed) return;
     contextLost = false;
     stage.classList.remove("atlas-lost");
     // Every GPU-side object died with the context. The LAYOUT and the CAMERA
@@ -1394,6 +1395,13 @@ export function create(host) {
     if (p && !p.ego) host.onSelect(p);
   });
 
+  // A held finger asks for the same menu (initDeskHold in app.js). It counts
+  // as a press that stayed put, and the lift that ends it picks nothing.
+  canvas.addEventListener("vira-hold", (e) => {
+    rightXY = [e.clientX, e.clientY];
+    downXY = [-1e4, -1e4];
+  });
+
   // Right-drag pans (the Image Atlas binding), so a right press that MOVED
   // is a pan and must not also open a menu; a right press that stayed put is
   // an ordinary right-click and belongs to Vira's own menu.
@@ -1481,14 +1489,15 @@ export function create(host) {
   }
 
   function dispose() {
+    disposed = true;
     setRunning(false);
+    stage.classList.remove("atlas-lost");   // the next view starts healthy
     ro.disconnect();
     removeEventListener("keydown", shiftDown);
     removeEventListener("keyup", shiftUp);
     removeEventListener("pagehide", saveCam);
     clearScene();
     controls?.dispose();
-    disposed = true;
     renderer.dispose();
     renderer.forceContextLoss();    // now, not whenever the garbage goes
     canvas.remove();

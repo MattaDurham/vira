@@ -138,5 +138,23 @@ const tick = () => new Promise((r) => setImmediate(r));
   await term.render();
   assert.equal(refs.banner.textContent, 'gpt-future', 'the already-open banner updates on model confirmation');
   assert(refs.statusbar.children.some((c) => c.textContent.includes('gpt-future')));
+  // On a phone two sessions share one panel: a slow answer for the one the
+  // owner left must not draw over the one now open.
+  let late;
+  context.renderTermLine = (text) => new Element('div', text);
+  const realApi = context.api;
+  context.api = (url) => url === '/api/jobs/slow' ? new Promise((r) => { late = r; }) : realApi(url);
+  const first = context.createJobTerm('slow', refs);
+  const drawing = first.render();
+  first.stop();
+  jobSnapshot = { ...jobSnapshot, output: 'text B' };
+  const second = context.createJobTerm('example', refs);
+  await second.render();
+  const shown = refs.output.children.slice(), line = refs.statusbar.children.slice();
+  late({ provider: 'openai', status: 'running', live: true, output: 'text A', session_id: 'AAAAAAAA' });
+  await drawing;
+  assert.deepEqual(refs.output.children, shown, 'the open session keeps its own text');
+  assert.deepEqual(refs.statusbar.children, line);
+  context.api = realApi;
   console.log('Session launch UI behavior passed');
 })().catch((e) => { console.error(e); process.exitCode = 1; });

@@ -180,8 +180,10 @@ def start_background_build():
 def version(pid):
     """The version a list puts in a photo's address, "" without a photo. It
     moves whenever the photo does, because _write_cache rewrites the file only
-    when the picture changed. Ask when the list is sent, never store it."""
-    p = photo_path(pid)
+    when the picture changed, and once more when the avatar copy is ready, so
+    no browser keeps the full photo in its place. Ask when the list is sent,
+    never store it."""
+    p = photo_path(pid, small=True)
     try:
         return format(p.stat().st_mtime_ns, "x") if p else ""
     except OSError:

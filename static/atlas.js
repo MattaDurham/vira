@@ -244,6 +244,8 @@
       rested = true;
       R3.dispose();
       R3 = null;
+      canvas.style.display = "";        // flat again until it is back
+      stage.classList.remove("atlas-3d");
       window.__network3d = null;
       S.imgs.clear();
     }, REST_MS);
@@ -252,7 +254,8 @@
   function revive3D() {
     rested = false;
     S.loading = ensure3D().then((r) => {
-      if (!r) { resize(); draw(); return true; }
+      // refused for now: show it flat and ask again at the next opening
+      if (!r) { R3 = null; rested = true; resize(); draw(); return true; }
       r.setGraph();
       r.setRunning(!!S.visible && !document.hidden);
       loadFaces();
@@ -267,7 +270,9 @@
   // and go straight to the requested slice, even on a cold vault scan.
   function atlasLoad(force) {
     if (S.loading) return S.loading;
-    if (rested && !force) return revive3D();
+    const back = rested && !force && S.graph;
+    rested = false;
+    if (back) return revive3D();
     if (S.graph && !force && S.graph.generated === S.loadedGen) {
       resize(); wake(); return;
     }
@@ -3455,7 +3460,7 @@
       S.visible = en.isIntersecting;
       if (S.visible) {
         clearTimeout(restT);
-        if (rested) { revive3D(); continue; }
+        if (rested && S.graph) { revive3D(); continue; }
         // covers entry paths that ran before this script loaded (the
         // #atlas deep link / restored window state at boot)
         if (!S.graph) atlasLoad();

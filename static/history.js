@@ -748,7 +748,7 @@
       try {
         st.pinned = await getJSON(`/api/history?${qs({ group: "none", status: UNFINISHED, limit: PINNED_LIMIT })}`);
       } catch (err) { st.pinned = { error: err.message || String(err) }; }
-      const key = shownKey(st.pinned);
+      const key = shownKey(st.pinned, st.picked);
       if (key === st.pinnedKey) return;
       st.pinnedKey = key;
       drawPinned();
@@ -1083,7 +1083,7 @@
         if (ev.button != null && ev.button !== 0) return;
         const t = ev.target;
         if (t.closest && (t.closest("[data-id]") || t.closest(".hx-lanelab"))) return;
-        drag = { x0: px(ev), x1: px(ev) };
+        drag = { x0: px(ev), x1: px(ev), was: geo && ["visibility", "x", "width"].map((k) => [k, geo.selR.getAttribute(k)]) };
         try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* not capturable */ }
       });
       svg.addEventListener("pointermove", (ev) => {
@@ -1095,6 +1095,12 @@
           geo.selR.setAttribute("x", Math.max(a, geo.X0));
           geo.selR.setAttribute("width", Math.max(0, Math.min(b, geo.X1) - Math.max(a, geo.X0)));
         }
+      });
+      // a held finger became a menu: the lift must not also pick a day
+      svg.addEventListener("pointercancel", () => {
+        const was = drag && drag.was;
+        drag = null;
+        if (was && geo) was.forEach(([k, v]) => (v == null ? geo.selR.removeAttribute(k) : geo.selR.setAttribute(k, v)));
       });
       svg.addEventListener("pointerup", (ev) => {
         if (!drag || !geo) return;

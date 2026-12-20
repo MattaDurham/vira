@@ -141,8 +141,8 @@ function positions() {
     vm.runInNewContext(slice(app, 'function lsGet(') + slice(app, 'function lsSet(')
       + slice(app, 'const DESK_KEY =', '\n\n') + slice(app, 'function desktopStore(') + slice(app, 'function saveWinState(')
       + slice(app, 'async function syncUiState(') + slice(app, 'let deskTopSeen') + slice(app, 'function deskLayoutTop(')
-      + slice(app, 'function setWinRect(')
-      + 'Object.assign(this, { desktopStore, saveWinState, syncUiState, deskTop, deskLayoutTop, setWinRect });', box);
+      + slice(app, 'function setWinRect(') + slice(app, 'const inlineRect =')
+      + 'function roundRect(r) { return { ...r }; } Object.assign(this, { desktopStore, saveWinState, syncUiState, deskTop, deskLayoutTop, setWinRect, winRect });', box);
     return Object.assign(box, { pushed, posted, store });
   };
   const shared = JSON.stringify({ people: { x: 900, open: true } });
@@ -163,6 +163,10 @@ function positions() {
   assert.deepEqual([a.style.top, a.style.height], ['63px', '183px'], 'below the iPad bar, same bottom edge');
   assert.deepEqual([b.style.top, b.style.height], ['46px', '200px'], 'the Mac draws what was saved');
   assert.equal(rect.y, 46, 'the saved rect is not touched');
+  assert.deepEqual({ ...pad.winRect(a) }, rect, 'saving a layout on the iPad keeps the shared rect');
+  a.style.top = '90px';
+  assert.equal(pad.winRect(a).y, 90, 'a window that was moved saves where it is');
+  assert.deepEqual({ ...mac.winRect(b) }, rect);
   assert.deepEqual([pad.deskTop(), pad.deskLayoutTop()], [63, 71]);
   assert.deepEqual([mac.deskTop(), mac.deskLayoutTop()], [44, 52]);
 
@@ -177,6 +181,15 @@ function positions() {
       assert.equal(box.posted[0]['vira-layout'], '{"mode":"freeform"}', 'layouts are shared as before');
       assert.equal(box.store['vira-desktop'], kept);
     }
+    // the first load of this version: an iPad already in use keeps its own desk
+    const used = make(true, { 'vira-desktop': '{"people":{"x":33}}', 'vira-instance': 'a' });
+    used.server = { 'vira-desktop': newer };
+    await used.syncUiState(); await used.syncUiState();
+    assert.equal(used.desktopStore().people.x, 33);
+    const fresh = make(true, { 'vira-instance': 'a' });
+    fresh.server = { 'vira-desktop': newer };
+    await fresh.syncUiState();
+    assert.equal(fresh.desktopStore().people.x, 1, 'a new iPad starts from the shared one');
     pad.store['vira-instance'] = 'old';
     await pad.syncUiState();
     assert.equal(pad.store['vira-desktop-here'], undefined, 'positions from another Vira are dropped');
@@ -205,7 +218,9 @@ function holding() {
   assert.deepEqual(hold(new Element(), { pointerType: 'mouse' }), []);
   assert.deepEqual(hold(new Element(), { isPrimary: false }), []);
   assert.deepEqual(hold(new Element(), {}, () => doc.fire('pointermove', { pointerId: 1, clientX: 70, clientY: 50 })), [], 'a drag is not a hold');
-  assert.deepEqual(hold(new Element(), {}, () => doc.fire('scroll')), []);
+  const over = (yes) => ({ target: { contains: () => yes } });
+  assert.deepEqual(hold(new Element(), {}, () => doc.fire('scroll', over(true))), [], 'scrolling under the finger ends it');
+  assert.equal(hold(new Element(), {}, () => doc.fire('scroll', over(false))).length, 3, 'a session following its output elsewhere does not');
   assert.deepEqual(hold(new Element(), {}, () => doc.fire('pointerup', {})), [], 'a tap is not a hold');
   for (const skip of ['textarea', 'a[href]', '.lp-tile']) assert.deepEqual(hold(new Element(skip)), []);
   selected = 'words'; assert.deepEqual(hold(new Element()), [], 'selecting text has its own menu'); selected = '';
@@ -263,13 +278,36 @@ function frames() {
   for (const id of ['design', 'attention']) { box.restFrame(id); t.run(61000); assert.ok(src, id + ' can hold unsaved work'); }
   box.window.VIRA_TOUCH_TABLET = false; box.restFrame('maps'); t.run(61000); assert.ok(src, 'a Mac keeps its pages');
 }
+function afterTurning() {
+  const style = (o) => ({ style: o, dataset: {}, classList: { contains: () => false }, offsetWidth: 400 });
+  const low = style({ left: '40px', top: '1090px' }), fitted = { ...style({ top: '63px' }), classList: { contains: () => true } };
+  const term = style({ left: '1000px', top: '1300px', width: '400px' }), parked = style({ left: '1px', top: '2000px' });
+  parked.dataset.termParked = '1';
+  const closed = style({}), t = clock(), page = events();
+  const box = { ...t, window: { VIRA_TOUCH_TABLET: true, ...page }, isDesktop: true, editing: false, layoutMode: 'freeform', innerWidth: 1100, innerHeight: 1575,
+    winState: { people: { el: low }, work: { el: fitted } }, desktopStore: () => ({ people: { x: 40, y: 1064 } }), deskTop: () => 63,
+    freeformRect: (id, st) => ({ x: st.x, y: Math.min(st.y, box.innerHeight - 140) }), setWinRect: (n, r) => { n.style.top = r.y + 'px'; },
+    document: { activeElement: null, querySelectorAll: () => [term, parked, closed] } };
+  vm.runInNewContext(slice(app, 'function keepDeskReachable(') + slice(app, 'if (window.VIRA_TOUCH_TABLET && isDesktop) {'), box);
+  Object.assign(box, { innerWidth: 1194, innerHeight: 834 }); page.fire('resize'); t.run(500);
+  assert.equal(low.style.top, '694px', 'back on the screen');
+  assert.deepEqual([term.style.left, term.style.top], ['1000px', '770px'], 'a session window too');
+  assert.equal(fitted.style.top, '63px'); assert.equal(parked.style.top, '2000px', 'its own reflow places it'); assert.equal(closed.style.top, undefined);
+  Object.assign(box, { innerWidth: 1100, innerHeight: 1575 }); page.fire('resize'); t.run(500);
+  assert.equal(low.style.top, '1064px', 'turning back returns it');
+  box.document.activeElement = { matches: () => true };
+  box.innerHeight = 900; page.fire('resize'); t.run(500);
+  assert.equal(low.style.top, '1064px', 'the on-screen keyboard moves nothing');
+}
 async function world() {
   for (const isTablet of [true, false]) {
     const t = clock(); const log = [];
+    const look = { shown: 'none', three: true };
     const view = { dispose: () => log.push('dispose'), setGraph: () => log.push('graph'), setRunning: (on) => log.push('run ' + on) };
-    const box = { ...t, window: { VIRA_TOUCH_TABLET: isTablet }, document: { hidden: false }, S: { visible: false, loading: null, imgs: new Map([[1, 1]]), graph: {} }, view,
+    const box = { ...t, window: { VIRA_TOUCH_TABLET: isTablet }, document: { hidden: false }, refuse: false,
+      canvas: { style: { set display(v) { look.shown = v; } } }, stage: { classList: { remove: () => { look.three = false; } } }, S: { visible: false, loading: null, imgs: new Map([[1, 1]]), graph: {} }, view,
       loadFaces: () => log.push('faces'), resize() {}, draw() {}, wake() {}, loadWorld: async () => log.push('asked the server') };
-    vm.runInNewContext('let R3 = view; async function ensure3D() { R3 = view; return R3; }\n' + slice(atlas, '  const REST_MS', '\n  // ---------- data')
+    vm.runInNewContext('let R3 = view; async function ensure3D() { R3 = refuse ? false : view; return R3; }\n' + slice(atlas, '  const REST_MS', '\n  // ---------- data')
       + '\n' + slice(atlas, '  function atlasLoad(', '\n  }\n') + 'Object.assign(this, { rest3D, atlasLoad, held: () => R3 });', box);
     box.S.loading = {}; box.rest3D(); t.run(61000); assert.ok(box.held(), 'not while it is still loading'); box.S.loading = null;
     box.S.visible = true; t.run(61000); assert.ok(box.held(), 'not while it is on screen'); box.S.visible = false;
@@ -279,9 +317,19 @@ async function world() {
     assert.equal(box.S.imgs.size, 0); box.S.visible = true;
     await box.atlasLoad();
     assert.deepEqual(log, ['dispose', 'graph', 'run true', 'faces'], 'redrawn from what the page already has');
+    // Safari has no 3D memory to give: flat for now, and asked again next time
+    const rest = () => { box.S.visible = false; box.rest3D(); t.run(61000); log.length = 0; box.S.visible = true; };
+    look.shown = 'none'; look.three = true; rest(); box.refuse = true;
+    await box.atlasLoad();
+    assert.deepEqual([look.shown, look.three], ['', false]);
+    box.refuse = false; await box.atlasLoad();
+    assert.deepEqual(log, ['graph', 'run true', 'faces']);
+    // given back before any graph arrived: ask the server, there is nothing to redraw
+    rest(); box.S.graph = null; await box.atlasLoad();
+    assert.deepEqual(log, ['asked the server']);
   }
 }
 (async () => {
-  turning(); offers(); await positions(); holding(); doubleTap(); dragScroll(); libraryTaps(); frames(); await world();
+  turning(); offers(); await positions(); holding(); doubleTap(); dragScroll(); libraryTaps(); afterTurning(); frames(); await world();
   console.log('ok');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

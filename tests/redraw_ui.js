@@ -224,7 +224,19 @@ const idea = (id, extra = {}) => ({ id, text: 'Idea ' + id, status: 'open', proj
       await read('{ timer: true }');
       assert.equal(libraries, before + 1, 'drawn after ' + change);
     }
-    console.log('Redraw UI passed');
+    (async () => {
+  // a status that could not be saved is not left showing on the kept row
+  const q = ideas();
+  q.ctx.put = async () => { throw new Error('busy'); }; q.ctx.alert = () => {};
+  q.set([idea('i1')]); q.run('renderIdeas()');
+  const shown = () => q.row('i1').querySelectorAll('.idea-status').at(-1);   // project, then status
+  const status = shown();
+  status.value = 'done'; status.fire('change');
+  await new Promise(setImmediate);
+  q.run('renderIdeas()');
+  assert.equal(shown().value, 'open');
+  console.log('Redraw UI passed');
+})().catch((error) => { console.error(error); process.exitCode = 1; });
   })().catch((e) => { console.error(e); process.exitCode = 1; });
 }
 

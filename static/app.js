@@ -5634,7 +5634,10 @@ function ideaRow(it) {
       const u = await put("/api/ideas/" + it.id, { status: sel.value });
       Object.assign(it, u);
       renderIdeas();
-    } catch (e) { alert("Update failed: " + e.message); }
+    } catch (e) {
+      alert("Update failed: " + e.message);
+      sel.value = it.status;   // the kept row must not show what was not saved
+    }
   });
   statWrap.appendChild(sel);
   ctl.appendChild(statWrap);
@@ -10336,7 +10339,7 @@ function createJobTerm(jid, refs) {
   //         statusbar, led, title, scroller }
   const t = {
     jid, refs, poll: null, permKey: "", banded: false,
-    busy: false, queued: false,
+    busy: false, queued: false, stopped: false,
     wasStuck: false,     // was a card/park already on screen last poll?
     carry: "",           // transcripts of the runs this conversation left
     lastOutput: "",      // this run's transcript, folded into carry on resume
@@ -10350,13 +10353,20 @@ function createJobTerm(jid, refs) {
       });
     },
     async render() {
-      const j = await api("/api/jobs/" + this.jid);
+      // On a phone every session draws into one panel, so an answer that
+      // comes back after the owner moved on must not draw over the next one.
+      const jid = this.jid;
+      const gone = () => this.stopped || this.jid !== jid;
+      const j = await api("/api/jobs/" + jid);
+      if (gone()) return;
       const r = this.refs;
       // Refresh identity when the runner confirms it, including on replay.
       const bannerKey = JSON.stringify([j.model_used, j.model, j.provider,
         j.mode, j.worktree, j.cwd, j.publish_plan, j.read_only]);
       if (this.bannerKey !== bannerKey) {
-        renderCCBanner(r.banner, j, await instanceConfig());
+        const cfg = await instanceConfig();
+        if (gone()) return;
+        renderCCBanner(r.banner, j, cfg);
         this.bannerKey = bannerKey;
       }
       if (!this.banded) {
@@ -10524,6 +10534,7 @@ function createJobTerm(jid, refs) {
         : "End the current turn and any running agents — queued messages still deliver";
     },
     start() {
+      this.stopped = false;
       activeTerms[this.jid] = this;
       this.schedule();
       this.poll = startPoll(() => this.schedule(), 800);
@@ -10532,6 +10543,7 @@ function createJobTerm(jid, refs) {
       renderAlerts();
     },
     stop() {
+      this.stopped = true;
       this.poll?.stop();
       this.poll = null;
       if (activeTerms[this.jid] === this) delete activeTerms[this.jid];
@@ -26759,8 +26771,13 @@ function initDeskHold() {
     if (press?.id === e.pointerId
         && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) drop();
   }, true);
-  ["pointerup", "pointercancel", "scroll"].forEach((type) =>
+  ["pointerup", "pointercancel"].forEach((type) =>
     document.addEventListener(type, drop, true));
+  // only a scroll under the finger: a session following its own output
+  // scrolls all the time and says nothing about this press
+  document.addEventListener("scroll", (e) => {
+    if (press && e.target.contains(press.t)) drop();
+  }, true);
   // the lift that ends a hold is not also a tap
   document.addEventListener("click", (e) => {
     if (!swallow) return;
@@ -27151,6 +27168,42 @@ function refitDeskWindows() {
 }
 
 window.addEventListener("resize", refitDeskWindows);
+
+// Turning an iPad makes the page about 700 px shorter or taller without a
+// reload, so a window left low on the tall page would be below the short one
+// with nothing to reach it by. Put each back inside. Nothing is saved: turning
+// back returns a window to where it was put.
+function keepDeskReachable() {
+  if (editing) return;
+  if (layoutMode === "freeform") {
+    const store = desktopStore();
+    Object.entries(winState).forEach(([id, w]) => {
+      if (!w.el.classList.contains("fwin-fit"))
+        setWinRect(w.el, freeformRect(id, store[id] || {}), false);
+    });
+  }
+  document.querySelectorAll(".term-window, .panel").forEach((n) => {
+    if (n.dataset.termParked) return;              // reflowTermHomes has these
+    const x = parseFloat(n.style.left), y = parseFloat(n.style.top);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const w = parseFloat(n.style.width) || n.offsetWidth;
+    n.style.left = Math.min(Math.max(x, 100 - w), innerWidth - 100) + "px";
+    n.style.top = Math.min(Math.max(y, deskTop()), innerHeight - 64) + "px";
+  });
+}
+if (window.VIRA_TOUCH_TABLET && isDesktop) {
+  let timer = 0, wide = innerWidth;
+  window.addEventListener("resize", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      // the on-screen keyboard can shorten the page too, but never narrows it
+      const a = document.activeElement;
+      if (innerWidth === wide && a?.matches?.("input, textarea, [contenteditable]")) return;
+      wide = innerWidth;
+      keepDeskReachable();
+    }, 400);
+  });
+}
 
 // ---------- History inside every module window ----------
 // A window's History shows its module's own lane over a month and its list
@@ -31696,7 +31749,10 @@ const roundRect = (r) => ({ x: Math.round(r.x ?? r.left), y: Math.round(r.y ?? r
 // it would save an arrangement the owner never arranged. The inline styles are
 // written synchronously by setWinRect and by the drag/resize handlers, so they
 // are the intent. Falls back to measuring if a window has no inline geometry.
+const inlineRect = (node) =>
+  [node.style.left, node.style.top, node.style.width, node.style.height].join(" ");
 function winRect(node) {
+  if (node._lowered?.drawn === inlineRect(node)) return roundRect(node._lowered.asked);
   const n = parseFloat(node.style.left), t = parseFloat(node.style.top);
   const w = parseFloat(node.style.width), h = parseFloat(node.style.height);
   if ([n, t, w, h].every((v) => Number.isFinite(v))) return { x: n, y: t, w, h };
@@ -32218,7 +32274,9 @@ function framedWindows() {
 // dragging stays instant); reduced motion skips the animation entirely
 function setWinRect(node, r, animate) {
   // A layout saved on the Mac can place a window under the iPad's taller top
-  // bar. Draw it lower and that much shorter; the saved rect is untouched.
+  // bar. Draw it lower and that much shorter; the saved rect is untouched,
+  // and winRect hands it back for as long as the window is left there.
+  const asked = r;
   if (window.VIRA_TOUCH_TABLET && r.y < deskTop())
     r = { ...r, y: deskTop(), h: Math.max(64, r.h - (deskTop() - r.y)) };
   if (animate && !REDUCED_MOTION) {
@@ -32232,6 +32290,7 @@ function setWinRect(node, r, animate) {
   node.style.height = Math.round(r.h) + "px";
   node.style.right = "auto";
   node.style.bottom = "auto";
+  node._lowered = r === asked ? null : { asked, drawn: inlineRect(node) };
 }
 
 // spread the tiles evenly around a rectangular ring, balancing the four edges
@@ -33096,6 +33155,9 @@ async function syncUiState() {
       const local = localStorage.getItem(k);
       // an iPad only reads the shared window positions (see DESK_KEY)
       if (k === "vira-desktop" && DESK_KEY !== k) {
+        // the arrangement it already had becomes its own, once
+        if (local != null && localStorage.getItem(DESK_KEY) == null)
+          localStorage.setItem(DESK_KEY, local);
         if (server[k] != null) localStorage.setItem(k, server[k]);
         return;
       }

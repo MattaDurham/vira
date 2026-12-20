@@ -362,6 +362,14 @@ const last = (p) => calls.filter((c) => c.path === p).at(-1);
   assert.equal(Date.parse(lq.q.until), add(TODAY, 1));
   assert.match(host.querySelector(".hx-listhead").textContent, /Selected: /);
   assert.match(host.querySelector(".hx-listhead").textContent, /3 entries: 1 waiting on you, 2 merged/);
+  // a held finger opens a menu and cancels the press: the lift picks nothing
+  const reads = calls.length, col1 = host.querySelector(".hx-svg").querySelector(".hx-col");
+  col1.dispatch("pointerdown", { clientX: xOf(add(TODAY, -3) + H), button: 0 });
+  col1.dispatch("pointermove", { clientX: xOf(add(TODAY, -3) + H) + 6 });
+  col1.dispatch("pointercancel", {});
+  col1.dispatch("pointerup", { clientX: xOf(add(TODAY, -3) + H) });
+  await flush();
+  assert.equal(calls.length, reads, "no day is selected by the lift");
   // drag a range: snapped to hours in the week
   const col2 = host.querySelector(".hx-svg").querySelector(".hx-col");
   col2.dispatch("pointerdown", { clientX: xOf(add(TODAY, -2) + 3.2 * H), button: 0 });
@@ -643,6 +651,15 @@ const last = (p) => calls.filter((c) => c.path === p).at(-1);
   map.refresh(); await flush();
   assert.match(detailBox.textContent, /Renamed since/);
   assert.match(pinBox.textContent, /Pinned and renamed/);
+  // the pinned rows follow the picked entry, though their own data is the same
+  const pinLit = () => pinBox.querySelectorAll(".hx-row").filter((n) => n.classList.contains("on")).map((n) => n.getAttribute("data-id"));
+  for (const k of ["C", "D", "E", "F"]) PINNED.groups[0].entries.push(entry(`trail:${k}`, "Running", `Pinned ${k}`, { open: true }));
+  map.refresh(); await flush();
+  pinBox.querySelectorAll(".hx-lk").find((n) => /Show all/.test(n.textContent)).click();
+  map.pick("trail:B"); await flush(); map.refresh(); await flush();
+  assert.deepEqual(plain(pinLit()), ["trail:B"]);
+  map.pick("trail:A"); await flush(); map.refresh(); await flush();
+  assert.deepEqual(plain(pinLit()), [], "the highlight does not stay on the entry left behind");
   // past one answer's cap the re-read takes as many pages as it needs
   for (let i = 450; i < 1500; i++) all.push(entry(`trail:n${i}`, "Ran", `Run ${i}`));
   for (let i = 0; i < 4; i++) {

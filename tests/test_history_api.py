@@ -112,6 +112,12 @@ class Api(unittest.TestCase):
             self.assertEqual([(m["row"], m["name"], m["start"], m["end"]) for m in tm["missed"]], want)
             self.assertTrue(want or span == "day")
         self.get("/api/history/timemap?missed=week", 400)
+        # a busy server costs the gaps, not the map
+        with mock.patch.object(R.V, "missed_slots", side_effect=RuntimeError("busy")), \
+                self.assertLogs("server.historyroutes", "ERROR"):
+            tm = self.get("/api/history/timemap?since=2026-01-01&missed=hour")
+        self.assertTrue(tm["lanes"])
+        self.assertEqual(tm["missed"], [])
         self.get("/api/history/timemap?lane=person", 400)
         f = self.get("/api/history/facets")
         self.assertEqual([s["key"] for s in f["statuses"]], list(H.STATUSES))
