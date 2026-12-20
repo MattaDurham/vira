@@ -201,6 +201,7 @@ async function terminal() {
   }
   // following a resumed run: the earlier transcript stays above the new one
   t.carry = 'from the last run\n';
+  t.start();   // what followResume does; the ended run above had stopped it
   job = { ...base }; await t.render();
   assert.equal(refs.output.children[0].textContent, 'from the last run');
 }
