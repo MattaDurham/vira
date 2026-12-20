@@ -334,12 +334,132 @@ def _newest_key(it):
     return ((created or added)[:10], added or created, created)
 
 
+# Which of the Reader's sections a kind of document belongs to. Captures are
+# the third section, Saved, and come from ingestfeed, not from this registry.
+#   dossiers -> what was written for the owner to read
+#   worklog  -> the record of what sessions did
+SECTIONS = {"dossier": "dossiers", "plan": "dossiers",
+            "walkthrough": "dossiers", "retro": "worklog", "brief": "worklog"}
+
+# A copy of a document says so in its title, before it or after it:
+#   "Markdown edition: <title>", "Previous HTML edition - <title>",
+#   "<title> - Markdown edition - 2026-09-21"
+# Two jobs in 2026-09 wrote such copies beside the pages they copied, and each
+# became its own row (134 of 194 dossier rows when counted).
+_EDITION_PRE = re.compile(
+    r"^(previous\s+)?(markdown reading|markdown|html|reading)\s+edition"
+    r"\s*[:\u00b7\u2013\u2014-]\s*(.+)$", re.I)
+_EDITION_SUF = re.compile(
+    r"^(.+?)\s+(?:[\u2013\u2014-]\s+)?(markdown|html)\s+edition"
+    r"(?:\s+[\u2013\u2014-]\s+.*)?$", re.I)
+# Which copy stands for the document when the document itself is not listed:
+# the current page before an earlier one, a page before its Markdown copy.
+_EDITION_RANK = {"html": 0, "reading": 1, "markdown reading": 2, "markdown": 3}
+_EDITION_LABEL = {"html": "HTML page", "reading": "Reading edition",
+                  "markdown reading": "Reading edition, Markdown",
+                  "markdown": "Markdown"}
+
+
+def edition_of(title):
+    """(earlier, form, title of the document) when `title` names a copy,
+    else None."""
+    m = _EDITION_PRE.match(title or "")
+    if m:
+        return bool(m.group(1)), m.group(2).lower(), m.group(3).strip()
+    m = _EDITION_SUF.match(title or "")
+    if m:
+        return False, m.group(2).lower(), m.group(1).strip()
+    return None
+
+
+def _title_key(title):
+    return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+
+
+def fold_editions(items):
+    """One row per dossier: each copy attaches to the document it copies.
+
+    The document's own row carries its copies as `versions`. Where only
+    copies are listed (the converted copies of retros have no page of their
+    own in this list), the best copy stands for the document, takes the
+    document's title, and is marked `converted` so a view can leave such rows
+    out and count them. Order is the caller's; nothing is removed from the
+    registry and no file is touched."""
+    groups, order = {}, []
+    for it in items:
+        if it.get("kind") != "dossier":
+            continue
+        ed = edition_of(it.get("title"))
+        key = _title_key(ed[2] if ed else it.get("title"))
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append((ed, it))
+    drop = set()
+    for key in order:
+        rows = groups[key]
+        copies = [(ed, it) for ed, it in rows if ed]
+        if not copies:
+            continue
+        originals = [it for ed, it in rows if not ed]
+        if originals:
+            head = originals[0]
+        else:
+            ed, head = min(copies, key=lambda r: (
+                r[0][0], _EDITION_RANK.get(r[0][1], 9)))
+            copies = [c for c in copies if c[1] is not head]
+            head["title"] = ed[2]
+            head["converted"] = True
+        versions = []
+        for ed, it in sorted(copies, key=lambda r: (
+                r[0][0], _EDITION_RANK.get(r[0][1], 9))):
+            label = _EDITION_LABEL.get(ed[1], ed[1])
+            versions.append({
+                "id": it.get("id"),
+                "label": ("Earlier version, " + label) if ed[0] else label,
+                "locator": it.get("locator"),
+                "locator_kind": it.get("locator_kind"),
+                "missing": bool(it.get("missing")),
+            })
+            drop.add(id(it))
+        head["versions"] = versions
+    return [it for it in items if id(it) not in drop]
+
+
+def _dossier_details(items):
+    """Join what the documents record knows onto each served document: the
+    one-sentence summary, when it was last written, the project, its
+    published copy and the sessions that wrote it. Read at view time, never
+    stored on the row, so a rebuild shows at once."""
+    try:
+        from . import sitedocs
+        known = sitedocs.details(DOCS_DIR)
+    except Exception:                         # noqa: BLE001 - as _sitedocs()
+        known = {}
+    for it in items:
+        d = known.get(it.get("locator")) if it.get("locator_kind") == "url" \
+            else None
+        if not d:
+            continue
+        for name in ("summary", "updated", "project", "artifact"):
+            if d.get(name):
+                it[name] = d[name]
+        if d.get("sessions"):
+            it["sessions"] = list(d["sessions"])
+    return items
+
+
 def library():
-    """Every registered document, newest first, deduped. Rooms are excluded:
-    a room is its own tab in the Reader, not a row in Vira's Documents."""
+    """Every registered document, newest first, deduped, one row per dossier.
+    Rooms are excluded: a room is its own tab in the Reader, not a row in
+    Vira's Documents. Each row says which section of the Reader it belongs
+    to."""
     items = [i for i in _load()["items"] if i.get("kind") != "room"]
     items.sort(key=_newest_key, reverse=True)
-    return [_decorate(i) for i in _dedupe(items)]
+    rows = [_decorate(i) for i in _dedupe(items)]
+    for it in rows:
+        it["section"] = SECTIONS.get(it.get("kind"), "dossiers")
+    return fold_editions(_dossier_details(rows))
 
 
 def counts():

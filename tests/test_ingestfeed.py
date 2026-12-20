@@ -512,3 +512,137 @@ class Pending(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Origins(Base):
+    """Where the content is from, apart from which routine fetched it."""
+
+    def origin(self, fm):
+        self.write("n", "type: source-summary\n" + fm)
+        return self.only()["origin"]
+
+    def test_an_instagram_link_saved_through_notes_is_from_instagram(self):
+        self.write("reel", 'type: source-summary\ntitle: Reel\n'
+                   'source: "[[raw/notes-app/reel]]"\n'
+                   'source_url: https://www.instagram.com/reel/abc/')
+        c = self.only()
+        self.assertEqual(c["source"], "notes")
+        self.assertEqual(c["origin"], "instagram")
+
+    def test_a_note_of_the_owners_own_is_a_note(self):
+        self.assertEqual(self.origin('source: "[[raw/notes-app/idea]]"'),
+                         "note")
+
+    def test_a_page_saved_through_notes_is_a_web_page(self):
+        self.assertEqual(self.origin('source: "[[raw/notes-app/link]]"\n'
+                                     'source_url: https://example.org/a'),
+                         "web")
+
+    def test_a_recording_has_no_address_and_is_a_recording(self):
+        self.assertEqual(self.origin("tags: [plaud-transcript]"), "recording")
+        self.write("memo", "type: source-summary\ntags: [voice-memo]")
+        self.assertEqual({c["origin"] for c in self.cards()}, {"recording"})
+
+    def test_a_chrome_reading_list_page_is_a_web_page(self):
+        self.assertEqual(self.origin(
+            'source: "[[raw/chrome-reading-list/p/capture]]"\n'
+            'source_url: https://example.org/post'), "web")
+
+    def test_a_file_added_by_hand_with_no_address_is_a_document(self):
+        self.assertEqual(self.origin("title: A scanned PDF"), "document")
+
+    def test_a_host_that_only_ends_in_the_same_letters_is_not_x(self):
+        # xerox.com ends in "x.com"; a substring test filed it under X.
+        self.write("n", "type: source-summary\n"
+                   "source_url: https://www.xerox.com/printers")
+        c = self.only()
+        self.assertEqual(c["source"], "other")
+        self.assertEqual(c["origin"], "web")
+
+    def test_a_subdomain_counts_as_its_site(self):
+        self.assertEqual(self.origin("source_url: https://m.youtube.com/w"),
+                         "youtube")
+
+    def test_the_feed_counts_what_is_shown_by_origin(self):
+        self.write("a", 'type: source-summary\nsource: "[[raw/notes-app/a]]"\n'
+                   'source_url: https://instagram.com/p/1')
+        self.write("b", 'type: source-summary\nsource: "[[raw/notes-app/b]]"')
+        self.write("c", "type: source-summary\ntags: [instagram]\n"
+                   "source_url: https://instagram.com/p/2")
+        feed = ingestfeed.feed(force=True)
+        got = {o["id"]: o["count"] for o in feed["origins"]}
+        # The Instagram routine is off by default, so only the one saved
+        # through Notes is shown and counted.
+        self.assertEqual(got["instagram"], 1)
+        self.assertEqual(got["note"], 1)
+        self.assertEqual([o["id"] for o in feed["origins"]],
+                         [o["id"] for o in ingestfeed.ORIGINS])
+
+    def test_every_origin_row_is_complete(self):
+        for o in ingestfeed.ORIGINS:
+            self.assertEqual({"id", "label", "hosts", "sources"}, set(o))
+
+
+class Stubs(Base):
+    """A placeholder summary is left out unless asked for, and counted."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("real", "type: source-summary\ntitle: Real\n"
+                   "tags: [youtube]")
+        self.write("empty", "type: source-summary\ntitle: New Note\n"
+                   "source_type: stub\ntags: [notes-app]")
+        self.write("tagged", "type: source-summary\ntitle: Second copy\n"
+                   "source_type: article\ntags: [x-bookmark, stub]")
+
+    def test_a_stub_is_marked_by_its_type_or_its_tag(self):
+        got = {c["title"]: c["stub"] for c in self.cards()}
+        self.assertEqual(got, {"Real": False, "New Note": True,
+                               "Second copy": True})
+
+    def test_the_feed_leaves_stubs_out_when_told_to_and_counts_them(self):
+        feed = ingestfeed.feed(force=True, stubs=False)
+        self.assertEqual([c["title"] for c in feed["items"]], ["Real"])
+        self.assertEqual(feed["stubs"], 2)
+        self.assertEqual(feed["shown"], 1)
+
+    def test_the_feed_shows_stubs_by_default_for_older_callers(self):
+        feed = ingestfeed.feed(force=True)
+        self.assertEqual(len(feed["items"]), 3)
+        self.assertEqual(feed["stubs"], 2)
+
+    def test_a_stub_of_a_source_that_is_off_is_not_counted(self):
+        self.write("ig", "type: source-summary\nsource_type: stub\n"
+                   "tags: [instagram]")
+        self.assertEqual(ingestfeed.feed(force=True, stubs=False)["stubs"], 2)
+
+    def test_a_capture_waiting_for_its_summary_is_not_a_stub(self):
+        d = self.root / "raw" / "chrome-reading-list" / "page"
+        d.mkdir(parents=True)
+        (d / "capture.md").write_text(note("title: Waiting"),
+                                      encoding="utf-8")
+        waiting = [c for c in self.cards() if c.get("pending")]
+        self.assertEqual([c["stub"] for c in waiting], [False])
+
+
+class RunningTime(Base):
+    def seconds(self, duration):
+        self.write("v", "type: source-summary\ntags: [youtube]\n"
+                   "duration: " + duration)
+        return self.only()["seconds"]
+
+    def test_minutes_and_seconds(self):
+        self.assertEqual(self.seconds('"3:57"'), 237)
+
+    def test_hours_minutes_and_seconds(self):
+        self.assertEqual(self.seconds('"2:47:17"'), 10037)
+
+    def test_a_leading_zero(self):
+        self.assertEqual(self.seconds('"01:16"'), 76)
+
+    def test_anything_else_is_no_running_time(self):
+        self.assertEqual(self.seconds("about an hour"), 0)
+
+    def test_no_duration_at_all(self):
+        self.write("v", "type: source-summary\ntags: [youtube]")
+        self.assertEqual(self.only()["seconds"], 0)

@@ -26400,8 +26400,12 @@ function storyToLibrary(s, docs) {
   const best = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0]
     || (s.tags || [])[0];
   if (best) {
-    rdocTags = new Set([best]);
-    lsSet("vira-rdoc-tags", [best]);
+    // The Reader's search box matches a document's tags, so the word is the
+    // filter; plans and dossiers are in its Dossiers section.
+    rdocQ = best;
+    lsSet("vira-rdoc-q", best);
+    rdrSection = "dossiers";
+    lsSet("vira-reader-section", rdrSection);
   }
   readerSel = "docs";
   lsSet("vira-reader-sel", "docs");
@@ -30011,7 +30015,7 @@ function readerShow(view) {
   if (meta) {
     const n = rdocBase().length;
     meta.textContent = view === "docs" && n
-      ? n + " item" + (n === 1 ? "" : "s") : "";
+      ? rdrCount(n) + " item" + (n === 1 ? "" : "s") + " in all" : "";
   }
 }
 
@@ -30046,107 +30050,107 @@ function openReaderItem(it) {
   openViewer(it.locator);
 }
 
-// ==================== The documents list — grouped by feature ==============
+// ==================== The Reader's list: three sections ====================
 //
-// A library ordered by date is a pile. The plan that proposed the Reader, the
-// film of the session that built it and the retro of the night it shipped sit
-// weeks apart with nothing saying they are one story — so the list groups on
-// the SAME tag axes the ideas backlog already uses (module by default: "the
-// part of the product this touches"). Nothing new is invented here; doctags
-// reads ideatags' vocabulary, so a document and the idea it came from land
-// under one word.
+// One Reader window, three sections (owner, 2026-12-20, from the Reader audit
+// of 2026-11-30): Saved is what came in from outside, Dossiers is what was
+// written for the owner, Work log is what sessions did. Each section has its
+// own filters, drawn as a row of chips with counts, and its own columns; a
+// click on a column heading orders by it and a second click reverses.
 //
-// Shape is Finder's list view: a column header, disclosure rows, one line per
-// document. Not a grid of cards — a grid shows a dozen things per screen and
-// this corpus is five hundred.
+// What decides a row's section, whether it passes the filters, the order and
+// the Work log's weeks and days is static/reader-sections.js (window.RDR),
+// which draws nothing. Everything below draws what it returns.
+//
+// List is the default view in every section. Explore and Shelves are picture
+// views, so they show only rows that have a picture and say how many they
+// left out.
 
-const RDOC_AXES = [
-  { id: "month", label: "Month" },
-  { id: "kind", label: "Source" },
-  { id: "theme", label: "Topic" },
-  { id: "module", label: "Feature" },
-  { id: "subproject", label: "Sub-project" },
-  { id: "concept", label: "Concept" },
-  { id: "", label: "Nothing (flat, newest first)" },
-];
-// Untagged work sorts last and is never hidden — the Queue's rule. A document
-// the tagger has not reached yet must still be findable.
-const RDOC_UNTAGGED = " untagged";
-const RDOC_NONE_OPEN = " none";   // "the user closed the default-open group"
-const RDOC_LIST_PAGE = 200;       // flat List rows drawn per page
+// Untagged work sorts last and is never hidden. The picture views read it.
+const RDOC_UNTAGGED = " untagged";
+const RDOC_LIST_PAGE = 200;       // List rows drawn per page
 
-let rdocGroup = lsGet("vira-reader-group", "month");
+// The picture views bucket by month (their shelves and wall read this).
+let rdocGroup = "month";
 let rdocQ = lsGet("vira-rdoc-q", "");
-let rdocTags = new Set(lsGet("vira-rdoc-tags", []));
-let rdocKinds = new Set(lsGet("vira-reader-show", []));
-// list = Finder's rows; grid = the gallery (sections, motion tiles, bands).
-// Explore, Shelves or List. Grid was retired when Explore and Shelves
-// replaced it (2026-11-06); a saved "grid" opens Explore.
-let rdocView = lsGet("vira-reader-view", "explore");
-if (rdocView === "grid") rdocView = "explore";
-let rdocOpen = {};
 let rdocVocab = {};
 let rdocTagStatus = {};
 
-// The whole library — every downstream count, facet and render reads THIS,
-// so the picker can never offer a tag that yields nothing on screen.
+let rdrSection = lsGet("vira-reader-section", "saved");
+if (!RDR.SECTIONS.some((s) => s.id === rdrSection)) rdrSection = "saved";
+let rdrFilters = lsGet("vira-reader-filters", {});   // per section
+let rdrSort = lsGet("vira-reader-sort", {});         // per section
+let rdrViews = lsGet("vira-reader-views", {});       // per section
+// Capture sources that are off until asked for (all Instagram saves, files
+// added by hand, reading-room items), by source id.
+let rdrExtra = new Set(lsGet("vira-reader-extra", []));
+let rdrSubjects = [];       // the owner's list of subjects
+// Work log weeks and days the owner opened or closed, by key ("w:<end>",
+// "d:<day>", "f:<fold id>"); untouched, the newest of each starts open.
+let rdrOpen = lsGet("vira-reader-open", {});
+// The last answer of the text search: { q, hits } for the query it was for.
+let rdrText = { q: "", hits: null };
+let rdrTextTimer = null;
+
+// The whole library: every count, filter and view reads THIS.
 function rdocBase() {
   return (readerDocs || []).concat(readerInflow || []);
 }
 
-function rdocOpenSet() {
-  const key = "vira-rdoc-open-" + (rdocGroup || "flat");
-  if (!rdocOpen[key]) rdocOpen[key] = new Set(lsGet(key, []));
-  return rdocOpen[key];
+function rdrF(section = rdrSection) {
+  return Object.assign(RDR.blankFilters(), rdrFilters[section] || {});
 }
 
-function rdocSaveOpen() {
-  const key = "vira-rdoc-open-" + (rdocGroup || "flat");
-  lsSet(key, [...rdocOpenSet()]);
+function rdrSetF(patch, section = rdrSection) {
+  rdrFilters[section] = Object.assign(rdrF(section), patch);
+  lsSet("vira-reader-filters", rdrFilters);
+  renderReaderDocs();
 }
 
-// Fold both sides the same way so punctuation stops mattering — the searchFold
-// lesson from the Queue: "Visual Network." found nothing while "Visual Network"
-// matched, because the period was matched literally.
-function rdocFold(s) {
-  return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+function rdrLocalDay() {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0")
+    + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function rdrCtx() { return { q: rdocQ, today: rdrLocalDay() }; }
+
+function rdrView(section = rdrSection) {
+  const sec = RDR.SECTIONS.find((s) => s.id === section);
+  const v = rdrViews[section] || "list";
+  return sec.views.includes(v) && (v === "list" || (window.RDOC_VIEWS || {})[v])
+    ? v : "list";
+}
+
+function rdrSortOf(section = rdrSection) {
+  return rdrSort[section] || RDR.DEFAULT_SORT[section];
+}
+
+// What the picture views key their scroll position on: any change here is a
+// different list.
+function rdrFilterKey() {
+  return JSON.stringify([rdrSection, rdocQ, rdrF(), [...rdrExtra].sort()]);
+}
+
+function rdrSetSection(section) {
+  if (section === rdrSection) return;
+  rdrSection = section;
+  lsSet("vira-reader-section", section);
+  renderReaderHead();
+  renderReaderDocs();
+  readerShow(readerView);
 }
 
 function rdocTagsOf(it, axis) {
   return ((it.tags || {})[axis] || []);
 }
 
-// Which bucket a document files under. FIRST tag on the axis, so every
-// document appears exactly once and the groups stay countable; to see every
-// document carrying a tag regardless of position, use the tag filter — that
-// one is not first-tag-only.
+// Which month a row files under in the picture views.
 function rdocBucket(it) {
   if (!rdocGroup) return "";
   if (rdocGroup === "kind") return it.kind || RDOC_UNTAGGED;
-  if (rdocGroup === "month") {
-    const m = /^(\d{4})-(\d{2})/.exec(it.created || it.added || "");
-    return m ? m[1] + "-" + m[2] : RDOC_UNTAGGED;
-  }
-  const t = rdocTagsOf(it, rdocGroup);
-  return t.length ? t[0] : RDOC_UNTAGGED;
-}
-
-function rdocMatches(it) {
-  if (rdocKinds.size && !rdocKinds.has(it.kind)) return false;
-  if (rdocTags.size) {
-    const all = new Set();
-    Object.values(it.tags || {}).forEach((v) => (v || []).forEach((t) => all.add(t)));
-    for (const t of rdocTags) if (!all.has(t)) return false;
-  }
-  if (!rdocQ.trim()) return true;
-  const hay = rdocFold([it.title, it.kind, READER_KIND[it.kind], it.blurb,
-    (it.film || {}).subject,
-    (it.film || {}).description,
-    Object.values(it.tags || {}).flat().join(" ")].join(" "));
-  // Terms AND, a "quoted phrase" is one term.
-  const terms = (rdocQ.match(/"[^"]+"|\S+/g) || [])
-    .map((t) => rdocFold(t.replace(/"/g, ""))).filter(Boolean);
-  return terms.every((t) => hay.includes(t));
+  const m = /^(\d{4})-(\d{2})/.exec(it.created || it.added || "");
+  return m ? m[1] + "-" + m[2] : RDOC_UNTAGGED;
 }
 
 function rdocKindGlyph(kind) {
@@ -30154,13 +30158,11 @@ function rdocKindGlyph(kind) {
     dossier: "dossier", brief: "brief" })[kind] || "doc";
 }
 
-// A walkthrough's tile plays its own motion loop on hover — the lab site's
-// animation, in a list. Muted+playsinline or iOS refuses to autoplay; the
-// video is only ATTACHED on hover so thirty of them never load at once.
+// A walkthrough's tile plays its own motion loop on hover. Muted+playsinline
+// or iOS refuses to autoplay; the video is only ATTACHED on hover so thirty
+// of them never load at once.
 function rdocThumb(it) {
   const film = it.film || {};
-  // A document with a rendered face (the thumbnailer's capture) shows it in
-  // the list too, not just on its grid tile.
   if (!film.thumb && it.thumb) {
     const box = el("div", "rdoc-thumb has-img");
     const img = el("img");
@@ -30193,67 +30195,294 @@ function rdocThumb(it) {
       });
     }
   } else {
-    box.appendChild(el("span", "rdoc-glyph", rdocKindGlyph(it.kind)));
+    const log = it.log || {};
+    const glyph = it.runs ? "\u00d7" + it.runs.length
+      : log.level === "week" ? "week" : log.level === "day" ? "day"
+      : log.level === "cross" ? "all" : rdocKindGlyph(it.kind);
+    box.appendChild(el("span", "rdoc-glyph", glyph));
   }
   return box;
 }
 
-function rdocRow(it) {
-  const row = el("div", "rdoc-row" + (it.missing ? " missing" : "")
-    + (it.kind === "walkthrough" ? " film" : ""));
+// "19 Dec", with the year when it is not this one. A bare day parses as
+// midnight UTC, the evening before here, so it is read as text.
+function rdrDate(v) {
+  const day = String(v || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return "";
+  const year = day.slice(0, 4);
+  return RDR.shortDay(day)
+    + (year === String(new Date().getFullYear()) ? "" : " " + year);
+}
+
+function rdrTime(hhmm) {
+  if (!hhmm) return "";            // a rollup has a day and no time
+  const t = String(hhmm).padStart(4, "0");
+  return /^\d{4}$/.test(t) ? t.slice(0, 2) + ":" + t.slice(2) : "";
+}
+
+function rdrCount(n) { return Number(n || 0).toLocaleString(); }
+
+// The other ways to open a dossier, and the sessions that wrote it.
+function rdrDossierMenu(anchor, it) {
+  closeCtxPops();
+  const pop = el("div", "ctx-pop rdoc-pop rdr-menu");
+  const line = (label, note, run) => {
+    const b = el("button", "rdoc-popitem");
+    b.type = "button";
+    b.appendChild(el("span", "rdoc-poptag", label));
+    if (note) b.appendChild(el("span", "rdoc-popn", note));
+    b.addEventListener("click", () => { pop.remove(); run(); });
+    pop.appendChild(b);
+  };
+  line("Open the page", "", () => openReaderItem(it));
+  if (it.artifact) {
+    line("Open its Artifact", "claude.ai",
+      () => window.open(it.artifact, "_blank", "noopener"));
+  }
+  if ((it.versions || []).length) {
+    pop.appendChild(el("div", "rdr-show-h", "Other versions"));
+    it.versions.forEach((v) => line(v.label, v.missing ? "missing" : "",
+      () => openReaderItem(Object.assign({ title: it.title }, v))));
+  }
+  if ((it.written_by || []).length) {
+    pop.appendChild(el("div", "rdr-show-h", "Written in"));
+    it.written_by.forEach((w) => line(
+      w.headline || w.title, (w.inferred ? "likely, " : "") + rdrDate(w.day),
+      () => openNote(w.locator, w.title)));
+  }
+  const r = anchor.getBoundingClientRect();
+  placeCtxPop(pop, Math.max(8, r.right - 280), r.bottom + 4);
+}
+
+// One row of the list. The columns are the section's: a picture or a mark,
+// the name with one line under it, then three short columns.
+function rdocRow(it, section = RDR.sectionOf(it)) {
+  const log = it.log || {};
+  const row = el("div", "rdoc-row s-" + section
+    + (it.missing ? " missing" : "") + (it.kind === "walkthrough" ? " film" : "")
+    + (it.runs ? " fold" : "") + (log.level ? " l-" + log.level : ""));
   row.appendChild(rdocThumb(it));
 
   const main = el("div", "rdoc-main");
-  main.appendChild(el("div", "rdoc-name", it.title));
-  const sub = (it.film || {}).description || it.blurb || "";
+  const name = section === "worklog"
+    ? (it.runs ? RDR.foldLabel(it) : RDR.logName(it)) : it.title;
+  main.appendChild(el("div", "rdoc-name", name));
+  const sub = it.snippet
+    || (section === "worklog" ? log.headline
+      : section === "dossiers" ? (it.summary || (it.film || {}).description)
+        : it.blurb) || "";
   if (sub) main.appendChild(el("div", "rdoc-sub", sub));
+  if (section === "worklog" && (it.wrote || []).length) {
+    const wrote = el("div", "rdoc-sub rdr-wrote");
+    wrote.appendChild(el("span", "", "Wrote "));
+    it.wrote.forEach((w, i) => {
+      if (i) wrote.appendChild(el("span", "", ", "));
+      const a = el("button", "rdr-link", w.title);
+      a.type = "button";
+      a.title = w.inferred ? "Likely: this retro names the dossier" : "";
+      a.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const doc = readerDocs.find((d) => d.id === w.id);
+        if (doc) openReaderItem(doc);
+      });
+      wrote.appendChild(a);
+    });
+    main.appendChild(wrote);
+  }
   row.appendChild(main);
 
-  // Tag chips: every axis, so a row says what it is about beyond its group.
-  const tags = el("div", "rdoc-tags");
-  ["module", "subproject", "theme"].forEach((ax) => {
-    rdocTagsOf(it, ax).slice(0, ax === "module" ? 2 : 1).forEach((t) => {
-      const chip = el("button", "rdoc-chip " + ax, t);
-      chip.title = "Filter to " + t;
-      chip.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (rdocTags.has(t)) rdocTags.delete(t); else rdocTags.add(t);
-        lsSet("vira-rdoc-tags", [...rdocTags]);
-        renderReaderDocs();
-      });
-      tags.appendChild(chip);
+  let c2 = "", c3 = "", c4 = "";
+  if (section === "saved") {
+    c2 = RDR.sourceLabel(it);
+    c3 = rdrDate(it.created || it.added);
+    c4 = RDR.lengthLabel(it);
+  } else if (section === "dossiers") {
+    c2 = it.project || "";
+    c3 = rdrDate(it.created);
+    c4 = rdrDate(it.updated || it.created);
+  } else {
+    c2 = log.project || "";
+    c3 = [rdrDate(log.day), rdrTime(log.time)].filter(Boolean).join(" ");
+    c4 = it.runs ? String(it.runs.length)
+      : it.sessionCount ? rdrCount(it.sessionCount) : "";
+  }
+  row.appendChild(el("div", "rdoc-c2", c2));
+  row.appendChild(el("div", "rdoc-c3", c3 || (it.missing ? "missing" : "")));
+  const last = el("div", "rdoc-c4", c4);
+  if (section === "dossiers"
+      && (it.artifact || (it.versions || []).length || (it.written_by || []).length)) {
+    const more = el("button", "rdr-more", "\u22ef");
+    more.type = "button";
+    const n = (it.versions || []).length;
+    more.title = [n ? n + " other version" + (n === 1 ? "" : "s") : "",
+      it.artifact ? "its Artifact" : "",
+      (it.written_by || []).length ? "the session that wrote it" : ""]
+      .filter(Boolean).join(", ");
+    more.setAttribute("aria-label", "More about this dossier: " + more.title);
+    more.addEventListener("click", (e) => {
+      e.stopPropagation();
+      rdrDossierMenu(more, it);
     });
-  });
-  row.appendChild(tags);
-
-  row.appendChild(el("div", "rdoc-kind", READER_KIND[it.kind] || it.kind));
-  // A bare "2026-11-05" parses as midnight UTC, which is the evening
-  // before here; read a date-only value as midday so it keeps its day.
-  const made = /^\d{4}-\d{2}-\d{2}$/.test(it.created || "")
-    ? it.created + "T12:00:00" : it.created;
-  row.appendChild(el("div", "rdoc-date",
-    made ? fmtTime(made) : (it.missing ? "missing" : "")));
+    last.appendChild(more);
+  }
+  row.appendChild(last);
 
   // Whole-card activation, the Vira-wide rule (cardAction skips buttons,
-  // links and form controls, and leaves right-click alone).
-  cardAction(row, () => openReaderItem(it));
+  // links and form controls, and leaves right-click alone). A folded row
+  // opens to its runs; every other row opens its document.
+  cardAction(row, () => {
+    if (it.runs) {
+      rdrOpen["f:" + it.id] = !rdrOpen["f:" + it.id];
+      lsSet("vira-reader-open", rdrOpen);
+      renderReaderDocs();
+    } else {
+      openReaderItem(it);
+    }
+  });
   return row;
 }
 
 // Kept as the single-row renderer other callers may still want.
 function readerRow(it) { return rdocRow(it); }
 
+// ---- the chip row ----
+
+function rdrChip(label, on, run, n) {
+  const b = el("button", "rdr-chip" + (on ? " on" : ""));
+  b.type = "button";
+  b.setAttribute("aria-pressed", on ? "true" : "false");
+  b.appendChild(el("span", "", label));
+  if (n != null) b.appendChild(el("span", "rdr-chip-n", rdrCount(n)));
+  b.addEventListener("click", (e) => run(e.currentTarget));
+  return b;
+}
+
+// A chip that opens a list of choices with counts. `options` are
+// { id, label, n }; `isOn(id)` says which are chosen; `toggle(id)` changes
+// one and the list repaints in place.
+function rdrPicker(anchor, title, options, isOn, toggle, extra) {
+  closeCtxPops();
+  const pop = el("div", "ctx-pop rdoc-pop rdr-picker");
+  pop.appendChild(el("div", "rdr-show-h", title));
+  const body = el("div", "rdoc-poplist");
+  pop.appendChild(body);
+  const paint = () => {
+    body.innerHTML = "";
+    options().forEach((o) => {
+      const line = el("button", "rdoc-popitem" + (isOn(o.id) ? " on" : ""));
+      line.type = "button";
+      line.appendChild(el("span", "rdoc-poptag", o.label));
+      line.appendChild(el("span", "rdoc-popn", o.n == null ? "" : rdrCount(o.n)));
+      line.addEventListener("click", async () => {
+        await toggle(o.id);
+        paint();
+      });
+      body.appendChild(line);
+    });
+    if (!body.children.length) {
+      body.appendChild(el("div", "empty left", "Nothing to choose from yet."));
+    }
+  };
+  paint();
+  if (extra) extra(pop, paint);
+  const r = anchor.getBoundingClientRect();
+  placeCtxPop(pop, r.left, r.bottom + 4);
+}
+
+function rdrToggleIn(list, id) {
+  return list.includes(id) ? list.filter((x) => x !== id) : list.concat(id);
+}
+
+function rdrWhenChip(f) {
+  return rdrChip(f.when ? RDR.whenLabel(f) : "When", !!f.when, (a) => {
+    rdrPicker(a, "When", () => RDR.WHENS.map((w) => ({ id: w.id, label: w.label })),
+      (id) => (rdrF().when || "") === id,
+      (id) => rdrSetF({ when: id }),
+      (pop) => {
+        // Two day fields for the last choice; they take effect as typed.
+        const box = el("div", "rdr-range");
+        ["from", "to"].forEach((name) => {
+          const lab = el("label", "rdr-range-l", name === "from" ? "From" : "To");
+          const inp = el("input", "rdr-range-i");
+          inp.type = "date";
+          inp.value = rdrF()[name] || "";
+          inp.addEventListener("change", () =>
+            rdrSetF({ when: "range", [name]: inp.value }));
+          lab.appendChild(inp);
+          box.appendChild(lab);
+        });
+        pop.appendChild(box);
+      });
+  });
+}
+
+function rdrSubjectChip(f, fc) {
+  const label = !f.subjects.length ? "Subject"
+    : f.subjects.length === 1 ? (f.subjects[0] || "No subject yet")
+      : f.subjects.length + " subjects";
+  return rdrChip(label, f.subjects.length > 0, (a) => {
+    rdrPicker(a, "Subject", () => {
+      const n = RDR.facets(rdocBase(), rdrSection, rdrF(), rdrCtx()).subjects;
+      const rows = rdrSubjects.map((s) => ({ id: s, label: s, n: n[s] || 0 }));
+      if (n[""]) rows.push({ id: "", label: "No subject yet", n: n[""] });
+      return rows;
+    }, (id) => rdrF().subjects.includes(id),
+    (id) => rdrSetF({ subjects: rdrToggleIn(rdrF().subjects, id) }));
+  });
+}
+
+function rdrProjectChip(f) {
+  const label = !f.projects.length ? "Project"
+    : f.projects.length === 1 ? (f.projects[0] || "No project")
+      : f.projects.length + " projects";
+  return rdrChip(label, f.projects.length > 0, (a) => {
+    rdrPicker(a, "Project", () => {
+      const n = RDR.facets(rdocBase(), rdrSection, rdrF(), rdrCtx()).projects;
+      return Object.entries(n).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))
+        .map(([id, c]) => ({ id, label: id || "No project", n: c }));
+    }, (id) => rdrF().projects.includes(id),
+    (id) => rdrSetF({ projects: rdrToggleIn(rdrF().projects, id) }));
+  });
+}
+
+// What Saved leaves out until asked: the capture sources that are off, and
+// placeholder notes.
+function rdrMoreChip(f, fc) {
+  const off = readerSources.filter((s) => !s.on || rdrExtra.has(s.id))
+    .filter((s) => s.count);
+  const stubs = (fc.stubs || {}).stub || 0;
+  if (!off.length && !stubs) return null;
+  const on = off.some((s) => rdrExtra.has(s.id)) || f.stubs;
+  const names = { instagram: "All Instagram saves", other: "Added by hand",
+    "reading-room": "Reading-room items" };
+  return rdrChip("More", on, (a) => {
+    rdrPicker(a, "Not shown unless switched on", () => {
+      const rows = readerSources.filter((s) => (!s.on || rdrExtra.has(s.id)) && s.count)
+        .map((s) => ({ id: s.id, label: names[s.id] || s.label, n: s.count }));
+      const n = (RDR.facets(rdocBase(), "saved", rdrF("saved"), rdrCtx()).stubs || {}).stub || 0;
+      if (n) rows.push({ id: " stubs", label: "Placeholders", n });
+      return rows;
+    }, (id) => (id === " stubs" ? rdrF("saved").stubs : rdrExtra.has(id)),
+    async (id) => {
+      if (id === " stubs") { rdrSetF({ stubs: !rdrF("saved").stubs }, "saved"); return; }
+      if (rdrExtra.has(id)) rdrExtra.delete(id); else rdrExtra.add(id);
+      lsSet("vira-reader-extra", [...rdrExtra]);
+      if (await loadReaderInflow()) { renderReaderHead(); renderReaderDocs(); }
+    });
+  });
+}
+
 function rdocBar() {
   const bar = $("#reader-bar");
   if (!bar) return;
   bar.innerHTML = "";
+  const section = rdrSection;
+  const f = rdrF();
 
-  // ONE bar for the whole Reader (owner, 2026-11-06): the search box on its
-  // own line, then Show / Group by / Tags, then the view switch. Every
-  // control filters captures and documents alike.
   const q = el("input", "rdoc-q");
   q.type = "search";
-  q.placeholder = "Search everything in the Reader";
+  q.placeholder = "Search " + RDR.SECTIONS.find((s) => s.id === section).label
+    + ": titles at once, the text after a moment";
   q.value = rdocQ;
   q.addEventListener("input", () => {
     rdocQ = q.value;
@@ -30263,184 +30492,100 @@ function rdocBar() {
   bar.appendChild(q);
 
   const row = el("div", "rdr-filters");
-  const show = el("button", "rdoc-tagbtn" + (rdocKinds.size ? " on" : ""),
-    readerShowLabel());
-  show.title = "Choose which captures and documents show";
-  show.addEventListener("click", (e) => readerShowPicker(e.currentTarget));
-  row.appendChild(show);
+  const chips = el("div", "rdr-chips");
+  const fc = RDR.facets(rdocBase(), section, f, rdrCtx());
 
-  // The option says the whole thing ("By month", "No grouping"), so the
-  // control needs no label beside it and fits a phone's row.
-  const grp = el("select", "rdoc-sel");
-  RDOC_AXES.forEach((a) => {
-    const o = el("option", "", a.id ? "By " + a.label.toLowerCase() : "No grouping");
-    o.value = a.id;
-    if (a.id === rdocGroup) o.selected = true;
-    grp.appendChild(o);
-  });
-  grp.title = "Group by";
-  grp.addEventListener("change", () => {
-    rdocGroup = grp.value;
-    lsSet("vira-reader-group", rdocGroup);
-    renderReaderDocs();
-  });
-  const grpPair = el("label", "rdoc-pair");
-  grpPair.appendChild(grp);
-  row.appendChild(grpPair);
-
-  // Tag filter: a dropdown, never a chip block. A converged vocabulary is a
-  // whole band of vertical space above the list, worst on a phone.
-  const tagBtn = el("button", "rdoc-tagbtn"
-    + (rdocTags.size ? " on" : ""),
-    rdocTags.size === 0 ? "All tags"
-      : rdocTags.size === 1 ? [...rdocTags][0] : rdocTags.size + " tags");
-  tagBtn.addEventListener("click", (e) => rdocTagPicker(e.currentTarget));
-  row.appendChild(tagBtn);
+  if (section === "saved") {
+    // One chip per place the content is from, with what choosing it shows.
+    (readerOrigins.length ? readerOrigins : []).forEach((o) => {
+      const n = (fc.origins || {})[o.id] || 0;
+      if (!n && !f.origins.includes(o.id)) return;
+      chips.appendChild(rdrChip(o.label, f.origins.includes(o.id),
+        () => rdrSetF({ origins: rdrToggleIn(f.origins, o.id) }), n));
+    });
+    chips.appendChild(rdrWhenChip(f));
+    chips.appendChild(rdrSubjectChip(f, fc));
+    const band = RDR.LENGTHS.find((b) => b.id === f.length);
+    chips.appendChild(rdrChip(band ? band.label : "Length", !!band, (a) => {
+      rdrPicker(a, "Length", () => {
+        const n = RDR.facets(rdocBase(), "saved", rdrF(), rdrCtx()).length || {};
+        return RDR.LENGTHS.map((b) => ({ id: b.id, label: b.label, n: n[b.id] || 0 }));
+      }, (id) => rdrF().length === id,
+      (id) => rdrSetF({ length: rdrF().length === id ? "" : id }));
+    }));
+    const more = rdrMoreChip(f, fc);
+    if (more) chips.appendChild(more);
+  } else if (section === "dossiers") {
+    [["dossier", "Dossiers"], ["plan", "Plans"], ["walkthrough", "Session films"]]
+      .forEach(([k, label]) => {
+        const n = (fc.kinds || {})[k] || 0;
+        if (!n && !f.kinds.includes(k)) return;
+        chips.appendChild(rdrChip(label, f.kinds.includes(k),
+          () => rdrSetF({ kinds: rdrToggleIn(f.kinds, k) }), n));
+      });
+    chips.appendChild(rdrProjectChip(f));
+    chips.appendChild(rdrWhenChip(f));
+    chips.appendChild(rdrSubjectChip(f, fc));
+    const copies = (fc.converted || {}).converted || 0;
+    if (copies || f.converted) {
+      const c = rdrChip("Converted copies", f.converted,
+        () => rdrSetF({ converted: !f.converted }), copies);
+      c.title = "Copies of retros and weekly reviews made in September 2026. "
+        + "Each has its retro in the Work log.";
+      chips.appendChild(c);
+    }
+  } else {
+    chips.appendChild(rdrProjectChip(f));
+    chips.appendChild(rdrWhenChip(f));
+    const each = rdrChip("Each repeated run", f.eachRun,
+      () => rdrSetF({ eachRun: !f.eachRun }));
+    each.title = "Off: a day's runs of one routine show as one row that "
+      + "opens to the runs. On: one row per run.";
+    chips.appendChild(each);
+  }
+  if (RDR.anyFilter(section, f)) {
+    chips.appendChild(rdrChip("Clear", false, () => {
+      delete rdrFilters[section];
+      lsSet("vira-reader-filters", rdrFilters);
+      renderReaderDocs();
+    }));
+  }
+  row.appendChild(chips);
 
   // Explore, Shelves, List. Explore and Shelves register themselves in
   // RDOC_VIEWS from their own files; List is the rows below.
-  const seg = el("div", "rdoc-viewseg");
-  [...Object.entries(window.RDOC_VIEWS || {}).map(([v, x]) => [v, x.label]), ["list", "List"]].forEach(([v, lab]) => {
-    const b = el("button", "rdoc-vbtn" + (rdocView === v ? " on" : ""), lab);
-    b.addEventListener("click", () => {
-      if (rdocView === v) return;
-      rdocView = v;
-      lsSet("vira-reader-view", v);
-      renderReaderDocs();
-    });
-    seg.appendChild(b);
-  });
-  row.appendChild(seg);
-  bar.appendChild(row);
-
-  const fold = el("div", "rdoc-fold");
-  const exp = el("button", "rdoc-mini", "Expand all");
-  exp.addEventListener("click", () => {
-    rdocExpandAll(true);
-  });
-  const col = el("button", "rdoc-mini", "Collapse all");
-  col.addEventListener("click", () => rdocExpandAll(false));
-  // Grid sections are always open — the grid IS the map — so the fold
-  // controls only exist in list view.
-  if (rdocGroup && rdocView === "list") {
-    fold.appendChild(exp);
-    fold.appendChild(col);
-  }
-  bar.appendChild(fold);
-
-  const st = rdocTagStatus || {};
-  if (st.pending) {
-    const note = el("span", "rdoc-note",
-      st.pending + " still being tagged");
-    note.title = "Vira tags documents in the background, a batch at a time";
-    bar.appendChild(note);
-  }
-}
-
-function rdocExpandAll(open) {
-  const s = rdocOpenSet();
-  s.clear();
-  if (open) rdocLastGroups.forEach((g) => s.add(g.key));
-  else s.add(RDOC_NONE_OPEN);   // all closed means all closed, not "fresh"
-  rdocSaveOpen();
-  renderReaderDocs();
-}
-
-let rdocLastGroups = [];
-
-function rdocTagPicker(anchor) {
-  const rows = [];
-  const counts = {};
-  // Counts run over the CURRENT base, the Queue picker's rule: the picker
-  // must never offer a tag that yields nothing on the screen it filters.
-  rdocBase().forEach((it) => {
-    if (!rdocMatchesExceptTags(it)) return;
-    Object.values(it.tags || {}).forEach((v) => (v || []).forEach((t) => {
-      counts[t] = (counts[t] || 0) + 1;
-    }));
-  });
-  // An active tag is always listed even at zero, or unticking it is impossible.
-  rdocTags.forEach((t) => { if (!(t in counts)) counts[t] = 0; });
-  Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .forEach(([t, n]) => rows.push({ tag: t, n }));
-
-  const pop = el("div", "ctx-pop rdoc-pop");
-  const filter = el("input", "rdoc-popq");
-  filter.type = "search";
-  filter.placeholder = "Filter tags";
-  pop.appendChild(filter);
-  const body = el("div", "rdoc-poplist");
-  pop.appendChild(body);
-
-  function paint() {
-    body.innerHTML = "";
-    const needle = rdocFold(filter.value);
-    rows.filter((r) => !needle || rdocFold(r.tag).includes(needle))
-      .forEach((r) => {
-        const line = el("button",
-          "rdoc-popitem" + (rdocTags.has(r.tag) ? " on" : ""));
-        line.appendChild(el("span", "rdoc-poptag", r.tag));
-        line.appendChild(el("span", "rdoc-popn", String(r.n)));
-        line.addEventListener("click", () => {
-          if (rdocTags.has(r.tag)) rdocTags.delete(r.tag);
-          else rdocTags.add(r.tag);
-          lsSet("vira-rdoc-tags", [...rdocTags]);
-          paint();
-          renderReaderDocs();
-        });
-        body.appendChild(line);
+  const views = RDR.SECTIONS.find((s) => s.id === section).views
+    .filter((v) => v === "list" || (window.RDOC_VIEWS || {})[v]);
+  if (views.length > 1) {
+    const seg = el("div", "rdoc-viewseg");
+    const cur = rdrView();
+    ["list", ...views.filter((v) => v !== "list")].forEach((v) => {
+      const lab = v === "list" ? "List" : window.RDOC_VIEWS[v].label;
+      const b = el("button", "rdoc-vbtn" + (cur === v ? " on" : ""), lab);
+      b.type = "button";
+      b.addEventListener("click", () => {
+        if (rdrView() === v) return;
+        rdrViews[section] = v;
+        lsSet("vira-reader-views", rdrViews);
+        renderReaderDocs();
       });
-    if (!body.children.length) {
-      body.appendChild(el("div", "empty left", "No tag matches that."));
-    }
-  }
-  filter.addEventListener("input", paint);
-  paint();
-
-  if (rdocTags.size) {
-    const clear = el("button", "rdoc-mini", "Clear tag filter");
-    clear.addEventListener("click", () => {
-      rdocTags.clear();
-      lsSet("vira-rdoc-tags", []);
-      paint();
-      renderReaderDocs();
+      seg.appendChild(b);
     });
-    pop.appendChild(clear);
+    row.appendChild(seg);
   }
-  // placeCtxPop takes COORDINATES — handing it the element itself fed
-  // Math.min a DOM node, left/top came out NaN, and the popup fell to the
-  // screen corner (the owner's screenshot). Anchor it under the button;
-  // placeCtxPop already clamps to the viewport.
-  const r = anchor.getBoundingClientRect();
-  placeCtxPop(pop, r.left, r.bottom + 4);
-  filter.focus();
-}
-
-function rdocMatchesExceptTags(it) {
-  const saved = rdocTags;
-  rdocTags = new Set();
-  const ok = rdocMatches(it);
-  rdocTags = saved;
-  return ok;
+  bar.appendChild(row);
 }
 
 function rdocGroupLabel(key) {
-  if (key === RDOC_UNTAGGED) return "Not yet tagged";
+  if (key === RDOC_UNTAGGED) return "Undated";
   if (rdocGroup === "kind") return readerKindPlural(key);
-  if (rdocGroup === "month") {
-    const m = /^(\d{4})-(\d{2})$/.exec(key);
-    return m ? MONTHS[+m[2] - 1] + " " + m[1] : key;
-  }
-  return key;
+  const m = /^(\d{4})-(\d{2})$/.exec(key);
+  return m ? MONTHS[+m[2] - 1] + " " + m[1] : key;
 }
 
-// Newest first; same-date documents use the moment they first landed in the
-// Reader, since several producers know only a calendar date. A walkthrough
-// leads its own date — the film is the thing you actually want to look at.
-// Shared by both views.
-// `strict` drops the films-first tiebreak. Inside a band that tiebreak is a
-// nicety; in the flat library it is the last place kind still reorders the
-// list after the owner asked for newest-first and nothing else.
+// Newest first; same-date documents use the moment they first arrived in
+// the Reader, since several producers know only a calendar date. The picture
+// views share this. `strict` drops the films-first tiebreak.
 function rdocSortNew(items, strict = false) {
   return items.slice().sort((a, b) => {
     const ac = String(a.created || ""), bc = String(b.created || "");
@@ -30455,6 +30600,139 @@ function rdocSortNew(items, strict = false) {
     return (a.kind === "walkthrough" ? -1 : 0)
       - (b.kind === "walkthrough" ? -1 : 0);
   });
+}
+
+// The column headings. Each is a button: a click orders by that column, a
+// second click reverses, and the choice is kept per section.
+function rdrHead(section) {
+  const head = el("div", "rdoc-head s-" + section);
+  head.appendChild(el("div", "rdoc-h h0", ""));
+  const sort = rdrSortOf(section);
+  RDR.COLUMNS[section].forEach((c, i) => {
+    const on = sort.col === c.id;
+    const b = el("button", "rdoc-h h" + (i + 1) + (on ? " on" : ""));
+    b.type = "button";
+    b.appendChild(el("span", "", c.label));
+    if (on) b.appendChild(el("span", "rdoc-arrow", sort.dir === "asc" ? "\u25b2" : "\u25bc"));
+    b.setAttribute("aria-sort",
+      on ? (sort.dir === "asc" ? "ascending" : "descending") : "none");
+    b.title = "Order by " + c.label.toLowerCase();
+    b.addEventListener("click", () => {
+      rdrSort[section] = RDR.nextSort(section, rdrSortOf(section), c.id);
+      lsSet("vira-reader-sort", rdrSort);
+      renderReaderDocs();
+    });
+    head.appendChild(b);
+  });
+  return head;
+}
+
+// Rows a page at a time, with a counted button for the rest.
+function rdrPage(list, rows, section) {
+  const page = (from) => {
+    const to = Math.min(rows.length, from + RDOC_LIST_PAGE);
+    for (let i = from; i < to; i++) {
+      list.appendChild(rdocRow(rows[i], section));
+      if (rows[i].runs && rdrOpen["f:" + rows[i].id]) {
+        rows[i].runs.forEach((r) => {
+          const sub = rdocRow(r, section);
+          sub.classList.add("run");
+          list.appendChild(sub);
+        });
+      }
+    }
+    if (to < rows.length) {
+      const more = el("button", "rdoc-mini rdoc-more",
+        "Show " + rdrCount(Math.min(RDOC_LIST_PAGE, rows.length - to))
+        + " more of " + rdrCount(rows.length - to));
+      more.addEventListener("click", () => { more.remove(); page(to); });
+      list.appendChild(more);
+    }
+  };
+  page(0);
+}
+
+// The Work log as weeks of days. The newest week and its newest day start
+// open; everything else opens on a click and stays as it was left.
+function rdrRenderLog(list, rows, f) {
+  const tree = RDR.worklogTree(rows, f.eachRun);
+  const isOpen = (key, first) => (key in rdrOpen ? rdrOpen[key] : first);
+  const flip = (key, first) => {
+    rdrOpen[key] = !isOpen(key, first);
+    lsSet("vira-reader-open", rdrOpen);
+    renderReaderDocs();
+  };
+  tree.forEach((w, wi) => {
+    const wkey = "w:" + w.end;
+    const wopen = isOpen(wkey, wi === 0);
+    const wrap = el("div", "rdr-week" + (wopen ? " open" : ""));
+    const head = el("div", "rdr-week-head");
+    const tog = el("button", "rdr-tog");
+    tog.type = "button";
+    tog.setAttribute("aria-expanded", wopen ? "true" : "false");
+    tog.appendChild(el("span", "rdoc-caret", "\u203a"));
+    tog.appendChild(el("span", "rdr-week-name", w.label));
+    tog.appendChild(el("span", "rdoc-gn",
+      rdrCount(w.sessions) + " session" + (w.sessions === 1 ? "" : "s")));
+    tog.addEventListener("click", () => flip(wkey, wi === 0));
+    head.appendChild(tog);
+    if (w.rollup) {
+      const open = el("button", "rdr-rollup");
+      open.type = "button";
+      open.title = "Open the week's rollup";
+      open.appendChild(el("span", "rdr-rollup-t",
+        (w.rollup.log || {}).headline || "Week rollup"));
+      open.addEventListener("click", () => openReaderItem(w.rollup));
+      head.appendChild(open);
+    }
+    wrap.appendChild(head);
+    if (wopen) {
+      w.days.forEach((d, di) => {
+        const dkey = "d:" + d.day;
+        const dopen = isOpen(dkey, wi === 0 && di === 0);
+        const day = el("div", "rdr-day" + (dopen ? " open" : ""));
+        const dh = el("button", "rdr-tog rdr-day-head");
+        dh.type = "button";
+        dh.setAttribute("aria-expanded", dopen ? "true" : "false");
+        dh.appendChild(el("span", "rdoc-caret", "\u203a"));
+        dh.appendChild(el("span", "rdr-day-name", d.label));
+        const bits = [];
+        if (d.sessions) bits.push(d.sessions + " session" + (d.sessions === 1 ? "" : "s"));
+        if (d.rollups.length) bits.push(d.rollups.length + " rollup" + (d.rollups.length === 1 ? "" : "s"));
+        const briefs = d.entries.filter((e) => (e.log || {}).level === "brief").length;
+        if (briefs) bits.push(briefs + " brief" + (briefs === 1 ? "" : "s"));
+        dh.appendChild(el("span", "rdoc-gn", bits.join(", ")));
+        dh.addEventListener("click", () => flip(dkey, wi === 0 && di === 0));
+        day.appendChild(dh);
+        if (dopen) {
+          const body = el("div", "rdr-day-body");
+          rdrPage(body, d.rollups.concat(d.entries), "worklog");
+          day.appendChild(body);
+        }
+        wrap.appendChild(day);
+      });
+    }
+    list.appendChild(wrap);
+  });
+}
+
+// Ask the server which documents match in their TEXT, a moment after the
+// typing stops, and draw again when the answer is for what is in the box.
+function rdrAskText() {
+  clearTimeout(rdrTextTimer);
+  const q = rdocQ.trim();
+  if (q.length < 3) { rdrText = { q: "", hits: null }; return; }
+  if (rdrText.q === q) return;
+  rdrTextTimer = setTimeout(async () => {
+    try {
+      const r = await apiRaw("/api/reading/search?q=" + encodeURIComponent(q));
+      if (rdocQ.trim() !== q) return;      // the box moved on
+      rdrText = { q, hits: r.hits || [] };
+      renderReaderDocs({ keepFocus: true });
+    } catch {
+      // The title matches stay; the text search just adds nothing.
+    }
+  }, 400);
 }
 
 function renderReaderDocs(opts = {}) {
@@ -30474,122 +30752,135 @@ function renderReaderDocs(opts = {}) {
     }
   };
 
+  const section = rdrSection;
+  const f = rdrF();
+  const ctx = rdrCtx();
   const all = rdocBase();
-  const rows = all.filter(rdocMatches);
+  const inSection = all.filter((it) => RDR.sectionOf(it) === section);
+  const rows = RDR.filterRows(all, section, f, ctx);
   list.innerHTML = "";
+  list.className = "rdoc-list s-" + section;
+  rdrAskText();
 
-  if (!all.length) {
-    list.appendChild(el("div", "empty left",
-      "Nothing here yet. The nightly captures and Vira's documents show "
-      + "up here as they arrive, and stay here."));
-    rdocLastGroups = [];
+  if (!inSection.length) {
+    list.appendChild(el("div", "empty left", section === "saved"
+      ? "Nothing saved yet. What the capture routines bring in shows here the moment it is saved."
+      : section === "dossiers"
+        ? "No dossiers or plans yet. They show here as they are written."
+        : "No retros yet. Scan looks for them."));
     restoreFocus();
     return;
   }
 
-  const noun = "items";
-  const count = el("div", "rdoc-count",
-    rows.length === all.length
-      ? all.length + " " + noun
-      : rows.length + " of " + all.length + " " + noun);
+  // What the search found in the text, beyond the title matches.
+  const text = (rdrText.q && rdrText.q === rdocQ.trim() && rdrText.hits)
+    ? RDR.textFinds(all, rdrText.hits, section, f, ctx, rows)
+    : { found: [], elsewhere: {} };
+
+  const count = el("div", "rdoc-count");
+  count.appendChild(el("span", "", rows.length === inSection.length
+    ? rdrCount(inSection.length) + " in " + RDR.SECTIONS.find((s) => s.id === section).label
+    : rdrCount(rows.length) + " of " + rdrCount(inSection.length)));
   list.appendChild(count);
 
-  if (!rows.length) {
-    list.appendChild(el("div", "empty left", "Nothing matches. Loosen a filter."));
-    rdocLastGroups = [];
+  const elsewhere = Object.entries(text.elsewhere);
+  if (elsewhere.length) {
+    const also = el("div", "rdr-also");
+    also.appendChild(el("span", "", "Also found in the text: "));
+    elsewhere.forEach(([s, n]) => {
+      const b = el("button", "rdr-link",
+        rdrCount(n) + " in " + RDR.SECTIONS.find((x) => x.id === s).label);
+      b.type = "button";
+      b.addEventListener("click", () => rdrSetSection(s));
+      also.appendChild(b);
+    });
+    list.appendChild(also);
+  }
+
+  if (!rows.length && !text.found.length) {
+    list.appendChild(el("div", "empty left", rdocQ.trim().length >= 3 && !rdrText.hits
+      ? "No title matches. Looking in the text\u2026"
+      : "Nothing matches. Loosen a filter."));
     restoreFocus();
     return;
   }
 
-  // Bucket once; both views read the same groups. Flat is one unnamed group.
-  let groups;
-  if (!rdocGroup) {
-    groups = [{ key: "", items: rdocSortNew(rows) }];
-  } else {
+  const view = rdrView();
+  if (view !== "list") {
+    // A picture view shows rows that have a picture. The rest are counted,
+    // with the way to them, and never drawn as an empty tile.
+    const pics = RDR.splitPictures(rows);
+    const left = pics.without.length + text.found.length;
+    if (left) {
+      const note = el("div", "rdr-also");
+      note.appendChild(el("span", "",
+        rdrCount(pics.withPic.length) + " with a picture are shown. "
+        + rdrCount(left) + (text.found.length
+          ? " more (no picture, or found in the text) are "
+          : " with no picture are ")));
+      const b = el("button", "rdr-link", "in the List");
+      b.type = "button";
+      b.addEventListener("click", () => {
+        rdrViews[section] = "list";
+        lsSet("vira-reader-views", rdrViews);
+        renderReaderDocs();
+      });
+      note.appendChild(b);
+      list.appendChild(note);
+    }
+    if (!pics.withPic.length) {
+      list.appendChild(el("div", "empty left",
+        "Nothing here has a picture. The List shows all of it."));
+      restoreFocus();
+      return;
+    }
     const byKey = new Map();
-    rows.forEach((it) => {
+    pics.withPic.forEach((it) => {
       const k = rdocBucket(it);
       if (!byKey.has(k)) byKey.set(k, []);
       byKey.get(k).push(it);
     });
-    groups = [...byKey.entries()].map(([key, items]) => ({ key, items }));
-    groups.sort((a, b) => {
-      if (a.key === RDOC_UNTAGGED) return 1;
-      if (b.key === RDOC_UNTAGGED) return -1;
-      // Months read as a timeline, newest first; every other axis biggest first.
-      if (rdocGroup === "month") return b.key.localeCompare(a.key);
-      return b.items.length - a.items.length || a.key.localeCompare(b.key);
-    });
-  }
-  rdocLastGroups = rdocGroup ? groups : [];
-
-  if ((window.RDOC_VIEWS || {})[rdocView]) { window.RDOC_VIEWS[rdocView].render(list, groups); restoreFocus(); return; }
-
-
-  // The column header — Finder's, and the thing that makes a list read as a
-  // list rather than a stack of rows.
-  const head = el("div", "rdoc-head");
-  ["", "Name", "Tags", "Source", "Added"].forEach((h, i) => {
-    head.appendChild(el("div", "rdoc-h h" + i, h));
-  });
-  list.appendChild(head);
-
-  // Flat, the list is every capture and document at once — thousands of
-  // rows. It draws a page at a time with a counted button for the rest.
-  if (!rdocGroup) {
-    const all = groups[0].items;
-    const page = (from) => {
-      const to = Math.min(all.length, from + RDOC_LIST_PAGE);
-      for (let i = from; i < to; i++) list.appendChild(rdocRow(all[i]));
-      if (to < all.length) {
-        const more = el("button", "rdoc-mini rdoc-more",
-          "Show " + Math.min(RDOC_LIST_PAGE, all.length - to) + " more of "
-          + (all.length - to));
-        more.addEventListener("click", () => { more.remove(); page(to); });
-        list.appendChild(more);
-      }
-    };
-    page(0);
+    const groups = [...byKey.entries()].map(([key, items]) => ({ key, items }))
+      .sort((a, b) => (a.key === RDOC_UNTAGGED ? 1 : b.key === RDOC_UNTAGGED ? -1
+        : b.key.localeCompare(a.key)));
+    window.RDOC_VIEWS[view].render(list, groups);
     restoreFocus();
     return;
   }
 
-  const open = rdocOpenSet();
-  // A live search opens every group holding a match, or the grouping would
-  // hide what the search just found.
-  const searching = !!rdocQ.trim() || rdocTags.size > 0;
-
-  // Untouched, the first group (the newest month) starts open, so the
-  // Reader never opens on a wall of closed headings. Closing it records
-  // RDOC_NONE_OPEN so it stays closed.
-  const fresh = open.size === 0;
-  groups.forEach((g, gi) => {
-    const isOpen = searching || open.has(g.key) || (fresh && gi === 0);
-    const wrap = el("div", "rdoc-group" + (isOpen ? " open" : ""));
-    const ghead = el("button", "rdoc-ghead");
-    ghead.appendChild(el("span", "rdoc-caret", "›"));
-    ghead.appendChild(el("span", "rdoc-gname", rdocGroupLabel(g.key)));
-    ghead.appendChild(el("span", "rdoc-gn", String(g.items.length)));
-    const kinds = [...new Set(g.items.map((i) => i.kind))];
-    if (kinds.includes("walkthrough")) {
-      ghead.appendChild(el("span", "rdoc-gfilm", "film"));
+  list.appendChild(rdrHead(section));
+  const sort = rdrSortOf(section);
+  const timeline = section === "worklog" && !rdocQ.trim()
+    && sort.col === "day" && sort.dir === "desc";
+  if (timeline) {
+    rdrRenderLog(list, rows, f);
+  } else {
+    let flat = rows;
+    if (section === "worklog") {
+      // Out of the timeline (a search, or another order) the rows are one
+      // flat list: each rollup with the number of sessions it covers, and
+      // a day's repeated runs folded unless each run was asked for.
+      const tree = RDR.worklogTree(rows, f.eachRun);
+      flat = [];
+      tree.forEach((w) => {
+        if (w.rollup) flat.push(Object.assign({}, w.rollup, { sessionCount: w.sessions }));
+        w.days.forEach((d) => {
+          d.rollups.forEach((r) => flat.push(Object.assign({}, r, {
+            sessionCount: (r.log || {}).level === "cross" ? d.sessions
+              : d.entries.reduce((n, e) => n + ((e.log || {}).project === r.log.project
+                ? (e.runs ? e.runs.length : 1) : 0), 0) })));
+          d.entries.forEach((e) => flat.push(e));
+        });
+      });
     }
-    ghead.addEventListener("click", () => {
-      if (fresh && gi === 0) open.add(RDOC_NONE_OPEN);
-      else if (open.has(g.key)) open.delete(g.key); else open.add(g.key);
-      rdocSaveOpen();
-      renderReaderDocs();
-    });
-    wrap.appendChild(ghead);
+    rdrPage(list, RDR.sortRows(flat, section, sort), section);
+  }
 
-    const body = el("div", "rdoc-gbody");
-    if (isOpen) {
-      rdocSortNew(g.items).forEach((it) => body.appendChild(rdocRow(it)));
-    }
-    wrap.appendChild(body);
-    list.appendChild(wrap);
-  });
-
+  if (text.found.length) {
+    list.appendChild(el("div", "rdr-found",
+      "Found in the text (" + rdrCount(text.found.length) + ")"));
+    rdrPage(list, text.found, section);
+  }
   restoreFocus();
 }
 
@@ -30672,26 +30963,37 @@ function renderReaderHead() {
   if (!host) return;
   host.innerHTML = "";
 
-  // No tabs (owner, 2026-11-06): the Inflow, Vira's Documents and the
-  // reading rooms used to be separate tabs; they are one list now, filtered
-  // by Show. The title opens Details — what is in here and where it comes
-  // from — and New room still mints a researched reading room, whose items
-  // arrive in the list as "reading-room item".
+  // Three sections (owner, 2026-12-20): what was saved, what was written,
+  // what sessions did. The header names the section you are in and counts
+  // each; Details says what is in here and where it comes from. Reading
+  // rooms are left out for now, so nothing here starts one.
   const titleRow = el("div", "rdr-title-row");
+  const tabs = el("div", "rdr-sections");
+  tabs.setAttribute("role", "tablist");
+  const all = rdocBase();
+  RDR.SECTIONS.forEach((s) => {
+    const on = s.id === rdrSection;
+    const b = el("button", "rdr-section" + (on ? " on" : ""));
+    b.type = "button";
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", on ? "true" : "false");
+    b.title = s.blurb;
+    b.appendChild(el("span", "rdr-section-t", s.label));
+    b.appendChild(el("span", "rdr-section-n",
+      rdrCount(all.filter((it) => RDR.sectionOf(it) === s.id).length)));
+    b.addEventListener("click", () => rdrSetSection(s.id));
+    tabs.appendChild(b);
+  });
+  titleRow.appendChild(tabs);
   const sw = el("button", "rdr-switch" + (readerDefsOpen ? " open" : ""));
-  sw.appendChild(el("span", "rdr-switch-t", "Everything to read"));
-  sw.appendChild(el("span", "rdr-caret", "▾"));
-  sw.title = "Details — what is in here and where it comes from";
+  sw.appendChild(el("span", "rdr-switch-t", "Details"));
+  sw.appendChild(el("span", "rdr-caret", "\u25be"));
+  sw.title = "What is in here, where it comes from, and the list of subjects";
   sw.addEventListener("click", toggleReaderDefs);
   titleRow.appendChild(sw);
-  const plus = el("button", "fchip sm", "+ New room");
-  plus.title = "New reading room — name a subject, Vira researches it";
-  plus.addEventListener("click", () => openNewRoom());
-  titleRow.appendChild(plus);
   host.appendChild(titleRow);
   host.appendChild(el("div", "rdr-sub",
-    "What the nightly routines pulled in (X, YouTube, voice memos, Plaud, "
-    + "Notes) and the documents Vira wrote, in one list."));
+    RDR.SECTIONS.find((s) => s.id === rdrSection).blurb));
 }
 
 // ---- Details: the corpus, its derivation, and the standing instructions ----
@@ -30896,6 +31198,26 @@ const READER_DOC_KINDS = ["walkthrough", "plan", "dossier", "retro", "brief"];
 const READER_KIND_PLURAL = { youtube: "YouTube", instagram: "Instagram",
   walkthrough: "Session films", "reading-room": "Reading-room items",
   "chrome-reading": "Chrome reading list pages", other: "Other captures" };
+// A capture is named by where it is from, not by the routine that fetched
+// it: an Instagram post saved through Notes is "Instagram". These keys sit
+// beside the kinds so the picture views label a tile and a shelf the same
+// way the list's Source column does.
+const READER_ORIGIN_ONE = { youtube: "YouTube", instagram: "Instagram",
+  x: "X post", recording: "recording", web: "web page", note: "note",
+  document: "document" };
+const READER_ORIGIN_MANY = { youtube: "YouTube", instagram: "Instagram",
+  x: "X posts", recording: "Recordings", web: "Web pages", note: "Your notes",
+  document: "Documents" };
+Object.keys(READER_ORIGIN_ONE).forEach((o) => {
+  READER_KIND["from:" + o] = READER_ORIGIN_ONE[o];
+  READER_KIND_PLURAL["from:" + o] = READER_ORIGIN_MANY[o];
+});
+
+// The key a row is labelled and shelved by.
+function readerKindKey(it) {
+  return it.capture && it.origin ? "from:" + it.origin : (it.kind || "");
+}
+
 function readerKindPlural(k) {
   if (READER_KIND_PLURAL[k]) return READER_KIND_PLURAL[k];
   const lab = READER_KIND[k] || k;
@@ -30906,6 +31228,10 @@ const MONTHS = ["January", "February", "March", "April", "May", "June",
 
 let readerInflow = [];
 let readerSources = [];      // the feed's sources, counted over everything found
+let readerOrigins = [];      // where the shown captures are from, in order
+// The routines that are on before the feed has said so (ingestfeed.DEFAULT_ON).
+const READER_DEFAULT_SOURCES = ["youtube", "x", "voice-memo", "plaud", "notes",
+  "chrome-reading"];
 let readerInflowKey = null;  // which source set readerInflow holds
 
 function readerCaptureRow(c) {
@@ -30927,38 +31253,49 @@ function readerCaptureRow(c) {
       ? "Summary pending" + (c.blurb ? ". " + c.blurb : "")
       : (c.blurb || ""),
     source_url: c.url || "",
-    // A capture's topics are its themes, so Group by Topic and the tag
-    // picker cover captures and documents alike.
+    // Where it is from and how it was saved are two facts (ingestfeed
+    // `origin` and `source`): an Instagram post saved through Notes.
+    origin: c.origin || "",
+    via: c.source || "",
+    // A video's running time when known, and the summary's reading time.
+    seconds: c.seconds || 0,
+    minutes: c.minutes || 0,
+    // A placeholder the ingest wrote for a private or empty note.
+    stub: !!c.stub,
+    subjects: (c.subjects || []).slice(),
+    // A capture's topics are its themes; the search box reads them.
     tags: { module: [], subproject: [], theme: (c.topics || []).slice(),
       concept: [] },
     capture: true,
   };
 }
 
-// The capture sources Show has on. Untouched (nothing picked) means the
-// feed's own default — the five nightly routines, Instagram and the rest off.
+// The capture sources to fetch: the feed's own default (the routines that
+// are on), plus the ones the owner switched on under More. Null means the
+// default alone.
 function readerWantSources() {
-  if (!rdocKinds.size) return null;
-  return [...rdocKinds].filter((k) => READER_CAPTURE_KINDS[k]);
+  if (!rdrExtra.size) return null;
+  const on = readerSources.length
+    ? readerSources.filter((s) => s.on && !rdrExtra.has(s.id)).map((s) => s.id)
+    : READER_DEFAULT_SOURCES.slice();
+  return [...new Set([...on, ...rdrExtra])];
 }
 
 async function loadReaderInflow(force) {
   const want = readerWantSources();
   const key = JSON.stringify(want);
   if (!force && key === readerInflowKey) return false;
-  if (want && !want.length && readerSources.length) {
-    readerInflow = [];
-    readerInflowKey = key;
-    return true;
-  }
   const qs = [];
   if (want && want.length) qs.push("sources=" + encodeURIComponent(want.join(",")));
   if (force) qs.push("force=1");
   try {
     const feed = await api("/api/ingestfeed" + (qs.length ? "?" + qs.join("&") : ""));
-    readerSources = feed.sources || [];
-    readerInflow = (want && !want.length) ? []
-      : (feed.items || []).map(readerCaptureRow);
+    // `on` as the feed reports it includes what was asked for; a source is
+    // an extra when it is one the owner switched on.
+    readerSources = (feed.sources || []).map((s) =>
+      Object.assign({}, s, { on: s.on && !rdrExtra.has(s.id) }));
+    readerOrigins = feed.origins || [];
+    readerInflow = (feed.items || []).map(readerCaptureRow);
     readerInflowKey = key;
   } catch {
     // The documents stay usable when the vault cannot be read.
@@ -30967,82 +31304,85 @@ async function loadReaderInflow(force) {
   return true;
 }
 
-// What Show has on, as a set: the picked kinds, or the default mix (every
-// document kind plus the capture sources the feed turns on by default).
-function readerShowSet() {
-  if (rdocKinds.size) return new Set(rdocKinds);
-  const on = readerSources.filter((s) => s.on).map((s) => s.id);
-  return new Set([...READER_DOC_KINDS, ...on]);
-}
-
-function readerShowLabel() {
-  if (!rdocKinds.size) return "Show: usual mix";
-  if (rdocKinds.size === 1) {
-    return "Show: " + readerKindPlural([...rdocKinds][0]);
-  }
-  return "Show: " + rdocKinds.size + " kinds";
-}
-
-async function readerSetShow(kinds) {
-  rdocKinds = new Set(kinds);
-  lsSet("vira-reader-show", [...rdocKinds]);
-  renderReaderDocs();
-  if (await loadReaderInflow()) renderReaderDocs();
-}
-
-// ONE picker for every kind of thing the Reader holds: capture sources on
-// top (with their honest counts, the off ones included), Vira's documents
-// underneath. A tick changes what is fetched as well as what is shown.
-function readerShowPicker(anchor) {
-  closeCtxPops();
-  const pop = el("div", "ctx-pop rdoc-pop rdr-show-pop");
-  const body = el("div", "rdoc-poplist");
-  pop.appendChild(body);
-  const docN = {};
-  readerDocs.forEach((d) => { docN[d.kind] = (docN[d.kind] || 0) + 1; });
-
-  function paint() {
-    body.innerHTML = "";
-    const on = readerShowSet();
-    const row = (id, label, n) => {
-      const line = el("button", "rdoc-popitem" + (on.has(id) ? " on" : ""));
-      line.type = "button";
-      line.appendChild(el("span", "rdoc-poptag", label));
-      line.appendChild(el("span", "rdoc-popn", n == null ? "" : String(n)));
-      line.addEventListener("click", async () => {
-        const next = readerShowSet();
-        if (next.has(id)) next.delete(id); else next.add(id);
-        await readerSetShow(next.size ? [...next] : []);
-        paint();
-      });
-      body.appendChild(line);
-    };
-    body.appendChild(el("div", "rdr-show-h", "Captures"));
-    const srcs = readerSources.length ? readerSources
-      : Object.keys(READER_CAPTURE_KINDS).map((id) => ({ id, label: READER_CAPTURE_KINDS[id] }));
-    srcs.forEach((x) => row(x.id, readerKindPlural(x.id), x.count));
-    body.appendChild(el("div", "rdr-show-h", "Vira's documents"));
-    READER_DOC_KINDS.forEach((k) => row(k, readerKindPlural(k), docN[k] || 0));
-  }
-  paint();
-  const reset = el("button", "rdoc-mini", "Back to the usual mix");
-  reset.addEventListener("click", async () => {
-    await readerSetShow([]);
-    pop.remove();
-  });
-  pop.appendChild(reset);
-  const r = anchor.getBoundingClientRect();
-  placeCtxPop(pop, r.left, r.bottom + 4);
-}
-
 const READER_ONE_METHOD =
-  "One list of everything worth reading. Every night five routines pull in "
-  + "what you saved (X bookmarks, YouTube subscriptions, Apple Voice Memos, "
-  + "Plaud recordings and the Notes app) and the vault's ingest writes each "
-  + "one up, with the charts and frames worth keeping. Next to those sit "
-  + "the documents Vira makes for you: plans, dossiers, retros, briefs and "
-  + "session films. Nothing is copied; each item opens where it lives. Scan "
-  + "looks again for anything new.";
+  "Three sections. Saved is what you saved from outside: the capture "
+  + "routines bring in X bookmarks, YouTube subscriptions, voice memos, "
+  + "Plaud recordings, Notes and the Chrome reading list, and a capture "
+  + "shows the moment it is saved, before its summary is written. Dossiers "
+  + "is what was written for you: dossiers, deep dives and plans, each on "
+  + "one row with its copies folded in. Work log is what sessions did: a "
+  + "rollup for each week and day, and under each day its session retros. "
+  + "Nothing is copied; each item opens where it lives. Scan looks again "
+  + "for anything new.";
+
+// The owner's list of subjects, one per line, and the pass that gives each
+// capture and dossier one or two of them.
+function rdrSubjectsEditor(host) {
+  const box = el("div", "rdr-def-form rdr-subjects");
+  box.appendChild(el("label", "rdr-def-label",
+    "Subjects: the short list captures and dossiers are filed under, one per line"));
+  const inp = el("textarea", "rdr-def-input");
+  inp.rows = Math.max(4, rdrSubjects.length + 1);
+  inp.value = rdrSubjects.join("\n");
+  box.appendChild(inp);
+  const line = el("div", "rdr-subjects-line");
+  const status = el("span", "rdr-def-p", "");
+  const save = el("button", "fchip sm", "Save the list");
+  const run = el("button", "fchip sm", "Assign subjects");
+  const sources = () => (readerWantSources() || []).join(",");
+  const say = (s) => {
+    status.textContent = s.pending
+      ? rdrCount(s.tagged) + " items have a subject or were read; "
+        + rdrCount(s.pending) + " not yet read"
+      : rdrCount(s.tagged) + " items read; none waiting";
+    run.style.display = s.pending ? "" : "none";
+  };
+  api("/api/reading/subjects").then(say).catch(() => {});
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    try {
+      const r = await post("/api/reading/subjects",
+        { subjects: inp.value.split("\n").map((x) => x.trim()).filter(Boolean) });
+      rdrSubjects = r.subjects || [];
+      inp.value = rdrSubjects.join("\n");
+      say(r);
+      toast("Subjects saved");
+      await loadReader({ force: true, keepDefs: true });
+    } catch (e) {
+      toast("Could not save the subjects: " + (e.message || e));
+    } finally { save.disabled = false; }
+  });
+  // The pass asks the AI a batch at a time and can be stopped between
+  // batches. It reads what the Reader is showing: the sources that are on.
+  let running = false;
+  run.title = "Reads each item's title and summary and picks one or two "
+    + "subjects from the list. Uses Vira's AI.";
+  run.addEventListener("click", async () => {
+    if (running) { running = false; return; }
+    running = true;
+    run.textContent = "Stop";
+    try {
+      while (running) {
+        const r = await post("/api/reading/subjects/assign?batches=2"
+          + (sources() ? "&sources=" + encodeURIComponent(sources()) : ""), {});
+        say(r);
+        if (r.error) { toast("Assigning stopped: " + r.error); break; }
+        if (!r.pending || !r.tagged) break;
+      }
+    } catch (e) {
+      toast("Assigning stopped: " + (e.message || e));
+    } finally {
+      running = false;
+      run.textContent = "Assign subjects";
+      await loadReader({ force: true, keepDefs: true });
+    }
+  });
+  line.appendChild(save);
+  line.appendChild(run);
+  line.appendChild(status);
+  box.appendChild(line);
+  host.appendChild(box);
+}
 
 function renderReaderDefs() {
   const host = $("#reader-defs");
@@ -31052,14 +31392,15 @@ function renderReaderDefs() {
 
   if (readerSel === "docs") {
     host.appendChild(el("p", "rdr-def-p", READER_ONE_METHOD));
-    const off = readerSources.filter((x) => !x.on && x.count);
-    if (off.length && !rdocKinds.size) {
+    const off = readerSources.filter((x) => !x.on && !rdrExtra.has(x.id) && x.count);
+    if (off.length) {
       host.appendChild(el("p", "rdr-def-p",
-        "Not in the usual mix: " + off.map((x) => x.count + " " + x.label)
-          .join(", ") + ". Show turns any of them on. Instagram alone is "
-          + "several times the size of the five nightly routines, so it "
-          + "would bury them."));
+        "Not shown in Saved unless switched on: "
+          + off.map((x) => rdrCount(x.count) + " " + x.label).join(", ")
+          + ". The More chip turns any of them on. The Instagram saves alone "
+          + "are several times everything else, so they would bury it."));
     }
+    rdrSubjectsEditor(host);
     return;
   }
   const page = readerCurPage();
@@ -31504,6 +31845,7 @@ async function loadReader(opts = {}) {
   readerDocs = data.items || [];
   rdocVocab = data.vocab || {};
   rdocTagStatus = data.tagging || {};
+  rdrSubjects = data.subjects || [];
 
   renderReaderDocs();
 
@@ -31511,7 +31853,7 @@ async function loadReader(opts = {}) {
   // captures, reading-room items and documents are one list. The captures
   // arrive a beat after the documents (a cold vault scan takes about a
   // second) and the list re-renders in place.
-  if (opts.keepView && readerView === "stage") {
+  if ((opts.keepView && readerView === "stage") || opts.keepDefs) {
     renderReaderHead();
   } else {
     selectReader("docs");
@@ -31519,11 +31861,7 @@ async function loadReader(opts = {}) {
   if (await loadReaderInflow(opts.force)) {
     renderReaderDocs();
     renderReaderHead();
-    const meta = $("#reader-meta");
-    if (meta && readerView === "docs") {
-      const n = rdocBase().length;
-      meta.textContent = n + " item" + (n === 1 ? "" : "s");
-    }
+    if (readerView === "docs") readerShow("docs");
   }
 }
 

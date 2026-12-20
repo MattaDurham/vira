@@ -46,6 +46,9 @@ from . import (
                frontdoor,
                reading,
                readinglist,
+               readersearch,
+               readersubjects,
+               worklog,
                docthumbs,
                readingroom,
                fixtures, groupchat, ideaimages, ideas, ideatags, imessage,
@@ -3001,8 +3004,12 @@ def api_reading_list():
     Tags and film metadata are joined HERE rather than stored on the entry:
     both are derived (a re-tag pass rewrites tags; recapturing a film changes
     its thumb), and a copy on the row would be a copy that goes stale. Same
-    reason roomvault.resolve annotates at this layer."""
-    docs = docthumbs.annotate(doctags.annotate(readinglist.library()))
+    reason roomvault.resolve annotates at this layer. The Work log's facts
+    (what each retro is, which session wrote a dossier) and the subjects join
+    here for the same reason."""
+    docs = docthumbs.annotate(doctags.annotate(
+        worklog.annotate(readinglist.library())))
+    readersubjects.annotate(docs)
     films = {f["url"]: f for f in walkthroughs.films()}
 
     def join(rows):
@@ -3017,7 +3024,62 @@ def api_reading_list():
     return {"items": join(docs),
             "counts": readinglist.counts(),
             "vocab": doctags.vocabulary(docs),
-            "tagging": doctags.status(docs)}
+            "tagging": doctags.status(docs),
+            "subjects": readersubjects.subjects()}
+
+
+def _reader_subject_items(sources=None):
+    """What the subjects pass reads: the captures of the given sources (the
+    routines that are on, when none is given) and the written documents.
+    Retros and briefs are the Work log and take no subject."""
+    feed = ingestfeed.feed(sources=sources, cover_only=True, stubs=False)
+    docs = [d for d in readinglist.library()
+            if d.get("section") == "dossiers"]
+    return feed["items"] + docs
+
+
+class ReaderSubjectsBody(BaseModel):
+    subjects: list[str] = []
+
+
+@app.get("/api/reading/subjects")
+def api_reading_subjects():
+    """The owner's short list of subjects, and how many items have been
+    through the pass that assigns them."""
+    return {**readersubjects.status(_reader_subject_items()),
+            "default": list(readersubjects.DEFAULT_SUBJECTS)}
+
+
+@app.post("/api/reading/subjects")
+def api_reading_subjects_set(body: ReaderSubjectsBody):
+    """Replace the list of subjects. An empty list goes back to the default.
+    Items keep the subjects that are still on the list; the next pass reads
+    them again against the new one."""
+    try:
+        readersubjects.set_subjects(body.subjects)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return api_reading_subjects()
+
+
+@app.post("/api/reading/subjects/assign")
+def api_reading_subjects_assign(batches: int = 1, sources: str = ""):
+    """Give subjects to items that have none yet. Bounded: each call makes at
+    most a few model calls, so the screen asks again until none is pending
+    and the owner can stop it between calls."""
+    want = [s.strip() for s in sources.split(",") if s.strip()] or None
+    items = _reader_subject_items(want)
+    out = readersubjects.refresh(items, batches=max(1, min(int(batches), 4)))
+    return {**out, **readersubjects.status(items)}
+
+
+@app.get("/api/reading/search")
+def api_reading_search(q: str = "", limit: int = 80):
+    """Documents whose TEXT matches, for the Reader's search box (which
+    matches titles itself). Addresses come back in the Reader's own form, so
+    the screen finds each hit's row."""
+    with admission.cpu("readersearch"):
+        return readersearch.search(q, limit=limit)
 
 
 @app.get("/api/reading/count")
@@ -3082,13 +3144,15 @@ def api_reading_thumb(item_id: str):
 
 
 @app.get("/api/ingestfeed")
-def api_ingestfeed(sources: str = "", force: bool = False):
+def api_ingestfeed(sources: str = "", force: bool = False,
+                   stubs: bool = True):
     """The Inflow — the nightly ingest as one shelf.
 
     `sources` is a comma-separated list of source ids; empty means the
     routines this shelf is for. The payload always reports EVERY source's
     count, including the ones that are off, so the UI can state what it is
-    not showing rather than implying the shelf is everything."""
+    not showing rather than implying the shelf is everything. `stubs=0`
+    leaves placeholder summaries out; their count is reported either way."""
     want = [s.strip() for s in sources.split(",") if s.strip()] or None
     with admission.cpu("ingestfeed"):
         # A Response, not a dict: with everything switched on this payload is
@@ -3096,8 +3160,10 @@ def api_ingestfeed(sources: str = "", force: bool = False):
         # every one of them before serializing — measured 9s per request
         # against 0.08s for a plain json.dumps of the same dict. The feed is
         # already plain JSON-safe types, so encode it directly.
-        return JSONResponse(ingestfeed.feed(sources=want, force=force,
-                                            cover_only=True))
+        feed = ingestfeed.feed(sources=want, force=force,
+                               cover_only=True, stubs=stubs)
+        readersubjects.annotate(feed["items"])
+        return JSONResponse(feed)
 
 
 @app.get("/api/vault/asset")

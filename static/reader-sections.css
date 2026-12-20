@@ -1,0 +1,186 @@
+/* ==================== Reader: three sections, chips, sorting columns =======
+   Styles for what static/app.js draws from static/reader-sections.js: the
+   section switch in the header, the row of filter chips, the column headings
+   that order the list, and the Work log's weeks and days. Tokens only, so
+   every skin reaches it. Loaded after style.css; the List's older rules
+   there (.rdoc-row, .rdoc-head) are narrowed here to the new columns. */
+
+/* ---- the section switch ---- */
+.rdr-sections {
+  display: flex; border: 1px solid var(--line); border-radius: 8px;
+  overflow: hidden; flex: none; max-width: 100%;
+}
+.rdr-section {
+  display: flex; align-items: baseline; gap: 7px;
+  background: none; border: none; color: var(--text-dim); font: inherit;
+  font-size: 14px; font-weight: 600; padding: 7px 14px; cursor: pointer;
+  white-space: nowrap;
+}
+.rdr-section + .rdr-section { border-left: 1px solid var(--line); }
+.rdr-section:hover { color: var(--text); background: var(--accent-soft); }
+.rdr-section.on { color: var(--sel-text); background: var(--sel-bg); }
+.rdr-section-n {
+  font-size: 11px; font-weight: 400; color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.rdr-section.on .rdr-section-n { color: inherit; opacity: 0.8; }
+/* Details sits at the end of the row, smaller than the sections. */
+.rdr-title-row > .rdr-switch { margin-left: auto; }
+.rdr-title-row > .rdr-switch .rdr-switch-t {
+  font-size: 12px; font-weight: 500; color: var(--text-dim);
+}
+
+/* ---- the chip row ---- */
+.rdr-chips {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  min-width: 0; flex: 1 1 auto;
+}
+.rdr-chip {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  background: var(--bg-card); border: 1px solid var(--line);
+  border-radius: 999px; color: var(--text); font: inherit; font-size: 12px;
+  padding: 4px 11px; cursor: pointer; white-space: nowrap; max-width: 100%;
+}
+.rdr-chip > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.rdr-chip:hover { border-color: var(--accent-line); }
+.rdr-chip.on {
+  border-color: var(--sel-line); color: var(--sel-text);
+  background: var(--sel-bg);
+}
+.rdr-chip-n {
+  font-size: 10.5px; color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.rdr-chip.on .rdr-chip-n { color: inherit; opacity: 0.8; }
+.rdr-picker { min-width: 240px; }
+.rdr-menu { min-width: 260px; max-width: 340px; }
+.rdr-range {
+  display: flex; gap: 8px; padding: 8px 6px 2px;
+  border-top: 1px solid var(--line); margin-top: 6px;
+}
+.rdr-range-l {
+  display: flex; flex-direction: column; gap: 3px; flex: 1 1 0; min-width: 0;
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--text-faint);
+}
+.rdr-range-i {
+  background: var(--bg-card); color: var(--text);
+  border: 1px solid var(--line); border-radius: 2px;
+  font: inherit; font-size: 12px; padding: 3px 5px; min-width: 0;
+}
+
+/* ---- the list: a picture or mark, the name, three short columns ---- */
+/* The name gets what is left; the three short columns are as wide as what
+   each section puts in them. */
+.rdoc-head, .rdoc-row {
+  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 172px) 74px 92px;
+}
+.rdoc-head.s-dossiers, .rdoc-row.s-dossiers {
+  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 124px) 74px 104px;
+}
+.rdoc-head.s-worklog, .rdoc-row.s-worklog {
+  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 124px) 92px 56px;
+}
+button.rdoc-h {
+  display: flex; align-items: center; gap: 4px;
+  background: none; border: none; color: inherit; font: inherit;
+  text-transform: inherit; letter-spacing: inherit; padding: 2px 0;
+  cursor: pointer; text-align: left; min-width: 0;
+}
+button.rdoc-h:hover { color: var(--text); }
+button.rdoc-h.on { color: var(--text); }
+.rdoc-arrow { font-size: 8px; }
+.rdoc-c2, .rdoc-c3, .rdoc-c4 {
+  font-size: 11px; color: var(--text-faint); min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.rdoc-c3, .rdoc-c4 { font-variant-numeric: tabular-nums; }
+.rdoc-c4 { display: flex; align-items: center; gap: 6px; }
+.rdr-more {
+  margin-left: auto; flex: none; width: 24px; height: 22px;
+  background: none; border: 1px solid var(--line); border-radius: 4px;
+  color: var(--text-dim); font: inherit; font-size: 14px; line-height: 1;
+  cursor: pointer;
+}
+.rdr-more:hover { border-color: var(--accent-line); color: var(--text); }
+.rdr-link {
+  background: none; border: none; padding: 0; font: inherit;
+  color: var(--accent-bright); cursor: pointer; text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.rdr-link:hover { color: var(--text); }
+.rdr-wrote { white-space: normal; }
+.rdr-also {
+  font-size: 12px; color: var(--text-dim); margin: 0 0 8px;
+  display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline;
+}
+.rdr-found {
+  margin: 16px 0 4px; padding: 6px 8px 5px;
+  border-top: 1px solid var(--line);
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: .09em;
+  color: var(--text-faint);
+}
+
+/* ---- the Work log: weeks, the days in them, each day's rows ---- */
+.rdr-week { border-bottom: 1px solid var(--line); }
+.rdr-week-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 2px 0;
+}
+.rdr-tog {
+  display: flex; align-items: center; gap: 8px; flex: none;
+  background: none; border: none; color: inherit; font: inherit;
+  padding: 9px 8px; cursor: pointer; text-align: left;
+}
+.rdr-tog:hover { background: var(--accent-soft); }
+.rdr-week.open > .rdr-week-head .rdoc-caret,
+.rdr-day.open > .rdr-day-head .rdoc-caret { transform: rotate(90deg); }
+.rdr-week-name { font-size: 13.5px; font-weight: 600; color: var(--text-head); }
+.rdr-rollup {
+  flex: 1 1 200px; min-width: 0; background: none; border: none;
+  font: inherit; font-size: 12px; color: var(--text-dim); text-align: left;
+  padding: 6px 8px; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.rdr-rollup:hover { color: var(--accent-bright); }
+.rdr-day { margin-left: 14px; }
+.rdr-day-head { width: 100%; padding: 6px 8px; }
+.rdr-day-name { font-size: 12.5px; color: var(--text); }
+.rdr-day-body { margin: 0 0 6px 14px; }
+/* A rollup leads its day; a run under its folded row is set in. */
+.rdoc-row.l-day .rdoc-name, .rdoc-row.l-cross .rdoc-name { font-weight: 600; }
+.rdoc-row.run { padding-left: 30px; opacity: 0.9; }
+
+/* ---- Details: the subjects list ---- */
+.rdr-subjects { margin-top: 10px; max-width: 520px; }
+.rdr-subjects-line {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-top: 6px;
+}
+
+@media (max-width: 560px) {
+  .rdr-sections { width: 100%; }
+  .rdr-section { flex: 1 1 0; justify-content: center; padding: 8px 6px; font-size: 13px; }
+  .rdr-title-row > .rdr-switch { margin-left: 0; }
+  /* Chips scroll sideways on one line; the view switch takes the next. */
+  .rdr-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; width: 100%; }
+  .rdr-chips::-webkit-scrollbar { display: none; }
+  .rdr-chip { flex: none; font-size: 13px; padding: 6px 12px; }
+  /* Two lines per row: the name across the top, then the three columns. */
+  .rdoc-row {
+    grid-template-columns: 56px minmax(0, 1fr) auto auto;
+    column-gap: 10px; row-gap: 4px; padding: 8px 4px;
+  }
+  .rdoc-row > .rdoc-c2 { grid-column: 2; grid-row: 2; }
+  .rdoc-row > .rdoc-c3 { grid-column: 3; grid-row: 2; }
+  .rdoc-row > .rdoc-c4 { grid-column: 4; grid-row: 2; }
+  .rdr-day, .rdr-day-body { margin-left: 4px; }
+  .rdoc-row.run { padding-left: 14px; }
+}
+
+/* On a phone the column headings are hidden, so a dossier's two dates say
+   which is which. */
+@media (max-width: 560px) {
+  .rdoc-row.s-dossiers > .rdoc-c3:not(:empty)::before { content: "Written "; }
+  .rdoc-row.s-dossiers > .rdoc-c4:not(:empty)::before { content: "Updated "; }
+}

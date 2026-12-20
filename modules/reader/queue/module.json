@@ -1,7 +1,7 @@
 {
   "id": "reader/queue",
   "name": "Queue",
-  "summary": "The Reader's documents list, room page listing, and saved plans.",
+  "summary": "The Reader's three sections (Saved, Dossiers, Work log): its documents list, filters and sorting, subjects, text search, room page listing, and saved plans.",
   "owns": [
     "server/readinglist.py",
     "server/reading.py",
@@ -18,7 +18,16 @@
     "static/reader-explore.js",
     "tests/test_reader_explore.py",
     "tests/test_reader_explore_scroll.py",
-    "tests/test_reader_one.py"
+    "tests/test_reader_one.py",
+    "server/worklog.py",
+    "server/readersearch.py",
+    "server/readersubjects.py",
+    "static/reader-sections.js",
+    "static/reader-sections.css",
+    "tests/test_worklog.py",
+    "tests/test_readersearch.py",
+    "tests/test_readersubjects.py",
+    "tests/test_reader_sections.py"
   ],
   "routes": [
     "/api/reading/list",
@@ -26,11 +35,14 @@
     "/api/reading/file",
     "/api/reading/thumb",
     "/api/reading/source-resolve",
-    "/api/plans"
+    "/api/plans",
+    "/api/reading/subjects",
+    "/api/reading/search"
   ],
   "stores": [
     "data/reading-list.json",
-    "data/plans.json"
+    "data/plans.json",
+    "data/reader-subjects.json"
   ],
   "reads": [
     "library/documents",

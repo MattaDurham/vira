@@ -250,3 +250,125 @@ class BackfillIntegrationTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RebuiltDossier(Base):
+    """A dossier that is rebuilt says so: `updated` moves, the first-save
+    date does not, and the record remembers who wrote it."""
+
+    def page(self, name, body="first"):
+        src = Path(self.tmp.name) / name
+        src.mkdir(exist_ok=True)
+        (src / "index.html").write_text(
+            f"<html><head><title>T</title></head><body>{body}</body></html>",
+            encoding="utf-8")
+        return src
+
+    def add(self, **kw):
+        return sitedocs.add_dossier("Deck Plan", self.page("src"),
+                                    summary="One sentence.",
+                                    created="2026-01-05", **kw)
+
+    def entry(self, locator):
+        return next(i for i in sitedocs._read_registry(self.docs)["items"]
+                    if i["locator"] == locator)
+
+    def test_a_new_dossier_starts_with_an_updated_time(self):
+        out = self.add()
+        e = self.entry(out["locator"])
+        self.assertEqual(e["created"], "2026-01-05")
+        self.assertRegex(e["updated"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
+        self.assertNotIn("sessions", e)
+        self.assertNotIn("artifact", e)
+
+    def test_a_rebuild_moves_updated_and_keeps_the_first_date(self):
+        out = self.add()
+        with mock.patch.object(sitedocs, "_now_iso",
+                               return_value="2026-02-01T09:00:00-05:00"):
+            got = sitedocs.refresh_dossier(out["slug"],
+                                           self.page("again", "second"))
+        e = self.entry(out["locator"])
+        self.assertEqual(e["updated"], "2026-02-01T09:00:00-05:00")
+        self.assertEqual(got["updated"], e["updated"])
+        self.assertEqual(e["created"], "2026-01-05")
+        self.assertEqual(e["summary"], "One sentence.")
+        page = self.docs / "dossiers" / out["slug"] / "index.html"
+        self.assertIn("second", page.read_text(encoding="utf-8"))
+
+    def test_a_rebuild_with_no_folder_changes_only_the_record(self):
+        out = self.add()
+        page = self.docs / "dossiers" / out["slug"] / "index.html"
+        before = page.read_text(encoding="utf-8")
+        with mock.patch.object(sitedocs, "_now_iso",
+                               return_value="2026-03-01T10:00:00-05:00"):
+            sitedocs.refresh_dossier(out["slug"])
+        self.assertEqual(page.read_text(encoding="utf-8"), before)
+        self.assertEqual(self.entry(out["locator"])["updated"],
+                         "2026-03-01T10:00:00-05:00")
+
+    def test_every_session_that_wrote_it_is_kept_once_newest_last(self):
+        out = self.add(session="sess-a")
+        sitedocs.refresh_dossier(out["slug"], session="sess-b")
+        sitedocs.refresh_dossier(out["slug"], session="sess-a")
+        self.assertEqual(self.entry(out["locator"])["sessions"],
+                         ["sess-b", "sess-a"])
+
+    def test_a_session_id_with_a_path_in_it_is_not_recorded(self):
+        out = self.add(session="../../etc")
+        self.assertNotIn("sessions", self.entry(out["locator"]))
+
+    def test_the_artifact_address_is_kept_only_when_it_is_https(self):
+        out = self.add(artifact="https://example.org/artifact/abc")
+        self.assertEqual(self.entry(out["locator"])["artifact"],
+                         "https://example.org/artifact/abc")
+        sitedocs.refresh_dossier(out["slug"], artifact="javascript:alert(1)")
+        self.assertEqual(self.entry(out["locator"])["artifact"],
+                         "https://example.org/artifact/abc")
+
+    def test_a_new_summary_replaces_the_old_and_blank_keeps_it(self):
+        out = self.add()
+        sitedocs.refresh_dossier(out["slug"], summary="   ")
+        self.assertEqual(self.entry(out["locator"])["summary"],
+                         "One sentence.")
+        sitedocs.refresh_dossier(out["slug"], summary="A better sentence.")
+        self.assertEqual(self.entry(out["locator"])["summary"],
+                         "A better sentence.")
+
+    def test_a_dossier_that_was_never_saved_is_refused(self):
+        with self.assertRaises(ValueError):
+            sitedocs.refresh_dossier("no-such-dossier")
+        with self.assertRaises(ValueError):
+            sitedocs.refresh_dossier("../outside")
+
+    def test_a_rebuilt_folder_with_a_symlink_is_refused(self):
+        out = self.add()
+        src = self.page("linked")
+        try:
+            (src / "link.html").symlink_to(src / "index.html")
+        except (OSError, NotImplementedError):
+            self.skipTest("this system cannot make symlinks here")
+        with self.assertRaises(ValueError):
+            sitedocs.refresh_dossier(out["slug"], src)
+
+    def test_details_gives_the_reader_what_the_record_knows(self):
+        out = self.add(session="sess-a",
+                       artifact="https://example.org/artifact/abc")
+        d = sitedocs.details(self.docs)[out["locator"]]
+        self.assertEqual(d["summary"], "One sentence.")
+        self.assertEqual(d["sessions"], ["sess-a"])
+        self.assertEqual(d["artifact"], "https://example.org/artifact/abc")
+        self.assertTrue(d["updated"])
+
+    def test_a_dossier_saved_before_updated_existed_takes_its_file_time(self):
+        out = self.add()
+        reg = sitedocs._read_registry(self.docs)
+        for it in reg["items"]:
+            it.pop("updated", None)
+        sitedocs._write_registry(self.docs, reg)
+        page = self.docs / "dossiers" / out["slug"] / "index.html"
+        os.utime(page, (1767268800, 1767268800))      # 2026-01-01 12:00 UTC
+        got = sitedocs.details(self.docs)[out["locator"]]["updated"]
+        self.assertEqual(datetime.fromisoformat(got).timestamp(), 1767268800)
+
+    def test_details_of_an_empty_record_is_empty(self):
+        self.assertEqual(sitedocs.details(self.docs), {})

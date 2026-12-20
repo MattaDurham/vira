@@ -41,6 +41,18 @@ this vault against 1,027 for the five named routines, so including it by
 default would bury the shelf in exactly the way ranking buried the retros in
 Find. It is a SOURCE THAT IS OFF, not a source that is absent: the chip is
 there, the count is stated, one click turns it on.
+
+WHERE IT IS FROM AND HOW IT WAS SAVED ARE TWO FACTS. `source` says which
+routine fetched a capture; `origin` says where the content itself is from.
+They differ for most of what the Notes routine brings in: 707 of its 860
+summaries are Instagram posts the owner saved by pasting a link into Notes,
+and the Reader named every one "Notes capture". The Reader filters by
+origin and states the routine beside it.
+
+A STUB IS LISTED ONLY WHEN ASKED FOR. The nightly ingest writes a placeholder
+summary (`source_type: stub`) for a note that is private or empty, so its own
+bookkeeping stays complete. It has nothing to read; the feed leaves stubs
+out and says how many, the same rule as a source that is off.
 """
 from __future__ import annotations
 
@@ -99,6 +111,25 @@ SOURCES = [
 ]
 BY_ID = {s["id"]: s for s in SOURCES}
 DEFAULT_ON = tuple(s["id"] for s in SOURCES if s["on"])
+
+# Where a capture's content is from, in the order the Reader offers them. A
+# host decides first; with no host the routine does (a Plaud recording has no
+# address). `web` is any other page with an address; `note` is the owner's own
+# note; `document` is the rest: files added to the vault by hand.
+ORIGINS = [
+    {"id": "youtube", "label": "YouTube", "hosts": ("youtube.com", "youtu.be"),
+     "sources": ("youtube",)},
+    {"id": "instagram", "label": "Instagram", "hosts": ("instagram.com",),
+     "sources": ("instagram",)},
+    {"id": "x", "label": "X", "hosts": ("x.com", "twitter.com"),
+     "sources": ("x",)},
+    {"id": "recording", "label": "Recordings", "hosts": (),
+     "sources": ("plaud", "voice-memo")},
+    {"id": "web", "label": "Web pages", "hosts": (), "sources": ()},
+    {"id": "note", "label": "Your notes", "hosts": (), "sources": ("notes",)},
+    {"id": "document", "label": "Documents", "hosts": (), "sources": ()},
+]
+STUB_TYPE = "stub"
 
 FM_RE = re.compile(r"^---\n(.*?)\n---\n?", re.S)
 SUMMARY_RE = re.compile(r"^type:\s*source-summary\s*$", re.M)
@@ -181,10 +212,51 @@ def _plain(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
+_HOST_RE = re.compile(r"^https?://([^/?#:]+)", re.I)
+
+
+def _host(url):
+    """The host of an address, lowercased, without a leading `www.`."""
+    m = _HOST_RE.match(url or "")
+    host = m.group(1).lower() if m else ""
+    return host[4:] if host.startswith("www.") else host
+
+
+def _host_is(host, name):
+    """True when `host` is `name` or a subdomain of it. A plain substring
+    test read xerox.com as x.com."""
+    return bool(host) and (host == name or host.endswith("." + name))
+
+
+def _origin(src, url):
+    """Where the content is from: one of ORIGINS' ids."""
+    host = _host(url)
+    for o in ORIGINS:
+        if any(_host_is(host, h) for h in o["hosts"]):
+            return o["id"]
+    for o in ORIGINS:
+        if src in o["sources"] and (o["id"] != "note" or not host):
+            return o["id"]
+    return "web" if host else "document"
+
+
+def _seconds(duration):
+    """A running time written `3:57`, `01:16` or `2:47:17`, in seconds; 0
+    when there is none or it is not in that form."""
+    parts = (duration or "").strip().split(":")
+    if not 2 <= len(parts) <= 3 or not all(p.isdigit() for p in parts):
+        return 0
+    n = 0
+    for p in parts:
+        n = n * 60 + int(p)
+    return n
+
+
 def _bucket(pointer, tags, url):
     """Which ingest routine this came down. Ladder order is precedence: the
     raw pointer is a fact, the tag is an assertion, the domain is a guess."""
     tagset = {t.lower() for t in tags}
+    host = _host(url)
     for rung in ("paths", "tags", "hosts"):
         for s in SOURCES:
             if rung == "paths" and pointer:
@@ -193,8 +265,8 @@ def _bucket(pointer, tags, url):
             elif rung == "tags":
                 if tagset & set(s["tags"]):
                     return s["id"]
-            elif rung == "hosts" and url:
-                if any(h in url for h in s["hosts"]):
+            elif rung == "hosts" and host:
+                if any(_host_is(host, h) for h in s["hosts"]):
                     return s["id"]
     return "other"
 
@@ -308,6 +380,8 @@ def _card(path, text, root, refs=None):
     topics = [t for t in tags
               if t.lower() not in PLATFORM_TAGS and not t.startswith("cat/")]
     rel = "wiki/" + path.name
+    kind = _fm_field(fm, "source_type")
+    duration = _fm_field(fm, "duration")
     return {
         # HASHED, NOT THE STEM: 102 of this vault's 8,239 note names are
         # longer than 64 characters, and a digest is a short id that is
@@ -316,11 +390,15 @@ def _card(path, text, root, refs=None):
         "path": rel,
         "title": _plain(_fm_field(fm, "title")) or path.stem.replace("-", " "),
         "source": src,
-        "kind": _fm_field(fm, "source_type"),
+        "origin": _origin(src, url),
+        "kind": kind,
+        "stub": (kind.lower() == STUB_TYPE
+                 or STUB_TYPE in {t.lower() for t in tags}),
         "date": date,
         "url": url,
         "raws": pointers,
-        "duration": _fm_field(fm, "duration"),
+        "duration": duration,
+        "seconds": _seconds(duration),
         "blurb": _blurb(body),
         "images": images,
         "image_count": len(images),
@@ -450,16 +528,23 @@ def _pending_card(src, rel, mtime_ns, root):
     url = _fm_field(fm, "source_url") or _fm_field(fm, "source")
     words = len(body.split())
     desc = _plain(_fm_field(fm, "description"))
+    url = url if url.startswith(("http://", "https://")) else ""
+    duration = _fm_field(fm, "duration")
     return {
         "id": "if" + hashlib.sha1(rel.encode("utf-8")).hexdigest()[:14],
         "path": rel,
         "title": title,
         "source": src,
+        "origin": _origin(src, url),
         "kind": _fm_field(fm, "source_type"),
+        # A capture still waiting for its summary is never a stub: the stub
+        # is what the ingest writes once it has looked.
+        "stub": False,
         "date": date,
-        "url": url if url.startswith(("http://", "https://")) else "",
+        "url": url,
         "raws": [rel],
-        "duration": _fm_field(fm, "duration"),
+        "duration": duration,
+        "seconds": _seconds(duration),
         # Capped like a summary's blurb (_blurb): one line on a card.
         "blurb": desc[:340],
         "images": [],
@@ -549,16 +634,22 @@ def scan(force=False):
     return cards, counts
 
 
-def feed(sources=None, force=False, cover_only=False):
+def feed(sources=None, force=False, cover_only=False, stubs=True):
     """The shelf: cards for the selected sources, plus what was left out.
 
     `cover_only` is for the Reader, which draws one picture per card: it
     keeps that picture's path and leaves the rest of the list out (it was
-    7 of the payload's 9 MB). `image_count` still says how many there are."""
+    7 of the payload's 9 MB). `image_count` still says how many there are.
+
+    `stubs=False` leaves placeholder summaries out; `stubs` in the answer is
+    how many the selected sources hold either way, so what is hidden is
+    counted."""
     cards, counts = scan(force=force)
     want = set(sources) if sources else set(DEFAULT_ON)
+    picked = [c for c in cards if c["source"] in want]
+    stub_count = sum(1 for c in picked if c.get("stub"))
     # Copies, never the cached dicts: `scan()` hands back the cache itself.
-    shown = [dict(c) for c in cards if c["source"] in want]
+    shown = [dict(c) for c in picked if stubs or not c.get("stub")]
     if cover_only:
         for card in shown:
             card["images"] = [{"path": im["path"]} for im in card["images"][:1]]
@@ -571,9 +662,16 @@ def feed(sources=None, force=False, cover_only=False):
         chips.append({"id": "other", "label": "Other captures",
                       "glyph": "note", "count": other,
                       "on": "other" in want})
+    by_origin = {}
+    for c in shown:
+        by_origin[c["origin"]] = by_origin.get(c["origin"], 0) + 1
     return {
         "items": shown,
         "sources": chips,
+        # Where the shown items are from, counted over what is shown.
+        "origins": [{"id": o["id"], "label": o["label"],
+                     "count": by_origin.get(o["id"], 0)} for o in ORIGINS],
+        "stubs": stub_count,
         "total": len(cards),
         "shown": len(shown),
         "images": sum(c["image_count"] for c in shown),

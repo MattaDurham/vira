@@ -356,6 +356,10 @@ SCHEMA = [
       "plan | retro | brief | walkthrough; glob is a filename pattern inside "
       "the folder (default *.html). Edited in Config > Brain > Reader "
       "document folders.", control="connection"),
+    S("reader_subjects", "brain", "list", [], "Reader subjects",
+      "The short list of subjects the Reader files captures and dossiers "
+      "under, one or two each. Empty means the built-in list. Edited in the "
+      "Reader's Details.", advanced=True),
     S("answer_source_policy", "brain", "json", {}, "Answer source policy",
       "Per-kind overrides for what the answering model may read: {kind: "
       "{read_enabled, model_exposure}}. Empty allows every approved source.",
