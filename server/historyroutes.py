@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -44,6 +45,7 @@ from . import history as H
 from . import historyview as V
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 TICK_S = 60
 # An ingest pass that has not finished in this long is stopped; the next
@@ -221,11 +223,27 @@ def api_history_grid(span: str = "day", since: str = "", until: str = "", projec
 
 @router.get("/api/history/timemap")
 def api_history_timemap(since: str = "", until: str = "", lane: str = "project",
-                        project: str = "", module: str = "", kind: str = "", app: str = ""):
+                        project: str = "", module: str = "", kind: str = "", app: str = "",
+                        missed: str = ""):
+    """`missed`=hour or day adds the scheduled runs that never happened,
+    judged in cells of that size."""
     f = _filters("", "", project, module, "", kind, "", app, "")
     try:
         with admission.cpu("history.timemap"):
-            return V.timemap(since=since, until=until, lane=lane, filters=f)
+            out = V.timemap(since=since, until=until, lane=lane, filters=f)
+        if missed:
+            try:
+                with admission.cpu("history.grid"):
+                    out["missed"] = V.missed_slots(span=missed, since=since, until=until,
+                                                   project=project)
+            except ValueError:
+                raise
+            except Exception:
+                # A busy server or a fault in the grid costs the gaps, not the
+                # map. The page shows what it has and asks again at the next change.
+                log.exception("history: missed runs left off the time map")
+                out["missed"] = []
+        return out
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
 

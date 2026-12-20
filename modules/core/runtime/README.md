@@ -24,7 +24,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Core / Shell](../shell/README.md), [Work / Sessions](../../work/sessions/README.md)
 
-### Files (34)
+### Files (37)
 
 **Server**
 
@@ -41,6 +41,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `server/restart.py` | A cancellable, server-owned restart queue. |
 | `server/runtimework.py` | In-process work that a deliberate restart must disclose and drain, and that Fleet shows as what is running inside each Vira instance. |
 | `server/update.py` | In-app update flow: know when the remote is ahead, pull, restart. |
+| `server/webcache.py` | File addresses that change when the file does, so a browser can keep it. |
 | `server/workers.py` | Background work, one row per worker: its switch, its last run, its error. |
 
 **Frontend**
@@ -57,6 +58,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/child_timeout.py` | Give a test's child process (node, git, python) more time on Windows. |
 | `tests/datadir_guard.py` | Refuse writes into checkout data or a configured Sessions vault. |
 | `tests/restart_ui.js` | Execute the shipped restart UI, with synthetic work and no real server. |
+| `tests/startup_reads_ui.js` | Run app.js's own startup readers: windows opening together share a read, and anything that follows a change still asks for its own. |
 | `tests/test_admission.py` | The CPU admission gate and the event-loop stall watchdog — the two halves of the fix for the 2026-07-27 whole-process stalls. |
 | `tests/test_async_controls.py` | Behavior regressions for request ownership and slow Config/poll responses. |
 | `tests/test_backup_assistant.py` | Durable assistant ledgers enter the local rotation as complete files. |
@@ -68,6 +70,7 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/test_restart.py` | Restart queue and real request/session/worker joins; never restart a process. |
 | `tests/test_timezone_portability.py` | Exercise real timezone rules without the host's IANA database or cache. |
 | `tests/test_update.py` | Updater dependency sync: the pip step that rides every update. |
+| `tests/test_webcache.py` | A browser may keep a file only when the answer is the version it asked for. |
 | `tests/test_zz_data_untouched.py` | The suite's closing check: no test wrote into a checkout's data/. |
 
 **Scripts**

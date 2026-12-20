@@ -16,6 +16,91 @@
      it will not rasterize the SVG favicon), Android reads the manifest. -->
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
+<!-- An iPad gets the Mac's desk but not the Mac's power, so iPad-only styles
+     hang off html.touch-tablet and iPad-only code off VIRA_TOUCH_TABLET. iPad
+     Safari calls itself a Macintosh; a real Mac reports 0 touch points and an
+     iPhone calls itself an iPhone. Not pointer: coarse, which a Magic Keyboard
+     can turn false. Runs before the stylesheets so nothing is drawn twice. -->
+<script id="touch-tablet-check">
+window.VIRA_TOUCH_TABLET = navigator.maxTouchPoints > 1 &&
+  /Macintosh|iPad/.test(navigator.userAgent);
+document.documentElement.classList.toggle("touch-tablet", window.VIRA_TOUCH_TABLET);
+</script>
+<!-- Turning an iPad must not swap the desk for the phone layout: app.js builds
+     one of them at load, and changing over means a reload that throws away
+     typed text. So the iPad keeps the layout it opened in, by asking Safari for
+     a page width on the same side of 1100 px however the screen is held. The
+     choice lasts for this session only; a fresh open picks again. Nothing here
+     reloads the page except the owner pressing the switch app.js offers. -->
+<script id="touch-layout">
+if (window.VIRA_TOUCH_TABLET) window.ViraTouchLayout = (() => {
+  const KEY = "vira-layout-here", WIDE = 1100, SETTLE_MS = 350;
+  const meta = document.querySelector('meta[name="viewport"]');
+  const plain = meta.content;
+  const roomy = window.matchMedia("(min-width: 1100px)");
+  // The width the iPad gives the page, whatever page width was asked for and
+  // however far it is pinched: the two cancel out.
+  const real = () => {
+    const v = window.visualViewport;
+    return Math.round(v ? v.width * v.scale : window.innerWidth);
+  };
+  let mode = null, spill = 0, timer = 0, away = false, y = 0, tell = null;
+  try { mode = sessionStorage.getItem(KEY); } catch { /* private mode */ }
+  if (mode !== "desk" && mode !== "column") mode = null;
+  const keep = (next) => {
+    mode = next;
+    try { sessionStorage.setItem(KEY, mode); } catch { /* this page only */ }
+  };
+  const held = () => roomy.matches === (mode === "desk");
+  function pin() {
+    const w = real();
+    const want = mode === "desk"
+      // With a starting scale, 1100 is a floor: a wider screen keeps its own
+      // width, and turning it never passes through the phone layout.
+      ? "width=1100, " + (w >= WIDE ? "initial-scale=1, " : "") + "viewport-fit=cover"
+      : w >= WIDE || (spill && Math.abs(w - spill) < 8)
+        ? "width=1099, viewport-fit=cover" : plain;
+    if (meta.content !== want) meta.content = want;
+  }
+  function check() {
+    if (!mode) return;
+    if (!held()) away = true;      // before pin() puts the width back
+    pin();
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      // Safari's own page zoom can make a narrow screen read as a wide one
+      if (mode === "column" && roomy.matches && meta.content === plain) spill = real();
+      pin();
+      timer = setTimeout(done, SETTLE_MS);
+    }, SETTLE_MS);
+  }
+  function done() {
+    if (held() && away) { away = false; if (mode === "column") window.scrollTo(0, y); }
+    tell?.({ mode, held: held(), real: real() });
+  }
+  if (mode) {
+    if (mode === "column" && roomy.matches) spill = real();
+    pin();
+  }
+  // Scroll events come before the media query's own change event, so ask it
+  window.addEventListener("scroll", () => {
+    if (!away && mode && held()) y = window.scrollY;
+  }, { passive: true });
+  roomy.addEventListener("change", check);
+  window.addEventListener("resize", check);
+  window.addEventListener("orientationchange", check);
+  window.addEventListener("load", check);
+  return {
+    // app.js says which layout it really built; that is the one to keep
+    built(desk) { keep(desk ? "desk" : "column"); check(); },
+    watch(fn) { tell = fn; },
+    switchLayout() {
+      try { sessionStorage.removeItem(KEY); } catch { /* nothing kept */ }
+      location.reload();
+    },
+  };
+})();
+</script>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/folder-picker.css">
 <!-- the glass layer of the currently applied skin (empty for the default

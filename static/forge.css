@@ -800,6 +800,12 @@
   .forge-wire.is-run-live { animation: none; }
 }
 
+/* iPad: a finger on the board pans, carries a card or draws a wire; without
+   this Safari takes the move as a scroll and cancels it */
+html.touch-tablet .forge-viewport,
+html.touch-tablet .forge-node-head,
+html.touch-tablet .forge-port { touch-action: none; }
+
 /* panels for a row that is not a Flow, and the Program card (2026-10-29) */
 .forge-folder { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .forge-folder input { flex: 1 1 auto; min-width: 0; }
@@ -811,3 +817,15 @@
 .forge-runs-block { margin-top: 12px; }
 .forge-node[data-type="program"] .forge-node-path { font-family: var(--mono, ui-monospace, monospace); }
 .forge-field textarea[rows="2"], .forge-field textarea[rows="3"] { flex: none; min-height: 0; }
+
+/* an iPad's desk drops the blurs (see html.touch-tablet in style.css) */
+@media (min-width: 1100px) {
+  html.touch-tablet .forge-boardbar,
+  html.touch-tablet .forge-menu,
+  html.touch-tablet .forge-dialog-backdrop {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  html.touch-tablet .forge-boardbar {
+    background: linear-gradient(var(--bg-hud), var(--bg-hud)), var(--bg);
+  }
+}

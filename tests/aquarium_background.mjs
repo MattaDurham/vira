@@ -239,4 +239,18 @@ const data=record=>record.data;
   env.document.emit('click',env.event());assert.equal(env.sent.length,count);
   stop();
 }
+{
+  // The desk's photo is released only while the opaque tank covers it.
+  const photo='url("/backgrounds/aquarium.webp")';
+  for(const end of ['stop','error']){
+    const env=environment(),stop=env.start(),frame=env.node.children[0];
+    assert.equal(stop.covering(),false);assert.equal(env.node.style.backgroundImage,photo,'the photo shows while the tank loads');
+    env.message(frame,{type:'vira-aquarium',action:'ready'});
+    assert.equal(stop.covering(),true);assert.equal(env.node.style.backgroundImage,'none');
+    if(end==='stop')stop();else env.message(frame,{type:'vira-aquarium',action:'error',message:'context lost'});
+    assert.equal(stop.covering(),false);assert.equal(env.node.style.backgroundImage,photo,'the photo is back after '+end);
+  }
+  const env=environment(),stop=env.start();env.node.style.backgroundImage='url("/backgrounds/other.webp")';stop();
+  assert.equal(env.node.style.backgroundImage,'url("/backgrounds/other.webp")','a tank that never showed leaves the photo alone');
+}
 console.log('Aquarium background readiness, input, visible-time startup budget, stale deadlines, progress and cleanup pass.');

@@ -176,7 +176,7 @@ class ProfileTests(GroupChatBase):
         for p in [
             mock.patch("server.media.counts_for_chats",
                        lambda ids: {2: {"photos": 3, "links": 1, "docs": 0}}),
-            mock.patch("server.photos.photo_path", lambda pid: None),
+            mock.patch("server.photos.photo_path", lambda pid, small=False: None),
             mock.patch("server.atlas.compose", lambda: dict(FAKE_GRAPH)),
         ]:
             p.start()
@@ -245,7 +245,7 @@ class BriefTests(GroupChatBase):
         super().setUp()
         for p in [
             mock.patch("server.media.counts_for_chats", lambda ids: {}),
-            mock.patch("server.photos.photo_path", lambda pid: None),
+            mock.patch("server.photos.photo_path", lambda pid, small=False: None),
             mock.patch("server.atlas.compose", lambda: dict(FAKE_GRAPH)),
         ]:
             p.start()

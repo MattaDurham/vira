@@ -113,3 +113,15 @@ body {
   background: var(--term-bg);
   color: var(--term-fg);
 }
+
+/* An iPad's desk drops the blurs (html.touch-tablet in style.css), so the
+   vellum is laid over solid paper there. */
+@media (min-width: 1100px) {
+  html.touch-tablet :is(.fwin, .fwin-bar, .card, .brief-card, .setup-card, .p-section) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html.touch-tablet .fwin {
+    background: linear-gradient(var(--bg-card), var(--bg-card)), var(--bg) !important;
+  }
+}

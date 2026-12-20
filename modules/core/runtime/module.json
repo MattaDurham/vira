@@ -35,7 +35,10 @@
     "tests/test_jsonstore.py",
     "tests/test_update.py",
     "server/compress.py",
-    "tests/test_compress.py"
+    "tests/test_compress.py",
+    "server/webcache.py",
+    "tests/test_webcache.py",
+    "tests/startup_reads_ui.js"
   ],
   "routes": [
     "/api/workers",

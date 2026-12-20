@@ -418,12 +418,14 @@ const initials = (name) =>
 // openApp(id) activates the chosen view. See the launchpad section below.
 
 // ---------- avatar ----------
-function avatarNode(personId, name, known = true, hasPhoto = true) {
+// photoV is the photo_v the person's list carried: with it the browser keeps
+// the picture until the photo changes, without it every load asks again.
+function avatarNode(personId, name, known = true, hasPhoto = true, photoV = "") {
   const a = el("div", "avatar" + (known ? "" : " unknown"));
   if (personId && hasPhoto) {
     const img = document.createElement("img");
     img.loading = "lazy"; // the A-Z list is the full registry
-    img.src = "/api/photo/" + personId + "?s=256";
+    img.src = "/api/photo/" + personId + "?s=256" + (photoV ? "&v=" + photoV : "");
     img.alt = "";
     img.onerror = () => { img.remove(); a.textContent = initials(name); };
     a.appendChild(img);
@@ -617,7 +619,7 @@ function feedCard(it) {
   card.dataset.pid = it.person_id || "";
   card.dataset.pname = it.person_name || it.handle || "";
   const av = el("div", "feed-av");
-  av.appendChild(avatarNode(it.person_id, it.person_name || it.handle, it.known, it.has_photo));
+  av.appendChild(avatarNode(it.person_id, it.person_name || it.handle, it.known, it.has_photo, it.photo_v));
   if (!it.read) av.appendChild(el("span", "unread-dot"));
   card.appendChild(av);
   const main = el("div", "feed-main");
@@ -1002,10 +1004,11 @@ async function loadPeople(q) {
   const { people } = await api("/api/people?" + params.toString());
   if (!q && people.length >= peopleCache.length) peopleCache = people;
   const list = $("#people-list");
-  list.innerHTML = "";
+  const rows = document.createDocumentFragment();
   people.forEach((p) => {
     const card = el("div", "card person-row");
-    card.appendChild(avatarNode(p.id, p.name, true, p.has_photo));
+    card._pid = p.id;
+    card.appendChild(avatarNode(p.id, p.name, true, p.has_photo, p.photo_v));
     const meta = el("div", "person-meta");
     meta.appendChild(el("div", "person-name", p.name));
     const bits = [];
@@ -1015,10 +1018,14 @@ async function loadPeople(q) {
     meta.appendChild(el("div", "person-sub", bits.join(" · ")));
     card.appendChild(meta);
     if (p.has_profile) card.appendChild(el("span", "badge hot", "profile"));
-    card.addEventListener("click", () => openPerson(p.id));
-    list.appendChild(card);
+    rows.appendChild(card);
   });
+  list.replaceChildren(rows);
 }
+$("#people-list")?.addEventListener("click", (e) => {
+  const row = e.target.closest(".person-row");
+  if (row) openPerson(row._pid);
+});
 
 // ---------- the contact card: the top pane of every CRM person ----------
 // A real contact record rather than a derived caption. Every value is
@@ -1295,7 +1302,7 @@ function makeContactCard(pid, card, ctx) {
 
     const top = el("div", "ccard-top");
     top.appendChild(avatarNode(pid, fieldOf("display_name").value,
-                               true, ctx.hasPhoto));
+                               true, ctx.hasPhoto, ctx.photoV));
     const idb = el("div", "ccard-id");
     const nameEl = el("div", "ccard-name",
                       fieldOf("display_name").value || "Unnamed contact");
@@ -1570,6 +1577,7 @@ async function openPerson(pid) {
   let personEmail = cardPrimary(d.card, "email");
   const card = makeContactCard(pid, d.card, {
     hasPhoto: d.has_photo,
+    photoV: d.photo_v,
     onDirty: (isDirty) => panel.classList.toggle("card-dirty", isDirty),
     onSaved: (res) => {
       const name = (res.card.fields.find((f) => f.key === "display_name")
@@ -2382,13 +2390,28 @@ let findChatWorkspacePlaced = false;
 // on v4, then goes back to being a one-time migration.
 const FIND_CHAT_LAYOUT_KEY = "vira-find-chat-workspace-v6";
 
+// How high a window may sit. The Mac's top bar ends at 39 px, so 44 and 52
+// have always cleared it; the iPad's is taller (safe area and breathing room)
+// and would cover a title bar placed there. Measured once per screen size.
+let deskTopSeen = 0;
+addEventListener("resize", () => { deskTopSeen = 0; });
+function deskTop() {
+  if (!window.VIRA_TOUCH_TABLET) return 44;
+  deskTopSeen ||= Math.max(44,
+    Math.ceil($(".topbar")?.getBoundingClientRect().bottom || 0));
+  return deskTopSeen;
+}
+function deskLayoutTop() {
+  return window.VIRA_TOUCH_TABLET ? Math.max(52, deskTop() + 8) : 52;
+}
+
 // The workspace band every Find-cluster rect derives from, and the Reader's
 // two staged sizes inside it (owner's screenshots, 2026-08-05, measured as
 // PROPORTIONS of his window per the standing rule): a narrow left column at
 // rest, and roughly double that — reaching under the search column — when
 // expanded by double-clicking the Reader's title bar.
 function findWorkspaceBand() {
-  const G = 14, GAP = 12, TOP = 52, BOTTOM = 92;
+  const G = 14, GAP = 12, TOP = deskLayoutTop(), BOTTOM = 92;
   const availW = innerWidth - 2 * G;
   const availH = innerHeight - TOP - BOTTOM;
   const boxH = Math.min(availH, Math.max(Math.round(availH * .79), 420));
@@ -3925,11 +3948,16 @@ function looksLikeQuestion(q) {
       .test(w[0] || "");
 }
 
+// One read however many places ask at once: the desk opens Find and then
+// boot draws it, in the same instant.
+let findStatusRead = null;
 async function loadFindStatus() {
-  const line = $("#find-status");
-  if (!line) return;
+  if (!$("#find-status")) return;
   try {
-    const s = await api("/api/find/status");
+    findStatusRead ||= api("/api/find/status").finally(() => { findStatusRead = null; });
+    const s = await findStatusRead;
+    const line = $("#find-status");
+    if (!line) return;
     const bits = [];
     if (s.notes?.notes) bits.push(`${s.notes.notes.toLocaleString()} notes`);
     // the media index counts by kind, not as one total
@@ -4871,7 +4899,7 @@ async function openGroupChat(ref) {
   const hero = el("div", "gp-hero");
   const avs = el("div", "gp-avs");
   g.participants.slice(0, 8).forEach((p) =>
-    avs.appendChild(avatarNode(p.person_id, p.name, p.known, p.has_photo)));
+    avs.appendChild(avatarNode(p.person_id, p.name, p.known, p.has_photo, p.photo_v)));
   hero.appendChild(avs);
   const heroMeta = el("div", "gp-hero-meta");
   const bits = [(g.participants.length + 1) + " people",
@@ -5059,7 +5087,7 @@ async function openGroupChat(ref) {
     .filter((a) => a.person_id).map((a) => [a.person_id, a]));
   g.participants.forEach((p) => {
     const row = el("div", "gp-mem" + (p.known ? "" : " unknown"));
-    row.appendChild(avatarNode(p.person_id, p.name, p.known, p.has_photo));
+    row.appendChild(avatarNode(p.person_id, p.name, p.known, p.has_photo, p.photo_v));
     const main = el("div", "gp-mem-main");
     main.appendChild(el("div", "gp-mem-name", p.name));
     const sub = [p.relationship,
@@ -5475,7 +5503,43 @@ function syncIdeaLive() {
     + "|" + [...ideaLaunching.keys()].sort().join(",");
   if (key === ideaLiveKey) return;
   ideaLiveKey = key;
-  renderIdeas();
+  // Session state never moves a row (sortedIdeas), so only the rows whose
+  // banner moved are swapped. A row that is not drawn (filtered out, in a
+  // closed group, being edited) is drawn from its current state when it is.
+  const list = $("#ideas-list");
+  if (!list) return;
+  const byId = new Map(ideasCache.map((it) => [it.id, it]));
+  list.querySelectorAll(".idea[data-idea-id]").forEach((old) => {
+    const it = byId.get(old.dataset.ideaId);
+    if (!it || old._banner === ideaBannerKey(it)) return;
+    old.replaceWith(queueIdeaRow(it));
+  });
+}
+
+// Everything ideaSessionBanner shows, including the minutes it counts.
+function ideaBannerKey(it) {
+  const job = ideaLiveJob(it.id), launch = ideaLaunching.get(it.id);
+  if (!job && !launch) return "";
+  return (job?.id || launch.jid || "") + "|" + ideaSessionBanner(it).textContent
+    + "|" + (job ? jobPhase(job) : "");
+}
+
+// The queue's rows are kept between draws, keyed by the idea object its
+// buttons act on and by everything the row shows, so a pause while typing
+// in the search box puts rows back instead of building thousands of nodes.
+const ideaRowsDrawn = new WeakMap();   // idea -> { key, row }
+function queueIdeaRow(it) {
+  const banner = ideaBannerKey(it);
+  // _hay is the search box's own cache on the idea, not something shown.
+  const key = JSON.stringify([{ ...it, _hay: undefined }, banner, projectsCache, IDEA_AXES,
+    ideaTagList(it).map(([ax, t]) => ideaTagFilter.includes(ax + ":" + t)),
+    it.updated ? fmtTime(it.updated) : ""]);
+  const had = ideaRowsDrawn.get(it);
+  if (had && had.key === key) return had.row;
+  const row = ideaRow(it);
+  row._banner = banner;
+  ideaRowsDrawn.set(it, { key, row });
+  return row;
 }
 
 function ideaRow(it) {
@@ -5570,7 +5634,10 @@ function ideaRow(it) {
       const u = await put("/api/ideas/" + it.id, { status: sel.value });
       Object.assign(it, u);
       renderIdeas();
-    } catch (e) { alert("Update failed: " + e.message); }
+    } catch (e) {
+      alert("Update failed: " + e.message);
+      sel.value = it.status;   // the kept row must not show what was not saved
+    }
   });
   statWrap.appendChild(sel);
   ctl.appendChild(statWrap);
@@ -5805,6 +5872,7 @@ function revealIdea(id) {
 // An idea card's History: the idea's own lane over a month and its whole
 // trail oldest-first, with a merges-only switch (static/history.js).
 function toggleIdeaHistory(box, it, btn) {
+  ideaRowsDrawn.delete(it);   // an opened panel closes on the next draw
   const open = box.querySelector(".idea-history");
   if (open) { open.remove(); btn.classList.remove("on"); return; }
   if (!window.ViraHistory) { toast("History did not load"); return; }
@@ -5815,6 +5883,7 @@ function toggleIdeaHistory(box, it, btn) {
 }
 
 async function toggleSimilar(box, it, btn) {
+  ideaRowsDrawn.delete(it);
   const open = box.querySelector(".idea-similar");
   if (open) { open.remove(); btn.classList.remove("on"); return; }
   btn.classList.add("on");
@@ -6119,7 +6188,7 @@ function renderQueue() {
     back.addEventListener("click", () => setIdeaFiled(false));
     head.appendChild(back);
     list.appendChild(head);
-    renderFiled(list, filed);
+    renderFiled(list, filed, queueIdeaRow);
     return;
   }
   renderIdeaCount(scoped.length, notes.length);
@@ -6146,7 +6215,7 @@ function renderQueue() {
                          created: i.created, updated: i.updated });
   const merged = scoped.map(wrap).concat(notes);
   const node = (w) => w.kind === "note"
-    ? queueNoteRow(w.e, w.u) : ideaRow(w.it);
+    ? queueNoteRow(w.e, w.u) : queueIdeaRow(w.it);
   if (ideaSort === "theme" || ideaSort === "module") {
     renderIdeasByTag(list, merged, ideaSort, node);
     appendFiledPointer(list, filed);
@@ -6168,7 +6237,7 @@ function renderQueue() {
   if (proposed.length) {
     list.appendChild(el("div", "ideas-sub proposed",
       `Proposed by Vira — awaiting your call (${proposed.length})`));
-    proposed.forEach((it) => list.appendChild(ideaRow(it)));
+    proposed.forEach((it) => list.appendChild(queueIdeaRow(it)));
   }
   active.forEach((w) => list.appendChild(node(w)));
   appendFiledPointer(list, filed);
@@ -6833,9 +6902,18 @@ function initIdeas() {
 // another round-trip.
 let journalLaneCache = null;
 
+// For opening a window only: the Queue's lane and the Journal read the same
+// list, so they share a read already on its way. A caller that has just
+// changed the journal asks for its own.
+let journalRead = null;
+function openJournalRead() {
+  journalRead ||= api("/api/brief/journal?limit=200").finally(() => { journalRead = null; });
+  return journalRead;
+}
+
 async function loadQueueLane() {
   try {
-    journalLaneCache = (await api("/api/brief/journal?limit=200")).entries || [];
+    journalLaneCache = (await openJournalRead()).entries || [];
   } catch { journalLaneCache = []; }
   renderQueueLane();
   renderIdeas();   // the notes render inside the sorted list
@@ -10261,10 +10339,11 @@ function createJobTerm(jid, refs) {
   //         statusbar, led, title, scroller }
   const t = {
     jid, refs, poll: null, permKey: "", banded: false,
-    busy: false, queued: false,
+    busy: false, queued: false, stopped: false,
     wasStuck: false,     // was a card/park already on screen last poll?
     carry: "",           // transcripts of the runs this conversation left
     lastOutput: "",      // this run's transcript, folded into carry on resume
+    drawnText: null, drawnLanes: "", drawnLine: null,   // what is on screen now
     schedule() {
       if (this.busy) { this.queued = true; return; }
       this.busy = true;
@@ -10274,13 +10353,20 @@ function createJobTerm(jid, refs) {
       });
     },
     async render() {
-      const j = await api("/api/jobs/" + this.jid);
+      // On a phone every session draws into one panel, so an answer that
+      // comes back after the owner moved on must not draw over the next one.
+      const jid = this.jid;
+      const gone = () => this.stopped || this.jid !== jid;
+      const j = await api("/api/jobs/" + jid);
+      if (gone()) return;
       const r = this.refs;
       // Refresh identity when the runner confirms it, including on replay.
       const bannerKey = JSON.stringify([j.model_used, j.model, j.provider,
         j.mode, j.worktree, j.cwd, j.publish_plan, j.read_only]);
       if (this.bannerKey !== bannerKey) {
-        renderCCBanner(r.banner, j, await instanceConfig());
+        const cfg = await instanceConfig();
+        if (gone()) return;
+        renderCCBanner(r.banner, j, cfg);
         this.bannerKey = bannerKey;
       }
       if (!this.banded) {
@@ -10329,8 +10415,6 @@ function createJobTerm(jid, refs) {
         : replying ? "done"
         : j.status === "running" ? "run" : (j.status || ""));
       const modelLbl = sessionModelLabel(j);
-      r.statusbar.innerHTML = "";
-      r.statusbar.appendChild(el("span", "cc-chev", "»"));
       const modeLbl = j.publish_plan ? "plan" : (j.mode || "run");
       // the title-bar wordmark names the engine that is actually answering
       const brandEl = r.statusbar.closest(".term-window")
@@ -10341,11 +10425,15 @@ function createJobTerm(jid, refs) {
         + providerBadge(j).auth + " · " + modeLbl;
       if (j.session_id) line += " · session " + j.session_id.slice(0, 8);
       if (j.live === false) line += " · from the ledger";
-      r.statusbar.appendChild(document.createTextNode(line));
+      if (line !== this.drawnLine) {
+        this.drawnLine = line;
+        r.statusbar.innerHTML = "";
+        r.statusbar.appendChild(el("span", "cc-chev", "»"));
+        r.statusbar.appendChild(document.createTextNode(line));
+      }
       const scroller = r.scroller;
       const atBottom = scroller.scrollHeight - scroller.scrollTop
         - scroller.clientHeight < 60;
-      r.output.innerHTML = "";
       // `carry` is the transcript of the runs this conversation already
       // passed through. The SERVER keeps one transcript per job on purpose
       // — a shared one would make "which run wrote this line" unanswerable
@@ -10354,13 +10442,23 @@ function createJobTerm(jid, refs) {
       // with a few lines, which reads as having lost the work.
       this.lastOutput = j.output || "";
       const out = ((this.carry || "") + (j.output || "")).replace(/\n+$/, "");
-      if (out.trim()) {
-        const lanes = agentLaneIndex(j.agents);
-        out.split("\n").forEach((ln) =>
+      // Redrawn only when a line or a lane colour changes: a parked session
+      // polls for hours, and a rebuild costs the owner their selection.
+      const lanes = agentLaneIndex(j.agents);
+      const laneKey = JSON.stringify([...lanes.keys()]);
+      let cursor = r.output.lastElementChild;
+      if (!cursor?.classList.contains("term-cursor")) cursor = null;
+      if (out !== this.drawnText || laneKey !== this.drawnLanes) {
+        this.drawnText = out;
+        this.drawnLanes = laneKey;
+        cursor = null;
+        r.output.innerHTML = "";
+        if (out.trim()) out.split("\n").forEach((ln) =>
           r.output.appendChild(renderTermLine(ln, lanes)));
       }
-      if (j.status === "running" && !waiting && !replying)
-        r.output.appendChild(el("span", "term-cursor"));
+      const typing = j.status === "running" && !waiting && !replying;
+      if (typing && !cursor) r.output.appendChild(el("span", "term-cursor"));
+      else if (!typing && cursor) cursor.remove();
       this.renderPending(j);
       this.composeState(j);
       // Follow the tail while the owner is already at the bottom, and jump
@@ -10436,6 +10534,7 @@ function createJobTerm(jid, refs) {
         : "End the current turn and any running agents — queued messages still deliver";
     },
     start() {
+      this.stopped = false;
       activeTerms[this.jid] = this;
       this.schedule();
       this.poll = startPoll(() => this.schedule(), 800);
@@ -10444,6 +10543,7 @@ function createJobTerm(jid, refs) {
       renderAlerts();
     },
     stop() {
+      this.stopped = true;
       this.poll?.stop();
       this.poll = null;
       if (activeTerms[this.jid] === this) delete activeTerms[this.jid];
@@ -10575,7 +10675,8 @@ function termHomedWins() {
 // rows rather than unusably squat windows.
 function termLayout(n) {
   const w = Math.min(680, innerWidth - 48);
-  const availH = Math.max(TERM_MINH, innerHeight - TERM_TOP - TERM_M);
+  const top = Math.max(TERM_TOP, deskTop());
+  const availH = Math.max(TERM_MINH, innerHeight - top - TERM_M);
   const maxRows = Math.max(1,
     Math.floor((availH + TERM_GAP) / (TERM_MINH + TERM_GAP)));
   const rows = Math.min(Math.max(n, 1), maxRows);
@@ -10588,8 +10689,8 @@ function termLayout(n) {
     const drop = (col % 2) ? Math.round((h + TERM_GAP) / 3) : 0;
     rects.push({
       x: Math.max(12, innerWidth - w - TERM_M - col * Math.round(w * 0.52)),
-      y: Math.min(TERM_TOP + row * (h + TERM_GAP) + drop,
-                  Math.max(TERM_TOP, innerHeight - h - TERM_M)),
+      y: Math.min(top + row * (h + TERM_GAP) + drop,
+                  Math.max(top, innerHeight - h - TERM_M)),
       w, h,
     });
   }
@@ -11293,7 +11394,7 @@ function jobHistRow(r) {
 // rereading — nothing shipped from them. Done work is chronicled under
 // Shipped and folds away here, named, so it is clear it is filed elsewhere
 // rather than missing.
-function renderFiled(host, pool = ideasCache) {
+function renderFiled(host, pool = ideasCache, row = ideaRow) {
   const byUpdated = (a, b) => ideaTs(b.updated) - ideaTs(a.updated);
   const of = (s) => pool.filter((i) => i.status === s).sort(byUpdated);
   const deferred = of("deferred"), dropped = of("dropped"), done = of("done");
@@ -11313,7 +11414,7 @@ function renderFiled(host, pool = ideasCache) {
   const section = (title, rows) => {
     if (!rows.length) return;
     host.appendChild(el("div", "ideas-sub", `${title} (${rows.length})`));
-    rows.forEach((it) => host.appendChild(ideaRow(it)));
+    rows.forEach((it) => host.appendChild(row(it)));
   };
   section("Deferred — set aside for later", deferred);
   section("Dropped", dropped);
@@ -11339,7 +11440,7 @@ function renderFiled(host, pool = ideasCache) {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
   });
   host.appendChild(foldHead);
-  if (openFold) done.forEach((it) => host.appendChild(ideaRow(it)));
+  if (openFold) done.forEach((it) => host.appendChild(row(it)));
 }
 
 // ---------- Record > Rules — the lesson-recurrence counter ----------
@@ -12671,10 +12772,10 @@ function renderJournalList(entries) {
   entries.forEach((e) => jlist.appendChild(journalNode(e)));
 }
 
-async function loadJournal() {
+async function loadJournal(opening = false) {
   const jlist = $("#journal-list");
   if (!jlist) return;
-  const j = await api("/api/brief/journal?limit=200");
+  const j = await (opening ? openJournalRead() : api("/api/brief/journal?limit=200"));
   renderJournalList(j.entries);
   if ((j.entries || []).some((e) => e.status === "pending")) pollJournal();
 }
@@ -14561,7 +14662,16 @@ function eventPrepCard(e) {
   return card;
 }
 
-async function loadBrief() {
+// `opening` shares a read already on its way, for a caller that only wants
+// the brief on screen. One that follows a change asks for its own.
+let briefRead = null;
+async function loadBrief(opening = false) {
+  if (opening && briefRead) return briefRead;
+  const read = briefRead = readBrief();
+  try { await read; } finally { if (briefRead === read) briefRead = null; }
+}
+
+async function readBrief() {
   window.ViraAssistant?.load();
   const body = $("#brief-body");
   if (!body) return;   // stale cached index.html — don't crash the script
@@ -18483,7 +18593,7 @@ function attentionTabLoad(tab) {
   if (tab === "now") {
     window.ViraAssistant?.load();
     renderAttention(); refreshAlerts();
-    if (Date.now() - briefLoadedAt > 300000) loadBrief().catch(() => {});
+    if (Date.now() - briefLoadedAt > 300000) loadBrief(true).catch(() => {});
   }
   if (tab === "decide") {
     renderAttention(); refreshAlerts(); loadReview().catch(() => {});
@@ -19040,7 +19150,49 @@ $("#work-sub-tabs")?.querySelectorAll(".seg-btn").forEach((b) =>
 $("#people-tabs")?.querySelectorAll(".seg-btn").forEach((b) =>
   b.addEventListener("click", () => setPeopleTab(b.dataset.tab)));
 
+// The pages shown inside these windows hold tens of megabytes each. On an iPad
+// a window closed for a minute gives its page back, and opening it again loads
+// the same page where it was left. Not the Design Studio or the Morning Picker,
+// which can hold unsaved work, nor a page with something typed into it.
+const RESTING_FRAMES = { map: "#map-frame", maps: "#maps-frame",
+                         imageatlas: "#imageatlas-frame", reader: "#reader-frame" };
+const DESK_REST_MS = 60000;
+const restTimers = {};
+
+function restFrame(id) {
+  const frame = window.VIRA_TOUCH_TABLET && $(RESTING_FRAMES[id] || "#none");
+  if (!frame) return;
+  clearTimeout(restTimers[id]);
+  restTimers[id] = setTimeout(() => {
+    const src = frame.getAttribute("src");
+    if (!src || winState[id]?.open) return;
+    let y = 0;
+    try {
+      const doc = frame.contentDocument;
+      if ([...doc.querySelectorAll("input, textarea")]
+        .some((n) => n.value !== n.defaultValue)) return;
+      y = frame.contentWindow.scrollY;
+    } catch { /* another site's page: nothing to read */ }
+    frame._rested = { src, y };
+    frame.removeAttribute("src");
+  }, DESK_REST_MS);
+}
+
+function wakeFrame(id) {
+  const frame = window.VIRA_TOUCH_TABLET && $(RESTING_FRAMES[id] || "#none");
+  if (!frame) return;
+  clearTimeout(restTimers[id]);
+  const was = frame._rested;
+  frame._rested = null;
+  if (!was || frame.getAttribute("src")) return;
+  frame.addEventListener("load", () => {
+    try { frame.contentWindow.scrollTo(0, was.y); } catch { /* as above */ }
+  }, { once: true });
+  frame.src = was.src;
+}
+
 function viewLoad(id) {
+  wakeFrame(id);
   // an empty module says what it is reading rather than sitting blank
   // (Attention's own panes are covered by attentionTabLoad below, so a
   // tab switch gets the same treatment as the module's first open)
@@ -19049,7 +19201,7 @@ function viewLoad(id) {
   if (id === "evidence") loadEvidence().catch(() => {});
   if (id === "applications") loadApplications().catch(() => {});
   if (id === "research") window.loadResearch?.().catch(() => {});
-  if (id === "journal") loadJournal().catch(() => {});
+  if (id === "journal") loadJournal(true).catch(() => {});
   if (id === "admin") loadAdmin().catch(() => {});
   if (id === "coverage") loadCoverage().catch(() => {});
   if (id === "moments") loadMoments().catch(() => {});
@@ -19103,7 +19255,8 @@ function viewLoad(id) {
   // than an empty view. Re-probed on every open, so a module that went
   // live in another tab comes up as itself.
   if (fdGet(id)) {
-    loadFrontDoor(true).then(() => {
+    // The desk opens its windows within a moment of boot's own probe.
+    loadFrontDoor(Date.now() - fdReadAt > 2000).then(() => {
       if (fdDormant(id)) fdMount(id); else fdUnmount(id);
     }).catch(() => {});
   }
@@ -22118,12 +22271,54 @@ const DESKTOP_MQ = window.matchMedia("(min-width: 1100px)");
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const isDesktop = DESKTOP_MQ.matches;
 DESKTOP_MQ.addEventListener("change", () => {
+  // An iPad never reloads for being turned: index.html holds its layout
+  if (window.VIRA_TOUCH_TABLET) return;
   // A running world can resize in place. Preserve its camera, route and
   // unsaved studio work across fullscreen and preview layout changes.
   const world = $("#lands-stage");
   if (world?.dataset.ready && world.getClientRects().length) return;
   location.reload();
 });
+
+// The iPad keeps the layout it opened in (see touch-layout in index.html).
+// This only offers the other one; nothing changes until it is pressed. The
+// offer stays while the layout on screen does not fit, and shows once, for a
+// few seconds, when the other layout would merely suit the screen better.
+const TOUCH_NARROW = 700, TOUCH_OFFER_MS = 9000;
+let touchOfferSeen = false, touchOfferFor = "", touchOfferTimer = 0;
+
+function touchLayoutOffer({ mode, held, real }) {
+  const desk = mode === "desk";
+  const suits = (real >= 1100) === desk;
+  const reason = !held ? "lost" : desk && real < TOUCH_NARROW ? "narrow"
+    : suits ? "" : "turned";
+  if (reason === touchOfferFor) return;        // same answer as last time
+  touchOfferFor = reason;
+  clearTimeout(touchOfferTimer);
+  $("#touch-layout-offer")?.remove();
+  if (!reason || (reason === "turned" && touchOfferSeen)) return;
+  if (reason === "turned") touchOfferSeen = true;
+  const bar = el("div", "touch-layout-offer");
+  bar.id = "touch-layout-offer";
+  bar.setAttribute("role", "status");
+  const other = desk ? "phone layout" : "desk";
+  bar.appendChild(el("span", "", {
+    lost: "Safari could not keep the " + (desk ? "desk" : "phone layout") + " at this size.",
+    narrow: "This window is narrow for the desk.",
+    turned: desk ? "Still showing the desk." : "There is room for the desk now.",
+  }[reason] + " Switching reloads Vira."));
+  const go = el("button", "btn small primary", "Switch to the " + other);
+  go.addEventListener("click", () => window.ViraTouchLayout.switchLayout());
+  const no = el("button", "btn small", "Not now");
+  no.addEventListener("click", () => bar.remove());
+  bar.append(go, no);
+  document.body.appendChild(bar);
+  if (reason === "turned") touchOfferTimer = setTimeout(() => bar.remove(), TOUCH_OFFER_MS);
+}
+if (window.ViraTouchLayout) {
+  window.ViraTouchLayout.watch(touchLayoutOffer);
+  window.ViraTouchLayout.built(isDesktop);
+}
 
 // ---------- applications (the job-application front door) ----------
 // Roles come from the careers-teardown corpora (fit-scored); star/comment/
@@ -24908,15 +25103,21 @@ const isSessionOverlay = (id) =>
 let zTop = 10;
 const winState = {}; // id -> { el, open }
 
+// The iPad's screen is smaller than the Mac's, so where its windows sit is its
+// own business: kept under a key that never reaches the server, starting from
+// the shared arrangement. Everyone else keeps using the shared one.
+const DESK_KEY = window.VIRA_TOUCH_TABLET ? "vira-desktop-here" : "vira-desktop";
+
 function desktopStore() {
-  const saved = lsGet("vira-desktop", {});
+  const saved = lsGet(DESK_KEY, null) || lsGet("vira-desktop", {});
   if (saved.showroom && !saved.work) saved.work = { ...saved.showroom };
   return saved;
 }
 function saveWinState(id, patch) {
   const s = desktopStore();
   s[id] = { ...(s[id] || {}), ...patch };
-  uiPush("vira-desktop", lsSet("vira-desktop", s));
+  const raw = lsSet(DESK_KEY, s);
+  if (DESK_KEY === "vira-desktop") uiPush(DESK_KEY, raw);
 }
 
 function focusWin(node) { node.style.zIndex = ++zTop; }
@@ -25361,6 +25562,8 @@ function isDesktopOpenSpace(target) {
 // form control's selected substring anyway.
 const TOUCH_SELECTION_EDITABLE =
   "input, textarea, select, [contenteditable], .ctx-menu, .ctx-pop";
+// A phone, or an iPad showing the desk; a trackpad there keeps the desk's menu.
+const touchMenus = () => !isDesktop || !!window.VIRA_TOUCH_TABLET;
 let touchSelection = null;
 let touchSelectionTimer = 0;
 
@@ -25401,7 +25604,7 @@ function selectionMenuItems(text, ctx, x, y) {
 }
 
 function showTouchSelectionMenu(target, x, y) {
-  if (isDesktop || !(target instanceof Element)
+  if (!touchMenus() || !(target instanceof Element)
       || target.closest(TOUCH_SELECTION_EDITABLE)) return false;
   const text = selectedText();
   if (!text) return false;
@@ -25495,7 +25698,8 @@ function scheduleTouchSelectionMenu(delay = 140) {
 // Track only a real primary touch. A mouse hold is not a long-press intent,
 // and a stylus retains its own platform behavior.
 document.addEventListener("pointerdown", (e) => {
-  if (isDesktop || e.pointerType !== "touch" || e.isPrimary === false) return;
+  if (isDesktop && e.pointerType !== "touch") touchSelection = null;
+  if (!touchMenus() || e.pointerType !== "touch" || e.isPrimary === false) return;
   const target = e.target instanceof Element ? e.target : null;
   if (!target || target.closest(TOUCH_SELECTION_EDITABLE)) return;
   touchSelection = {
@@ -25507,7 +25711,7 @@ document.addEventListener("pointerdown", (e) => {
 // the app's desktop contextmenu path. Waiting one beat lets its word boundary
 // and handles settle before the palette reads the range.
 document.addEventListener("selectionchange", () => {
-  if (!isDesktop && touchSelection) scheduleTouchSelectionMenu();
+  if (touchMenus() && touchSelection) scheduleTouchSelectionMenu();
 });
 
 // ==================== The module story — "What is this?" ====================
@@ -26177,10 +26381,12 @@ function bsOnScroll() {
   const line = br.top + br.height * 0.55;
   const tr = tl.getBoundingClientRect();
   const fill = tl.querySelector(".bs-spine-fill");
+  // Every rect is read before anything is written, so one scroll step
+  // measures the page once.
+  const days = [...tl.querySelectorAll(".bs-day")]
+    .map((d) => [d, d.getBoundingClientRect().top < line]);
   if (fill) fill.style.height = Math.max(0, Math.min(tr.height, line - tr.top)) + "px";
-  tl.querySelectorAll(".bs-day").forEach((d) => {
-    d.classList.toggle("lit", d.getBoundingClientRect().top < line);
-  });
+  days.forEach(([d, lit]) => d.classList.toggle("lit", lit));
 }
 
 // Hand the story off to the Reader's library view, filtered to this module's
@@ -26207,8 +26413,13 @@ function storyToLibrary(s, docs) {
 // The empty desktop has one direct gesture: a primary-button double-click
 // clears the desk through the same path as Close all modules in its context
 // menu. Window title bars keep their own double-click behavior.
+// Not for a finger on the iPad, where two quick taps are easy to make by accident.
+let lastPressTouch = false;
+if (window.VIRA_TOUCH_TABLET) document.addEventListener("pointerdown", (e) => {
+  lastPressTouch = e.pointerType === "touch";
+}, true);
 document.addEventListener("dblclick", (e) => {
-  if (e.defaultPrevented || e.button !== 0 || editing
+  if (e.defaultPrevented || e.button !== 0 || editing || lastPressTouch
       || !isDesktopOpenSpace(e.target) || e.target.closest(".ctx-menu, .ctx-pop")) return;
   e.preventDefault();
   closeCtxPops();
@@ -26524,6 +26735,57 @@ document.addEventListener("contextmenu", (e) => {
   showContextMenu(e.clientX, e.clientY, items);
 });
 
+// The iPad's right-click: hold a finger still on the desk. One listener stands
+// in for every right-click menu by sending the thing under the finger the same
+// contextmenu event a mouse would. Holding on text is Safari's own selection,
+// which has its own menu (showTouchSelectionMenu), so this waits a little
+// longer than that and gives way to it.
+const DESK_HOLD_MS = 650;
+function initDeskHold() {
+  let press = null, taken = null, swallow = false;
+  const drop = () => { clearTimeout(press?.timer); press = null; };
+  document.addEventListener("pointerdown", (e) => {
+    swallow = false; taken = null;
+    drop();
+    if (e.pointerType !== "touch" || e.isPrimary === false) return;
+    const t = e.target instanceof Element ? e.target : null;
+    // fields and links keep Safari's hold; the Launchpad's hold rearranges
+    if (!t || t.closest("input, textarea, select, [contenteditable], a[href], .lp-tile")) return;
+    press = { t, id: e.pointerId, x: e.clientX, y: e.clientY };
+    press.timer = setTimeout(() => {
+      const p = press;
+      press = null;
+      const menu = document.querySelector(".ctx-menu, .ctx-pop");
+      if (selectedText() || (menu && !menu.contains(p.t)) || !p.t.isConnected) return;
+      taken = p.id; swallow = true;
+      // whatever the press had started (a drag, a pan) ends here
+      p.t.dispatchEvent(new PointerEvent("pointercancel",
+        { bubbles: true, pointerId: p.id, pointerType: "touch" }));
+      const at = { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y };
+      if (p.t.dispatchEvent(new MouseEvent("vira-hold", at)))
+        p.t.dispatchEvent(new MouseEvent("contextmenu", at));
+    }, DESK_HOLD_MS);
+  }, true);
+  document.addEventListener("pointermove", (e) => {
+    if (taken === e.pointerId) { e.stopPropagation(); return; }
+    if (press?.id === e.pointerId
+        && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) drop();
+  }, true);
+  ["pointerup", "pointercancel"].forEach((type) =>
+    document.addEventListener(type, drop, true));
+  // only a scroll under the finger: a session following its own output
+  // scrolls all the time and says nothing about this press
+  document.addEventListener("scroll", (e) => {
+    if (press && e.target.contains(press.t)) drop();
+  }, true);
+  // the lift that ends a hold is not also a tap
+  document.addEventListener("click", (e) => {
+    if (!swallow) return;
+    swallow = false;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+}
+
 // title-bar dragging via Pointer Events + pointer capture
 function makeDraggable(node, bar, onEnd) {
   bar.style.touchAction = "none";
@@ -26559,7 +26821,7 @@ function makeDraggable(node, bar, onEnd) {
         fitAtStart = false;
       }
       const x = Math.min(Math.max(ev.clientX - ox, 100 - rect.width), innerWidth - 100);
-      const y = Math.min(Math.max(ev.clientY - oy, 44), innerHeight - 64);
+      const y = Math.min(Math.max(ev.clientY - oy, deskTop()), innerHeight - 64);
       node.style.left = x + "px";
       node.style.top = y + "px";
     };
@@ -26714,7 +26976,8 @@ function makeResizable(node, onEnd, minW = 340, minH = 240) {
         if (d.includes("n")) {
           H = Math.min(maxH, Math.max(mh, rect.height - dy));
           T = rect.bottom - H;
-          if (T < 44) { T = 44; H = rect.bottom - 44; } // keep under the menu bar
+          const top = deskTop();
+          if (T < top) { T = top; H = rect.bottom - top; } // keep under the menu bar
         }
         node.style.left = L + "px";
         node.style.top = T + "px";
@@ -26850,7 +27113,7 @@ function addZoomControls(bar, target, initial, onChange, resetOnBar = true) {
 // than saving the fitted rectangle: a second double-click returns to the
 // exact composition the owner had before, and saved layouts remain untouched.
 function forgeDesktopRect() {
-  const x = 20, y = 52;
+  const x = 20, y = deskLayoutTop();
   const bottom = 92; // leave the dock fully usable
   return {
     x, y,
@@ -26869,7 +27132,7 @@ function restoreForgeWindowFit(win, animate = true) {
   const h = Math.min(saved.h, Math.max(240, innerHeight - 40));
   setWinRect(win, {
     x: Math.min(Math.max(saved.x, 100 - w), innerWidth - 100),
-    y: Math.min(Math.max(saved.y, 44), innerHeight - 64),
+    y: Math.min(Math.max(saved.y, deskTop()), innerHeight - 64),
     w, h,
   }, animate);
 }
@@ -26905,6 +27168,42 @@ function refitDeskWindows() {
 }
 
 window.addEventListener("resize", refitDeskWindows);
+
+// Turning an iPad makes the page about 700 px shorter or taller without a
+// reload, so a window left low on the tall page would be below the short one
+// with nothing to reach it by. Put each back inside. Nothing is saved: turning
+// back returns a window to where it was put.
+function keepDeskReachable() {
+  if (editing) return;
+  if (layoutMode === "freeform") {
+    const store = desktopStore();
+    Object.entries(winState).forEach(([id, w]) => {
+      if (!w.el.classList.contains("fwin-fit"))
+        setWinRect(w.el, freeformRect(id, store[id] || {}), false);
+    });
+  }
+  document.querySelectorAll(".term-window, .panel").forEach((n) => {
+    if (n.dataset.termParked) return;              // reflowTermHomes has these
+    const x = parseFloat(n.style.left), y = parseFloat(n.style.top);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const w = parseFloat(n.style.width) || n.offsetWidth;
+    n.style.left = Math.min(Math.max(x, 100 - w), innerWidth - 100) + "px";
+    n.style.top = Math.min(Math.max(y, deskTop()), innerHeight - 64) + "px";
+  });
+}
+if (window.VIRA_TOUCH_TABLET && isDesktop) {
+  let timer = 0, wide = innerWidth;
+  window.addEventListener("resize", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      // the on-screen keyboard can shorten the page too, but never narrows it
+      const a = document.activeElement;
+      if (innerWidth === wide && a?.matches?.("input, textarea, [contenteditable]")) return;
+      wide = innerWidth;
+      keepDeskReachable();
+    }, 400);
+  });
+}
 
 // ---------- History inside every module window ----------
 // A window's History shows its module's own lane over a month and its list
@@ -27099,7 +27398,7 @@ function buildWindow(spec, st, ci) {
   win.style.width = w + "px";
   win.style.height = h + "px";
   win.style.left = Math.max(0, Math.min(x, innerWidth - 140)) + "px";
-  win.style.top = Math.max(44, Math.min(y, innerHeight - 140)) + "px";
+  win.style.top = Math.max(deskTop(), Math.min(y, innerHeight - 140)) + "px";
   return win;
 }
 
@@ -27242,6 +27541,7 @@ function closeWindow(id) {
   setTimeout(syncFindWorkspace, 0);
   setTimeout(() => { if (!st.open) st.el.style.display = "none"; }, 220);
   saveWinState(id, { open: false });
+  restFrame(id);
   dockRefresh();
 }
 
@@ -27607,6 +27907,7 @@ function ensureLaunchpadOverlay() {
     if (e.key !== "Escape") return;
     if (reorgOn) setReorg(false); else closeReorg();
   });
+  refuseScrollWhileDragging(lpOverlay);
   document.body.appendChild(lpOverlay);
   return lpOverlay;
 }
@@ -27882,6 +28183,7 @@ function buildMobileDock() {
   mdockEl.addEventListener("contextmenu", (e) => {
     e.preventDefault(); e.stopPropagation();
   });
+  refuseScrollWhileDragging(mdockEl);
   document.body.appendChild(mdockEl);
   renderMobileDock();
 }
@@ -27997,6 +28299,12 @@ function setReorg(on) {
   if (on) navigator.vibrate?.(12);
 }
 
+function refuseScrollWhileDragging(node) {
+  node.addEventListener("touchmove", (e) => {
+    if (lpDrag) e.preventDefault();
+  }, { passive: false });
+}
+
 function initReorg() {
   document.addEventListener("pointerdown", lpPointerDown);
   document.addEventListener("pointermove", lpPointerMove, { passive: false });
@@ -28006,9 +28314,9 @@ function initReorg() {
   // session lands before reorganize mode exists — so the sheet would still
   // try to scroll under the icon being carried. Refusing the touchmove is
   // what actually stops it.
-  document.addEventListener("touchmove", (e) => {
-    if (lpDrag) e.preventDefault();
-  }, { passive: false });
+  // Only where a drag can start: on the whole page it would make every scroll
+  // wait for this script. The sheet and the bar wire themselves when built.
+  if (isDesktop && lpHost()) refuseScrollWhileDragging(lpHost());
   if (!isDesktop) return;
   // The sheet gets its Done button and its ways out when it is built; the
   // desktop window is markup that already exists, so wire the same three
@@ -28315,11 +28623,10 @@ function initConstellation() {
   document.documentElement.addEventListener("pointerleave", leave);
 
   const LINK = 120, MLINK = 170;
-  let last = performance.now();
+  let last = performance.now(), drawn = -1e4;
   const step = (t) => {
     const dt = Math.min(0.05, (t - last) / 1000);
     last = t;
-    ctx.clearRect(0, 0, W, H);
     for (const p of parts) {
       const dxm = mouse.x - p.x, dym = mouse.y - p.y;
       const dm2 = dxm * dxm + dym * dym;
@@ -28335,6 +28642,13 @@ function initConstellation() {
       if (p.x < -12) p.x = W + 12; else if (p.x > W + 12) p.x = -12;
       if (p.y < -12) p.y = H + 12; else if (p.y > H + 12) p.y = -12;
     }
+    // an iPad moves them every frame but paints at most 24 times a second
+    if (window.VIRA_TOUCH_TABLET && animated && t - drawn < 1000 / 24) {
+      raf = requestAnimationFrame(step);
+      return;
+    }
+    drawn = t;
+    ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = "rgba(138,132,120,.5)";
     for (const p of parts) {
       ctx.beginPath();
@@ -29291,11 +29605,12 @@ addEventListener("hashchange", routeHash);
 // dispatched as a live agent session; readiness comes from re-probing the
 // server, never from the run claiming success.
 let fdState = null;              // {modules:[…]} — the registry + readiness
+let fdReadAt = 0;                // when the server last answered
 let fdPoll = null;               // live poll handle while a setup runs
 
 async function loadFrontDoor(force) {
   if (fdState && !force) return fdState;
-  try { fdState = await api("/api/frontdoor"); }
+  try { fdState = await api("/api/frontdoor"); fdReadAt = Date.now(); }
   catch { fdState = { modules: [] }; }
   return fdState;
 }
@@ -29611,7 +29926,7 @@ function fdWatch() {
       if (m.ready) { fdUnmount(m.id); } else { fdMount(m.id); }
     });
     if (before !== after) {
-      readerPages = null;               // the Reader re-reads its pages
+      dropReaderPages();                // the Reader re-reads its pages
       renderLaunchpad();
       (fdState?.modules || []).forEach((m) => {
         if (m.ready && !before.includes(m.id)) {
@@ -29660,12 +29975,23 @@ const READER_KIND = {
   brief: "brief", room: "reading room", walkthrough: "walkthrough",
 };
 
+// Callers share one read. Dropping the pages also drops a read already on
+// its way, so what it brings back is never taken for the new list.
+let readerPagesRead = null;
+function dropReaderPages() { readerPages = null; readerPagesRead = null; }
+
 async function fetchReaderPages() {
   if (readerPages) return readerPages;
-  const r = await fetch("/api/reading/pages");
-  if (!r.ok) throw new Error(r.status);
-  readerPages = (await r.json()).pages || [];
-  return readerPages;
+  const read = readerPagesRead ||= (async () => {
+    const r = await fetch("/api/reading/pages");
+    if (!r.ok) throw new Error(r.status);
+    return (await r.json()).pages || [];
+  })();
+  try {
+    const pages = await read;
+    if (readerPagesRead === read) readerPages = pages;
+    return pages;
+  } finally { if (readerPagesRead === read) readerPagesRead = null; }
 }
 
 function readerShow(view) {
@@ -30828,7 +31154,7 @@ function renderReaderDefs() {
         }
       }
       // A retitle must show everywhere at once — switcher, subline, list.
-      readerPages = null;
+      dropReaderPages();
       await fetchReaderPages().catch(() => {});
       renderReaderHead();
       toast("Saved — refreshes will follow these instructions");
@@ -31169,7 +31495,7 @@ function rmRender() {
 }
 
 async function loadReader(opts = {}) {
-  if (opts.force) readerPages = null;
+  if (opts.force) dropReaderPages();
   const pages = await fetchReaderPages().catch(() => []);
 
   let data;
@@ -31432,7 +31758,10 @@ const roundRect = (r) => ({ x: Math.round(r.x ?? r.left), y: Math.round(r.y ?? r
 // it would save an arrangement the owner never arranged. The inline styles are
 // written synchronously by setWinRect and by the drag/resize handlers, so they
 // are the intent. Falls back to measuring if a window has no inline geometry.
+const inlineRect = (node) =>
+  [node.style.left, node.style.top, node.style.width, node.style.height].join(" ");
 function winRect(node) {
+  if (node._lowered?.drawn === inlineRect(node)) return roundRect(node._lowered.asked);
   const n = parseFloat(node.style.left), t = parseFloat(node.style.top);
   const w = parseFloat(node.style.width), h = parseFloat(node.style.height);
   if ([n, t, w, h].every((v) => Number.isFinite(v))) return { x: n, y: t, w, h };
@@ -31953,6 +32282,12 @@ function framedWindows() {
 // left/top/width/height transition the base .fwin rule deliberately omits, so
 // dragging stays instant); reduced motion skips the animation entirely
 function setWinRect(node, r, animate) {
+  // A layout saved on the Mac can place a window under the iPad's taller top
+  // bar. Draw it lower and that much shorter; the saved rect is untouched,
+  // and winRect hands it back for as long as the window is left there.
+  const asked = r;
+  if (window.VIRA_TOUCH_TABLET && r.y < deskTop())
+    r = { ...r, y: deskTop(), h: Math.max(64, r.h - (deskTop() - r.y)) };
   if (animate && !REDUCED_MOTION) {
     node.classList.add("fwin-move");
     clearTimeout(node._moveT);
@@ -31964,6 +32299,7 @@ function setWinRect(node, r, animate) {
   node.style.height = Math.round(r.h) + "px";
   node.style.right = "auto";
   node.style.bottom = "auto";
+  node._lowered = r === asked ? null : { asked, drawn: inlineRect(node) };
 }
 
 // spread the tiles evenly around a rectangular ring, balancing the four edges
@@ -31987,7 +32323,7 @@ function distributeEdges(n, perRow, perCol) {
 // compute an edge slot for each id (clockwise: top L→R, right T→B, bottom
 // R→L, left B→T), shrinking the tile until the ring holds them all
 function computeSlots(ids) {
-  const G = 14, TOP = 52, DOCK = 92;         // gutters: below the topbar, above the dock
+  const G = 14, TOP = deskLayoutTop(), DOCK = 92;         // gutters: below the topbar, above the dock
   const L = G, Rt = innerWidth - G;
   const top = TOP, bot = innerHeight - DOCK;
   const usableW = Rt - L, usableH = bot - top;
@@ -32021,7 +32357,7 @@ function computeSlots(ids) {
 // a grown card's target: a large card near centre, cascaded by grow order so
 // several stay individually reachable; the owner can then drag it anywhere
 function stageRect(k) {
-  const G = 14, TOP = 52;
+  const G = 14, TOP = deskLayoutTop();
   const w = Math.min(760, innerWidth - 2 * G - 40);
   const h = Math.min(700, innerHeight - TOP - 60);
   const baseX = Math.round((innerWidth - w) / 2) - 140;
@@ -32133,7 +32469,7 @@ function freeformRect(id, st) {
   const x = st.x ?? defX ?? (140 + ci * 32);
   const y = st.y ?? (64 + (defX === undefined ? ci * 32 : 0));
   return { x: Math.max(0, Math.min(x, innerWidth - 140)),
-           y: Math.max(44, Math.min(y, innerHeight - 140)), w, h };
+           y: Math.max(deskTop(), Math.min(y, innerHeight - 140)), w, h };
 }
 
 // Turn the desk into a stage: `parks` is id → parked rect (omit to compute the
@@ -32691,6 +33027,7 @@ function initLayout() {
 function initDesktop() {
   document.body.classList.add("desktop");
   window.ViraBackgrounds.init({ read: lsGet, write: (key, value) => uiPush(key, lsSet(key, value)),
+    writeHere: lsSet,
     constellation: initConstellation,
     canInteract: target => !editing && isDesktopOpenSpace(target) });
   const stored = desktopStore();
@@ -32726,7 +33063,9 @@ function initDesktop() {
   buildDock();
   dockRefresh();
   buildPalette();
-  initOmniSink();   // the dictation door — see the Omni section
+  if (window.VIRA_TOUCH_TABLET) initDeskHold();
+  // On an iPad the waiting field raises the keyboard bar after every tap
+  else initOmniSink();   // the dictation door — see the Omni section
   // the person and job panels behave like windows too:
   // drag + focus-raise + edge resize + content zoom
   ["#person-panel", "#group-panel", "#email-panel", "#job-panel",
@@ -32816,12 +33155,21 @@ async function syncUiState() {
         if (server[k] != null) localStorage.setItem(k, server[k]);
         else localStorage.removeItem(k);
       });
+      if (window.VIRA_TOUCH_TABLET) localStorage.removeItem(DESK_KEY);
       localStorage.setItem("vira-instance", inst);
       return;
     }
     const up = {};
     UI_SYNC_KEYS.forEach((k) => {
       const local = localStorage.getItem(k);
+      // an iPad only reads the shared window positions (see DESK_KEY)
+      if (k === "vira-desktop" && DESK_KEY !== k) {
+        // the arrangement it already had becomes its own, once
+        if (local != null && localStorage.getItem(DESK_KEY) == null)
+          localStorage.setItem(DESK_KEY, local);
+        if (server[k] != null) localStorage.setItem(k, server[k]);
+        return;
+      }
       if (local == null && server[k] != null) localStorage.setItem(k, server[k]);
       else if (local != null && server[k] !== local) up[k] = local;
     });
@@ -32845,11 +33193,11 @@ function firstRunLanding() {
 async function boot() {
   // adopt the server-side arrangement BEFORE the desktop builds its
   // windows, so a fresh origin comes up looking like live
-  await syncUiState();
   // Readiness before the first paint: the dock and the Launchpad both ask
   // fdDormant() as they build, and a late answer would draw every module
-  // as configured and then correct itself in front of the user.
-  await loadFrontDoor(true);
+  // as configured and then correct itself in front of the user. Neither read
+  // needs the other, so both go at once.
+  await Promise.all([syncUiState(), loadFrontDoor(true)]);
   // The welcome is decided BEFORE anything paints, and awaited. It used to
   // run at the tail of boot, unawaited, so a first run drew the whole desk —
   // default windows, their empty pre-setup states, the AI-down banner — and
@@ -32905,7 +33253,7 @@ async function boot() {
   if (isDesktop && layoutMode === "stage") { applyStage(false, false); raiseGrown(); }
   firstRunLanding();
   renderPeopleSort();
-  loadBrief().catch(() => {});
+  loadBrief(true).catch(() => {});
   loadFeed().catch(() => {});
   window.ViraIntake?.load();
   loadPeople().catch(() => {});

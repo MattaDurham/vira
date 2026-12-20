@@ -164,7 +164,37 @@
   // flat. R3 is null until asked, then the renderer or false.
   let R3 = null;
 
+  // On an iPad a parked World tile is a thumbnail that the renderer would
+  // still draw at the full size of its unzoomed page, and keep orbiting. So
+  // while the tile is parked there, atlas3d.js draws only the pixels that
+  // show and leaves the camera still. Never true on a Mac or a phone.
+  let tileWin = null;
+  function parkedTouch() {
+    return !!(window.VIRA_TOUCH_TABLET
+      && tileWin?.classList.contains("fwin-locked"));
+  }
+  // The zoom control writes inline zoom, and engines disagree on whether a
+  // measured rect includes it, so read what was written.
+  function tileZoom() {
+    let z = 1;
+    for (let n = stage; n && n !== tileWin; n = n.parentElement)
+      z *= parseFloat(n.style.zoom) || 1;
+    return Math.min(1, z);
+  }
+  function watchTile() {
+    if (tileWin || !window.VIRA_TOUCH_TABLET) return;
+    tileWin = stage.closest(".fwin");
+    if (!tileWin) return;
+    let was = parkedTouch();
+    new MutationObserver(() => {
+      if (parkedTouch() === was) return;
+      was = !was;
+      if (R3) R3.resize();
+    }).observe(tileWin, { attributes: true, attributeFilter: ["class"] });
+  }
+
   async function ensure3D() {
+    watchTile();
     if (R3 !== null) return R3;
     R3 = false;
     try {
@@ -172,6 +202,7 @@
       const r = mod.create({
         stage, S,
         reducedMotion: REDUCED_MOTION,
+        parkedTouch, tileZoom,
         isShown, isEdgeShown, matchDim, tileColor, initials, firstLast,
         onHover: hitHover,
         onSelect: hitSelect,
@@ -197,12 +228,51 @@
     return R3;
   }
 
+  // An iPad gives the 3D view back once World has been out of sight for a
+  // minute: its drawing memory is what makes Safari reload the whole page. The
+  // graph, the selection, the filters and the saved camera all stay in S, so
+  // coming back redraws the same view without asking the server.
+  const REST_MS = 60000;
+  let rested = false, restT = 0;
+
+  function rest3D() {
+    clearTimeout(restT);
+    if (!window.VIRA_TOUCH_TABLET) return;
+    restT = setTimeout(() => {
+      if (S.visible || !R3) return;
+      if (S.loading) { rest3D(); return; }
+      rested = true;
+      R3.dispose();
+      R3 = null;
+      canvas.style.display = "";        // flat again until it is back
+      stage.classList.remove("atlas-3d");
+      window.__network3d = null;
+      S.imgs.clear();
+    }, REST_MS);
+  }
+
+  function revive3D() {
+    rested = false;
+    S.loading = ensure3D().then((r) => {
+      // refused for now: show it flat and ask again at the next opening
+      if (!r) { R3 = null; rested = true; resize(); draw(); return true; }
+      r.setGraph();
+      r.setRunning(!!S.visible && !document.hidden);
+      loadFaces();
+      return true;
+    }).finally(() => { S.loading = null; });
+    return S.loading;
+  }
+
   // ---------- data ----------
 
   // Library and the stage observer often arrive together. Share the load
   // and go straight to the requested slice, even on a cold vault scan.
   function atlasLoad(force) {
     if (S.loading) return S.loading;
+    const back = rested && !force && S.graph;
+    rested = false;
+    if (back) return revive3D();
     if (S.graph && !force && S.graph.generated === S.loadedGen) {
       resize(); wake(); return;
     }
@@ -3389,6 +3459,8 @@
     for (const en of entries) {
       S.visible = en.isIntersecting;
       if (S.visible) {
+        clearTimeout(restT);
+        if (rested && S.graph) { revive3D(); continue; }
         // covers entry paths that ran before this script loaded (the
         // #atlas deep link / restored window state at boot)
         if (!S.graph) atlasLoad();
@@ -3400,6 +3472,7 @@
         if (R3) R3.setRunning(false);
         S.running = false;
         cancelAnimationFrame(S.raf);
+        rest3D();
       }
     }
   });

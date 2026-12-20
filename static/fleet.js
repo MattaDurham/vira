@@ -505,7 +505,16 @@
     what.textContent = (s.summary && s.summary.detail) || s.lastText || "Finished its last request";
     agoAt(t, s.lastAt);
   }
+  // A session whose record has not moved leaves its tile alone (the ticker
+  // keeps the clocks), so a link is never swapped under a pressed pointer.
+  function moved(b, n) {
+    const sig = JSON.stringify(n);
+    if (b._drawn === sig) return false;
+    b._drawn = sig;
+    return true;
+  }
   function updateTile(b, s) {
+    if (!moved(b, s)) return;
     b.dataset.status = s.status;
     b.setAttribute("aria-label", `${s.title}, ${s.status}`);
     q1(b, "fl-st").textContent = s.status;
@@ -550,6 +559,7 @@
     return b;
   }
   function updateChip(b, n) {
+    if (!moved(b, n)) return;
     q1(b, "fl-tt").textContent = n.title;
     b.setAttribute("aria-label", `${n.title}, closed`);
     const cm = q1(b, "fl-cm");
@@ -574,6 +584,9 @@
     const t = counts(d, S);
     const items = [["working", "Working", t.working], ["needs", "Needs you", t.needs], ["jobs", "Jobs running", t.jobs],
                    ["idle", "Idle", t.idle], ["agents", "Subagents", t.agents], ["shells", "Shells", t.shells]];
+    const sig = JSON.stringify(items);
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
     box.replaceChildren(...items.map(([key, label, n]) => {
       const c = btn(`fl-count c-${key}${n ? "" : " zero"}${key === "needs" && n ? " alert" : ""}`, null,
         () => go(`list:${key}`), `Show: ${LISTS[key].title}`);
@@ -648,7 +661,7 @@
     if (!groups.size) return null;
     const wrap = S.doingWrap || (S.doingWrap = el("section", "fl-doing"));
     wrap.setAttribute("aria-label", "What the open sessions are doing");
-    wrap.replaceChildren(...DOING_ORDER.filter((k) => groups.has(k)).map((k) => {
+    const cards = DOING_ORDER.filter((k) => groups.has(k)).map((k) => {
       let card = doingCards.get(k);
       if (!card) {
         card = el("div", `fl-dcard k-${k}`);
@@ -658,6 +671,9 @@
         doingCards.set(k, card);
       }
       const ns = groups.get(k).sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+      const sig = JSON.stringify([ns.length, ns.slice(0, 3).map((n) => [n.id, n.title, pc(n.project)])]);
+      if (card._drawn === sig) return card;
+      card._drawn = sig;
       q1(card, "fl-dc").textContent = String(ns.length);
       q1(card, "fl-dnames").replaceChildren(...ns.slice(0, 3).map((n) => {
         const b = btn("fl-dn", n.title, () => go(n.id), n.title);
@@ -665,7 +681,9 @@
         return b;
       }), ...(ns.length > 3 ? [el("span", "fl-dmore", `+${ns.length - 3} more`)] : []));
       return card;
-    }));
+    });
+    // Re-attaching a card restarts its icon, so only when the kinds change.
+    if (cards.length !== wrap.children.length || cards.some((c, i) => c !== wrap.children[i])) wrap.replaceChildren(...cards);
     return wrap;
   }
 
@@ -801,8 +819,35 @@
       () => go(`proj:${p}`), "Open this project: worktrees, branches and its history"));
     return meta;
   }
+  // Everything the lanes and the questions row show outside the tiles, chips
+  // and doing cards, which update themselves in place.
+  function lanesKey(order, shown) {
+    const age = (a, b) => (a.createdAt || 0) - (b.createdAt || 0);
+    return JSON.stringify([
+      order.map(({ p, fams }) => [p, pc(p), aiProject(p), fams.map(({ f, members }) => [
+        f.id, f.kind, f.title, f.state, f.needsWork, f.branchCount, f.merged, f.deleted, f.branches,
+        f.members.length, aiFeature(f.id),
+        members.slice().sort(age).map((m) => [m.id, m.live, m.status === "Working", m.parentId, m.link])])]),
+      shown.filter((n) => realWaiting(n) || (aiSession(n.id) && aiSession(n.id).needsUser)).map((n) => [
+        n.id, n.title, n.project, pc(n.project), n.tool, n.surface, n.viraJob, n.openUrl,
+        realWaiting(n) && [n.question, n.question.at || n.lastAt], aiSession(n.id)]),
+      shown.some((n) => n.live)]);
+  }
+  function pruneNodes(idx) {
+    for (const id of [...tiles.keys()]) if (!idx.byId.has(id) || !idx.byId.get(id).live) tiles.delete(id);
+    for (const id of [...chips.keys()]) if (!idx.byId.has(id) || idx.byId.get(id).live) chips.delete(id);
+  }
   function renderLanes(box, d, idx, shown) {
     const order = laneGroups(shown, idx);
+    const key = lanesKey(order, shown);
+    if (S.lanesDrawn && S.lanesDrawn.box === box && S.lanesDrawn.key === key) {
+      shown.forEach(nodeEl);
+      doingStrip(shown);
+      pruneNodes(idx);
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => drawWires(box));
+      return;
+    }
+    S.lanesDrawn = { box, key };
     const asks = askStrip(shown);
     const doing = doingStrip(shown);
     const tops = [doing, asks].filter(Boolean);
@@ -834,8 +879,7 @@
       return lane;
     }));
     box.scrollTop = keep;
-    for (const id of [...tiles.keys()]) if (!idx.byId.has(id) || !idx.byId.get(id).live) tiles.delete(id);
-    for (const id of [...chips.keys()]) if (!idx.byId.has(id) || idx.byId.get(id).live) chips.delete(id);
+    pruneNodes(idx);
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => drawWires(box));
   }
 
@@ -850,9 +894,7 @@
     box.querySelectorAll(".fl-fam").forEach((fam) => {
       const svg = fam.querySelector("svg.fl-wires");
       if (!svg) return;
-      svg.setAttribute("width", fam.scrollWidth);
-      svg.setAttribute("height", fam.scrollHeight);
-      svg.replaceChildren();
+      const paths = [];
       fam.querySelectorAll('[data-node][data-parent]:not([data-parent=""])').forEach((child) => {
         const parent = fam.querySelector(`[data-node="${CSS.escape(child.dataset.parent)}"]`);
         if (!parent) return;
@@ -865,11 +907,22 @@
           const x1 = a.x + 12, y1 = a.y + a.h, x2 = b.x, y2 = b.y + Math.min(20, b.h / 2);
           dpath = `M${x1} ${y1} V${y2 - 6} Q${x1} ${y2} ${x1 + 6} ${y2} H${x2}`;
         }
+        paths.push([dpath, child.dataset.link === "fork"]);
+      });
+      // Nothing is written when no tile moved, so a frame costs one measure.
+      const sig = JSON.stringify([fam.clientWidth, fam.clientHeight, paths]);
+      if (svg._drawn === sig) return;
+      svg._drawn = sig;
+      svg.removeAttribute("width");
+      svg.removeAttribute("height");
+      svg.setAttribute("width", fam.scrollWidth);
+      svg.setAttribute("height", fam.scrollHeight);
+      svg.replaceChildren(...paths.map(([dpath, fork]) => {
         const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
         path.setAttribute("d", dpath);
-        if (child.dataset.link === "fork") path.setAttribute("class", "fork");
-        svg.append(path);
-      });
+        if (fork) path.setAttribute("class", "fork");
+        return path;
+      }));
     });
   }
 
@@ -1540,6 +1593,7 @@
     sheet.hidden = true;
     lanes.hidden = false;
     lanes.dataset.tab = S.tab;
+    if (S.tab !== "sessions") S.lanesDrawn = null;
     if (S.tab === "history") renderHistory(lanes);
     else if (S.tab === "calls") renderCalls(lanes);
     else renderLanes(lanes, d, idx, visibleNodes(d, idx, S, now()));

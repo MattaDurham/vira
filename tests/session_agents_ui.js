@@ -145,4 +145,65 @@ assert.equal(find(planBox, 'plan-head')[0].textContent, 'Steps · 1 of 3 done ·
 ctx.renderPlanStrip(planBox, { execution: {} });
 assert.ok(!planBox.classList.contains('on'));
 assert.equal(planBox.children.length, 0);
-console.log('Session agents UI passed');
+
+// ----- the terminal itself: a poll that brings nothing new redraws nothing -----
+class TermNode extends Element {
+  constructor(tag, cls, text) { super(tag, cls, text); this.style = {}; this.scrollTop = 0; this.scrollHeight = 500; this.clientHeight = 100; }
+  set innerHTML(v) { this.children = []; this._text = ''; }
+  appendChild(c) { c.parent = this; return super.appendChild(c); }
+  get lastElementChild() { return this.children.filter((c) => c.tag !== '#text').at(-1) || null; }
+  remove() { this.parent.children = this.parent.children.filter((c) => c !== this); }
+  closest() { return null; }
+}
+async function terminal() {
+  let job;
+  const term = vm.createContext({ console, Date, JSON, Map, Set, api: async () => JSON.parse(JSON.stringify(job)),
+    document: { createElement: (tag) => new TermNode(tag), createTextNode: (x) => new TermNode('#text', '', x) },
+    el: (tag, cls, text) => new TermNode(tag, cls, text), instanceConfig: async () => ({}), renderCCBanner() {},
+    renderFirstCmd() {}, refreshJobs: async () => {}, loadIdeas: async () => {}, renderAlerts() {}, activeTerms: {},
+    sessionModelLabel: (j) => j.model_used || 'model', providerBadge: () => ({ legend: 'Claude Code', auth: 'Max' }),
+    startPoll: () => ({ stop() {} }) });
+  vm.runInContext(section('function appendInline(', "// A subagent's line"), term);
+  vm.runInContext(section("// A subagent's line", '// Preserve the resolved version:'), term);
+  vm.runInContext(section('// ----- the agents strip', '// A resumed conversation continues in a NEW run'), term);
+  const names = ['banner', 'output', 'pending', 'composebar', 'say', 'send', 'stopBtn', 'statusbar', 'led', 'scroller', 'agents', 'plan'];
+  const make = () => { const refs = Object.fromEntries(names.map((n) => [n, new TermNode()])); return { refs, t: term.createJobTerm('j1', refs) }; };
+  const drawn = (n) => [n.tag, n.className, n._text, n.children.map(drawn)];
+  const { refs, t } = make();
+  const base = { id: 'j1', status: 'running', live: true, mode: 'manual', session_id: 'abcdef123456', model_used: 'm1',
+    output: '[you] go\n  \u250a Beta \u00b7 reading\nworking on it', agents: [{ id: 'a', label: 'Alpha', status: 'completed' }] };
+  job = { ...base };
+  await t.render();
+  const lines = refs.output.children.slice(), status = refs.statusbar.children.slice();
+  assert.equal(refs.output.lastElementChild.className, 'term-cursor');
+  await t.render();
+  assert.ok(lines.every((n, i) => n === refs.output.children[i]), 'an unchanged transcript keeps its lines');
+  assert.ok(status.every((n, i) => n === refs.statusbar.children[i]), 'and its status bar');
+  assert.equal(refs.output.children.length, lines.length, 'with one cursor');
+  // a finished turn drops the cursor without touching the lines, and a new turn brings it back
+  job = { ...base, awaiting: 'reply' };
+  await t.render();
+  assert.deepEqual(refs.output.children, lines.slice(0, -1));
+  assert.match(refs.statusbar.textContent, /complete/);
+  job = { ...base };
+  await t.render();
+  assert.equal(refs.output.lastElementChild.className, 'term-cursor');
+  assert.equal(refs.output.children[0], lines[0]);
+  // anything shown that moves is shown: the same as a terminal opened now
+  for (const change of [{ output: base.output + '\nmore' }, { output: '' }, { awaiting: 'permission' }, { awaiting: 'ask' },
+    { awaiting: 'paused' }, { model_used: 'm2' }, { mode: 'acceptEdits' }, { publish_plan: true }, { session_id: 'ffffffff1' },
+    { live: false }, { agents: [{ id: 'b', label: 'Beta', status: 'running' }] },
+    { agents: [...base.agents, { id: 'c', label: 'Gamma', status: 'completed' }] }, { status: 'done' }]) {
+    job = { ...base }; await t.render();
+    job = { ...base, ...change }; await t.render();
+    const now = make(); await now.t.render();
+    for (const n of ['output', 'statusbar']) assert.deepEqual(drawn(refs[n]), drawn(now.refs[n]), n + ' after ' + JSON.stringify(change));
+  }
+  // following a resumed run: the earlier transcript stays above the new one
+  t.carry = 'from the last run\n';
+  t.start();   // what followResume does; the ended run above had stopped it
+  job = { ...base }; await t.render();
+  assert.equal(refs.output.children[0].textContent, 'from the last run');
+}
+terminal().then(() => console.log('Session agents UI passed'),
+  (error) => { console.error(error); process.exitCode = 1; });

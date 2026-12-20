@@ -350,6 +350,86 @@ assert.ok(Date.now() - F.S.receivedAt < 1000);
 // A missing source says so in the bottom strip.
 assert.match(root.querySelector(".fl-bottom").textContent, /Codex not found on this machine/);
 
+// ---------- a frame redraws only what it changed, and nothing goes stale ----------
+// Every value in a snapshot is changed in turn; the window that was already
+// up must read exactly like one drawn from scratch.
+const fleetScript = new vm.Script(fs.readFileSync(path.join(__dirname, "..", "static", "fleet.js"), "utf8"));
+function fleetWindow() {
+  const r = new Node("div");
+  r.className = "fl-root";
+  const box = { window: { __VIRA_TEST__: true }, console, JSON, Map, Set, Math,
+    document: { ...document, getElementById: (id) => (id === "fleet-root" ? r : null) },
+    Date: class extends Date { constructor(...a) { super(...(a.length ? a : [NOW])); } static now() { return NOW; } },
+    setInterval: () => 1, setTimeout: () => 0, clearTimeout() {} };
+  vm.createContext(box);
+  fleetScript.runInContext(box);
+  const T = box.window.__VIRA_FLEET_TESTS__;
+  T.mount();
+  return { r, T };
+}
+// The one-second ticker owns the text of a running clock; its start is compared.
+const drawn = (n) => [n.tagName, n.className, n.dataset.since || n.dataset.ago ? "" : n._text, { ...n.dataset, sig: 0 }, n.attrs, n.title, n.href, n.hidden,
+  { ...n.style, setProperty: 0 }, n.children.map(drawn)];
+const full = JSON.parse(JSON.stringify(snap));
+full.sessions[0].question = null;
+full.nodes.forEach((n) => Object.assign(n, { agents: { live: [], total: 0 }, shells: [], feed: [] }));
+full.sessions[1].agents = { live: [{ what: "Check the API", startedAt: NOW - 9000 }], total: 2 };
+full.sessions[1].shells = [{ cmd: "npm run dev", startedAt: NOW - 8000 }];
+full.sessions[2].shells = [{ cmd: "tail -f log", startedAt: NOW - 8000 }];
+full.sessions[2].question = { kind: "wrap", blocked: true, ask: "Merge it?", at: null, actions: [{ label: "Merge" }] };
+full.sessions[0].git.prs = [{ n: 7, state: "OPEN", url: "https://example.com/pull/7" }];
+full.nodes[0].git.prs = [{ n: 8, state: "MERGED", url: "https://example.com/pull/8" }];
+full.nodes[1].lastAt = NOW - 3 * H;
+const readOut = { at: NOW, projects: { alpha: { status: "One feature open." } },
+  features: { w1: { status: "stalled", label: "The W feature", next: "Merge PR 4" } },
+  sessions: { v1: { needsUser: true, why: "Its tests fail" } } };
+const spots = [];
+(function walk(v, at) {
+  if (at.length) spots.push(at);
+  if (v && typeof v === "object") Object.keys(v).forEach((k) => walk(v[k], [...at, k]));
+})({ snap: full, ai: readOut }, []);
+const swap = (v) => typeof v === "boolean" ? [!v] : typeof v === "number" ? [v + 1, v - 2 * H]
+  : typeof v === "string" ? [v + "x", ...(/^(Working|Idle|Needs you)$/.test(v) ? ["Working", "Idle", "Needs you"] : [""])] : [];
+let tried = 0;
+for (const at of spots) {
+  const was = at.reduce((v, k) => v[k], { snap: full, ai: readOut });
+  for (const value of swap(was)) {
+    if (at.at(-1) === "id" || /^(totals|sources|members)$/.test(at[1])) continue;
+    const show = (w, state) => { w.T.S.ai.read = state.ai; w.T.onFrame("fleet", state.snap); };
+    const base = JSON.parse(JSON.stringify({ snap: full, ai: readOut }));
+    const changed = JSON.parse(JSON.stringify(base));
+    at.slice(0, -1).reduce((v, k) => v[k], changed)[at.at(-1)] = value;
+    const up = fleetWindow();
+    show(up, base);
+    show(up, changed);
+    // Lane colours are handed out as projects are first seen, so the scratch
+    // window sees the same snapshots and then forgets everything it drew.
+    const fresh = fleetWindow();
+    show(fresh, base);
+    fresh.T.S.lanesDrawn = null; fresh.T.S.doingWrap = null;
+    fresh.T.tiles.clear(); fresh.T.chips.clear();
+    delete fresh.r.querySelector(".fl-counts").dataset.sig;
+    show(fresh, changed);
+    assert.deepEqual(drawn(up.r), drawn(fresh.r), "stale after changing " + at.join(".") + " to " + value);
+    tried += 1;
+  }
+}
+assert.ok(tried > 300, "the sample snapshot is rich enough to mean something: " + tried);
+// The usual frame: one session moved on. Its tile updates; every other node stays.
+const keptWin = fleetWindow();
+keptWin.T.onFrame("fleet", full);
+const standing = keptWin.r.querySelector(".fl-lanes").all();
+const step = JSON.parse(JSON.stringify(full));
+step.snapshotAt += 1; step.sessions[0].lastAt += 1; step.sessions[0].turnTools = 12;
+keptWin.T.onFrame("fleet", step);
+const after = new Set(keptWin.r.querySelector(".fl-lanes").all());
+assert.ok(standing.filter((n) => !after.has(n)).length < 12, "only the moved tile is touched");
+assert.equal(keptWin.T.tiles.get("w1").querySelector(".tc").children[0].textContent, "12");
+// History borrows the lanes' place; coming back draws them again.
+keptWin.T.S.tab = "calls"; keptWin.T.render();
+keptWin.T.S.tab = "sessions"; keptWin.T.render();
+assert.ok(keptWin.r.querySelector(".fl-lane"));
+
 // The Analyze read: its status wins the feature chip, a session it flags
 // joins the needs-you row as a soft card, and the button says where it stands.
 F.S.ai.read = { at: NOW - 5 * MIN, projects: { alpha: { status: "One feature open." } },

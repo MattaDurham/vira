@@ -1136,8 +1136,18 @@
       const go = () => (i !== null ? openPage(S.data.pages.rel[i], { push: true })
         : openGroup(DR.kids[j].g));
       clearTimeout(clickT);
-      if (narrow() && i === null) clickT = setTimeout(go, TAP_DELAY_MS);
+      // On an iPad's desk a tap opens at once: holding is what breaks a box apart
+      if (narrow() && i === null && !(window.VIRA_TOUCH_TABLET && window.innerWidth >= 1100))
+        clickT = setTimeout(go, TAP_DELAY_MS);
       else go();
+    });
+    // sent by app.js when a finger is held still on the iPad's desk
+    cv.addEventListener("vira-hold", (e) => {
+      if (!S.data || animating) return;
+      const j = hitBox(e);
+      if (j === null) return;
+      e.preventDefault();
+      breakApart(DR.kids[j].g);
     });
     cv.addEventListener("dblclick", (e) => {
       e.preventDefault();

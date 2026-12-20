@@ -25,6 +25,11 @@
   let message = "", initialized = false;
   const images = new Map();
   const asset = name => name.startsWith("/") ? name : "/backgrounds/" + name;
+  // The picker's pictures are about 1 MB, so they wait until it first opens.
+  let pictures = false;
+  const picture = (img, name) => {
+    if (pictures) img.src = asset(name); else img.dataset.src = asset(name);
+  };
   function load(name) {
     if (!images.has(name)) images.set(name, new Promise((resolve, reject) => {
       const image = new Image();
@@ -47,7 +52,24 @@
       dim: typeof p.dim === "number" && Number.isFinite(p.dim)
         ? Math.max(0, Math.min(.65, p.dim)) : .2 };
   }
-  const moving = () => !prefs.paused && !reduced.matches;
+  // An iPad shares this setting with the Mac but cannot afford the 3D scenes,
+  // so it keeps their still picture until told otherwise. That choice, and a
+  // pause made on the iPad, live under a key that never leaves the iPad:
+  // "live" runs everything here, "paused" holds everything here, and empty
+  // means 3D scenes rest and the lighter ones follow the shared pause.
+  const HERE = "vira-background-here";
+  const tablet = window.VIRA_TOUCH_TABLET === true;
+  const HEAVY = new Set(["aquarium", "specimens", "koi"]);
+  let here = "";
+  const paused = () => here === "live" ? false : here === "paused" || prefs.paused;
+  const stillHere = () => tablet && HEAVY.has(prefs.scene) && here !== "live";
+  function setHere(value) { here = value; io.writeHere(HERE, here); }
+  function togglePause() {
+    if (tablet) setHere(paused() ? (prefs.paused ? "live" : "") : "paused");
+    else { prefs.paused = !prefs.paused; save(); }
+    motionChange();
+  }
+  const moving = () => !paused() && !reduced.matches;
   const pondSetting = () => PONDS.find(p => p.id === prefs.pond);
   function aquariumPoster(){
     const backdrop=prefs.habitat==="auto"?(prefs.look==="wireframe"?"midnight":"river"):prefs.habitat;
@@ -66,9 +88,11 @@
       b.setAttribute("aria-pressed", String(b.dataset.scene === prefs.scene));
     });
     const button = panel.querySelector(".background-motion");
-    button.textContent = prefs.paused ? "Resume motion" : "Pause motion";
+    button.textContent = tablet && HEAVY.has(prefs.scene)
+      ? (stillHere() ? "Run it live on this iPad" : "Keep it still on this iPad")
+      : paused() ? "Resume motion" : "Pause motion";
     button.disabled = reduced.matches || prefs.scene === "none";
-    button.setAttribute("aria-pressed", String(prefs.paused));
+    button.setAttribute("aria-pressed", String(stillHere() || paused()));
     panel.querySelector("input").disabled = !SCENES.some(s => s.id === prefs.scene);
     const fishScene=prefs.scene==="koi"||prefs.scene==="aquarium";
     panel.querySelector(".background-look-setting").hidden=!fishScene;
@@ -82,15 +106,16 @@
     panel.querySelector(".background-habitat-setting").hidden=prefs.scene!=="aquarium";
     const habitat=panel.querySelector(".background-habitat-select");
     habitat.value=prefs.habitat;habitat.disabled=!stop.habitat;
-    panel.querySelector('[data-scene="aquarium"]').querySelector("img").src=asset(aquariumPoster());
-    if(host&&prefs.scene==="aquarium")host.style.backgroundImage=`url("${asset(aquariumPoster())}")`;
+    picture(panel.querySelector('[data-scene="aquarium"]').querySelector("img"),aquariumPoster());
+    if(host&&prefs.scene==="aquarium"&&!stop.covering?.())host.style.backgroundImage=`url("${asset(aquariumPoster())}")`;
     const explore=panel.querySelector(".background-explore");explore.hidden=!fishScene&&prefs.scene!=="specimens";
     explore.textContent=prefs.scene==="specimens"?"Open full screen":prefs.scene==="aquarium"?"Open aquarium study":"Look around";
     explore.disabled=!stop.explore;
-    panel.querySelector('[data-scene="koi"]').querySelector("img").src = asset("open-water-thumbnail.svg");
+    picture(panel.querySelector('[data-scene="koi"]').querySelector("img"), "open-water-thumbnail.svg");
     panel.querySelector(".background-status").textContent = message ||
       (reduced.matches ? "Still scene: your system prefers reduced motion."
-        : prefs.paused ? "Motion paused. Your choice is saved."
+        : stillHere() ? "Still on this iPad, so the desk stays quick. Your other screens are unchanged."
+        : paused() ? "Motion paused. Your choice is saved."
         : prefs.scene === "specimens" ? "Click a koi to follow it. Click again to return. Right-click for sliders or press H in full screen."
         : prefs.scene === "aquarium" ? "Move over the open desktop to draw koi closer. Click to tap the glass."
         : prefs.scene === "koi" ? "Move over open water to draw koi closer. Click to make ripples."
@@ -120,6 +145,7 @@
     node.style.backgroundImage = `url("${asset(scene.id==="aquarium"?aquariumPoster():scene.image)}")`;
     document.body.prepend(node);
     host = node;
+    if (stillHere()) { status(); return; }
     message = "Loading " + scene.name.toLowerCase() + "...";
     status();
     try {
@@ -144,7 +170,7 @@
           const module=await factory();if(token!==generation)return;
           engine=module?.create({node,loaded,canInteract:io.canInteract,
             onMessage:value=>{if(token===generation){message=value;status();}},onLook:setLook,look:prefs.look,
-            onPause:()=>{prefs.paused=!prefs.paused;save();motionChange();}});
+            onPause:()=>{if(tablet){setHere(here==="live"?"paused":"live");motionChange();}else togglePause();}});
         }catch(error){console.warn("3D pond unavailable:",error.message);}
         if(token!==generation){engine?.();return;}
         stop=engine || animate(node,scene.id,loaded);
@@ -683,7 +709,7 @@
     for (const s of SCENES) {
       const b = document.createElement("button");
       b.className = "background-choice"; b.dataset.scene = s.id;
-      const img = document.createElement("img"); img.src = asset(s.image); img.alt = "";
+      const img = document.createElement("img"); picture(img, s.image); img.alt = "";
       img.loading = "lazy"; img.decoding = "async";
       const title = document.createElement("strong"); title.textContent = s.name;
       const detail = document.createElement("span"); detail.textContent = s.detail;
@@ -697,7 +723,8 @@
       panel.querySelector(".background-simple").appendChild(b);
     }
     panel.querySelector(".background-motion").addEventListener("click", () => {
-      prefs.paused = !prefs.paused; save(); motionChange();
+      if (tablet && HEAVY.has(prefs.scene)) { setHere(stillHere() ? "live" : ""); apply(); }
+      else togglePause();
     });
     panel.querySelector(".background-explore").addEventListener("click",()=>{panel.hidden=true;trigger.setAttribute("aria-expanded","false");stop.explore?.();});
     panel.querySelector(".background-habitat-select").addEventListener("change",e=>{
@@ -729,6 +756,10 @@
       panel.style.maxHeight = (vh - top - 18) + "px";   // scrolls inside, never off-screen
     }
     function show() {
+      if (!pictures) {
+        pictures = true;
+        panel.querySelectorAll("img").forEach(img => { img.src = img.dataset.src; });
+      }
       panel.hidden = false; trigger.setAttribute("aria-expanded", "true"); place();
       status(); panel.querySelector(`[data-scene="${prefs.scene}"]`).focus();
     }
@@ -756,6 +787,7 @@
     init(options) {
       if (initialized) return;
       initialized = true; io = options; prefs = normalize(io.read(KEY, {}));
+      if (tablet) here = io.read(HERE, "");
       picker(); apply();
       reduced.addEventListener("change", motionChange);
     },

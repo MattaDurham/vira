@@ -92,7 +92,7 @@ from . import (
                skins,
                subs_visuals, worldgraph, worldsubsets, lands,
                subscriptions, suggest, threadread, triage, uistate, update, vault,
-               doctags, walkthroughs,
+               doctags, walkthroughs, webcache,
                whatsapp, workers,
 )
 
@@ -135,6 +135,8 @@ workresults.receipt_provider = _work_filing_receipts
 # run week-old app.js and silently skip new behavior (bit us twice
 # 2026-07-16: the live layout seeding, and the :8379 instance clobber).
 # no-cache = revalidate every load; StaticFiles' ETag makes that a 304.
+# Only an answer proven to be the version its address names says otherwise
+# (server/webcache.py), and setdefault leaves that alone.
 #
 # The icon types are on the list for the same reason, learned the hard way
 # 2026-07-22: a phone was wearing a months-old favicon as its home-screen
@@ -278,7 +280,8 @@ def _start_account_workers():
 def api_people(q: str | None = None, limit: int = 60, sort: str = "recent"):
     people = crm.search_people(q, limit, sort)
     for p in people:
-        p["has_photo"] = photos.photo_path(p["id"]) is not None
+        p["photo_v"] = photos.version(p["id"])
+        p["has_photo"] = bool(p["photo_v"])
     return {"people": people}
 
 
@@ -287,7 +290,8 @@ def api_person(pid: str):
     detail = crm.get_person(pid)
     if not detail:
         raise HTTPException(404, "unknown person")
-    detail["has_photo"] = photos.photo_path(pid) is not None
+    detail["photo_v"] = photos.version(pid)
+    detail["has_photo"] = bool(detail["photo_v"])
     # the contact card rides the first load — the profile's top pane must
     # never paint a derived name and then flicker to the owner's own
     detail["card"] = contactcard.compose(pid, detail)
@@ -1705,15 +1709,21 @@ def api_subs_evidence(mid: str):
 
 
 @app.get("/api/photo/{pid}")
-def api_photo(pid: str, s: int | None = None):
-    """A contact photo; `s` is the size in pixels the caller draws it at."""
+def api_photo(pid: str, request: Request, s: int | None = None, v: str = ""):
+    """A contact photo; `s` is the size in pixels the caller draws it at and
+    `v` the photo_v its list gave. Kept by the browser only when v is still
+    this photo's version before and after the read; otherwise checked on
+    every load, so a refreshed photo is never pinned stale."""
+    asked = bool(v) and v == photos.version(pid)
     p = photos.photo_path(pid, small=bool(s and s <= photos.SMALL_PX))
     if not p:
         raise HTTPException(404, "no photo")
-    # no-cache = revalidate each time (cheap local 304s), so a refreshed
-    # contact photo isn't pinned stale by the browser cache
-    return FileResponse(p, media_type="image/jpeg",
-                        headers={"cache-control": "no-cache"})
+    try:
+        body = p.read_bytes()
+    except OSError:
+        raise HTTPException(404, "no photo")
+    return webcache.answer(request, body, "image/jpeg", scope="private",
+                           current=asked and v == photos.version(pid))
 
 
 # ---------- shared media (links / photos / documents, like the Messages
@@ -2103,7 +2113,8 @@ def api_feed(limit: int = 50):
                 "whatsapp": whatsapp_watcher.status}
     items = watcher.snapshot(limit)
     for it in items:  # photo cache builds in the background; check at read time
-        it["has_photo"] = bool(it["person_id"] and photos.photo_path(it["person_id"]))
+        it["photo_v"] = photos.version(it["person_id"]) if it["person_id"] else ""
+        it["has_photo"] = bool(it["photo_v"])
     feedstate.annotate(items)
     return {"items": items, "watcher_ok": getattr(watcher, "ok", False),
             "mail": mail_watcher.status,
@@ -6365,4 +6376,9 @@ if _wt_root:
     app.mount("/walkthroughs", StaticFiles(directory=_wt_root, html=True),
               name="walkthroughs")
 
-app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
+# The page carries each script's and stylesheet's version in its address, so
+# a browser keeps what has not changed (server/webcache.py).
+app.mount("/", webcache.AppFiles(
+    directory=ROOT / "static", html=True,
+    served={"/style.css": skins.served_style, "/skin-active.css": skins.served_glass},
+), name="static")

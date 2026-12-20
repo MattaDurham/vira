@@ -52,6 +52,8 @@ const context = vm.createContext({
   sessionQualityNote: () => '', projectPathsCache: {}, ideasCache: [],
   runsState: { session: [] },
   renderIdeas() { banners.push(context.ideaSessionBanner({ id: 'idea_1' })?.dataset.phase || null); },
+  projectsCache: [], IDEA_AXES: [], ideaTagFilter: [], ideaTagList: () => [], fmtTime: () => '',
+  ideaRow: () => { context.renderIdeas(); return new Element(); },
   bindSheet: () => ({ open() {}, close() {} }),
   reviewSessionLaunch: async () => {
     throw new Error('the review sheet must not open for a dispatch its own surface reviewed');
@@ -129,8 +131,16 @@ const settings = (perm) => ({ cwd: '~/workspace/vira', model: '', provider: null
   // retires once the job is listed.
   c.runsState.session = [{ id: 'job-1234abcd', idea_id: 'idea_1', status: 'running',
                            awaiting: 'permission', started: Date.now() / 1000 }];
+  // Only the idea's own row is redrawn, in place.
+  c.ideasCache = [{ id: 'idea_1' }, { id: 'idea_2' }];
+  const drawnRow = (row, id) => Object.assign(row, { dataset: { ideaId: id },
+    replaceWith(n) { rows[rows.indexOf(this)] = drawnRow(n, id); } });
+  const rows = c.ideasCache.map((i) => drawnRow(Object.assign(new Element(), { _banner: '' }), i.id));
+  $('#ideas-list').querySelectorAll = () => rows.slice();
+  const other = rows[1];
   banners = [];
   c.syncIdeaLive();
+  assert.equal(rows[1], other);
   assert.deepEqual(banners, ['waiting']);
   assert.equal(vm.runInContext("ideaLaunching.has('idea_1')", context), false);
   c.syncIdeaLive();

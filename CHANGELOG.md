@@ -20,6 +20,22 @@ Since 2026-08-27 every branch lands through a [pull request](https://github.com/
 - The assistant status, the Reader's capture feed and the Fleet repository
   frame leave out fields no screen reads, and list avatars load a 256 px
   copy of the contact photo.
+- Reloading asks far less: scripts, stylesheets and contact photos carry a
+  version in their address (`server/webcache.py`) and the browser keeps each
+  one until it changes. The background picker loads its pictures when it is
+  first opened, and startup reads that overlap share one request.
+- Attention, Fleet, History, Ideas, Forge and session terminals redraw only
+  what changed, so text selections, half-typed edits and scroll position
+  survive updates. History no longer downloads the full automation grid
+  unless it is open.
+- On an iPad the desk is light: a still picture in place of the 3D
+  backgrounds (Run it live on this iPad, in the background picker, brings
+  them back there only), no window blurs, and World's small tile drawn at
+  the size it shows. Macs and phones are unchanged.
+- On an iPad, turning the screen no longer reloads Vira, windows stay where
+  they were put without moving the Mac's, holding a finger opens the
+  right-click menus, boards and window edges drag by touch, and closed
+  windows give their memory back.
 
 - Vault search (Find, the chat's vault tools) answers in well under a
   second across several vaults instead of timing out. Each vault gets a

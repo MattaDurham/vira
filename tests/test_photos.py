@@ -48,6 +48,18 @@ class SmallPhotoTests(unittest.TestCase):
         os.utime(self.full, (stat.st_atime, stat.st_mtime + 60))
         self.assertEqual(photos.photo_path("p_test", small=True), self.full)
 
+    def test_the_version_moves_when_the_avatar_copy_is_ready(self):
+        # or a browser that asked early keeps the full photo for a year
+        before = photos.version("p_test")
+        photos._write_small(self.full)
+        os.utime(self.small, ns=(self.small.stat().st_atime_ns, self.full.stat().st_mtime_ns + 10**9))
+        ready = photos.version("p_test")
+        self.assertNotEqual(before, ready)
+        self.assertEqual(ready, photos.version("p_test"))
+        stat = self.small.stat()
+        os.utime(self.full, (stat.st_atime, stat.st_mtime + 60))
+        self.assertNotIn(photos.version("p_test"), (before, ready), "a new photo is a new version")
+
     def test_a_failed_or_needless_resize_leaves_the_full_photo(self):
         self.fails = True
         photos._write_small(self.full)
