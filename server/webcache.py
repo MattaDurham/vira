@@ -21,9 +21,9 @@ import hashlib
 import re
 from pathlib import Path
 
-from starlette.requests import Request
-from starlette.responses import Response
-from starlette.staticfiles import StaticFiles
+from fastapi import Request
+from fastapi.responses import Response
+from fastapi.staticfiles import StaticFiles
 
 KEEP = "max-age=31536000, immutable"
 CHECK = "no-cache"                        # ask every time; an ETag makes that a 304
