@@ -30767,11 +30767,8 @@ function renderReaderDocs(opts = {}) {
   rdrAskText();
 
   if (!inSection.length) {
-    list.appendChild(el("div", "empty left", section === "saved"
-      ? "Nothing saved yet. What the capture routines bring in shows here the moment it is saved."
-      : section === "dossiers"
-        ? "No dossiers or plans yet. They show here as they are written."
-        : "No retros yet. Scan looks for them."));
+    list.appendChild(el("div", "empty left",
+      RDR.emptyText(section, readerSavedState())));
     restoreFocus();
     return;
   }
@@ -30983,8 +30980,10 @@ function renderReaderHead() {
     b.setAttribute("aria-selected", on ? "true" : "false");
     b.title = s.blurb;
     b.appendChild(el("span", "rdr-section-t", s.label));
+    // Saved has no count until its items are in: 0 would read as "none".
     b.appendChild(el("span", "rdr-section-n",
-      rdrCount(all.filter((it) => RDR.sectionOf(it) === s.id).length)));
+      s.id === "saved" && readerSavedState() !== "ready" ? ""
+        : rdrCount(all.filter((it) => RDR.sectionOf(it) === s.id).length)));
     b.addEventListener("click", () => rdrSetSection(s.id));
     tabs.appendChild(b);
   });
@@ -31237,6 +31236,15 @@ let readerOrigins = [];      // where the shown captures are from, in order
 const READER_DEFAULT_SOURCES = ["youtube", "x", "voice-memo", "plaud", "notes",
   "chrome-reading"];
 let readerInflowKey = null;  // which source set readerInflow holds
+let readerInflowFailed = false;  // the last read of the captures failed
+
+// Where the Saved section's items stand: "loading" until the first read
+// answers, "failed" when the last read could not be made and nothing from
+// an earlier one is held, else "ready".
+function readerSavedState() {
+  if (readerInflowKey !== null) return "ready";
+  return readerInflowFailed ? "failed" : "loading";
+}
 
 function readerCaptureRow(c) {
   const im = (c.images || [])[0];
@@ -31301,9 +31309,12 @@ async function loadReaderInflow(force) {
     readerOrigins = feed.origins || [];
     readerInflow = (feed.items || []).map(readerCaptureRow);
     readerInflowKey = key;
+    readerInflowFailed = false;
   } catch {
     // The documents stay usable when the vault cannot be read.
     readerInflow = [];
+    readerInflowKey = null;
+    readerInflowFailed = true;
   }
   return true;
 }
