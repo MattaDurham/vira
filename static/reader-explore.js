@@ -44,8 +44,14 @@
 
   // ---------- the wall ----------
 
+  // What a row is: a capture by where it is from (readerKindKey in app.js).
+  function rxKind(it) {
+    const key = typeof readerKindKey === "function" ? readerKindKey(it) : it.kind;
+    return READER_KIND[key] || READER_KIND[it.kind] || it.kind || "document";
+  }
+
   function rxFilterKey() {
-    return JSON.stringify([rdocQ, [...rdocTags].sort(), [...rdocKinds].sort()]);
+    return rdrFilterKey();
   }
 
   // One stream, strict newest first, every kind mixed: the groups only
@@ -489,8 +495,10 @@
     if (tagged) {
       rail.appendChild(rxAct("Similar", '<circle cx="11" cy="11" r="6"/>'
         + '<path d="M20 20l-4.5-4.5"/>', () => {
-        rdocTags = new Set([topic]);
-        lsSet("vira-rdoc-tags", [...rdocTags]);
+        // The Reader's search box reads a row's topics, so the topic is
+        // the filter.
+        rdocQ = '"' + topic + '"';
+        lsSet("vira-rdoc-q", rdocQ);
         exitFocus(st.node);
         renderReaderDocs();
       }));
@@ -584,7 +592,7 @@
   // with its title and a way in.
   function rxPaper(it) {
     const p = el("div", "rx-paper solo rx-tone" + rxTone(it));
-    p.appendChild(el("div", "rx-kick", READER_KIND[it.kind] || it.kind || "document"));
+    p.appendChild(el("div", "rx-kick", rxKind(it)));
     p.appendChild(el("div", "rx-ttl big", rxTitle(it)));
     const b = el("button", "rx-openbig", it.missing ? "No longer where it was saved"
       : "Open the document");
@@ -643,7 +651,7 @@
       const page = el("div", "rx-page");
       if (k === 0) {
         page.appendChild(el("div", "rx-kick dark",
-          (READER_KIND[it.kind] || it.kind || "document")
+          rxKind(it)
           + (rxShortDate(it) ? " · " + rxShortDate(it) : "")));
         // The note's own H1 usually repeats its title; one is enough.
         const h1 = body.querySelector("h1");

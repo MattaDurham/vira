@@ -8,8 +8,13 @@ The Reader's queue is a registry of pointers to documents living
 elsewhere: audit dossiers, plan-mode output, session retros, reading-room
 pages. Reading rooms are researched consumption queues - every worthwhile
 talk, paper and video on a subject - and since 2026-08-05 every item's
-material lands in the vault in full, never as a pointer note. The nightly
-ingest is browsable as one shelf.
+material lands in the vault in full, never as a pointer note.
+
+Since 2026-12-20 the Reader window has three sections: Saved (what the
+capture routines brought in), Dossiers (what was written for the owner:
+dossiers, deep dives, plans, one row each with its copies folded in) and
+Work log (week and day rollups, with each day's session retros under
+them). Each section has its own filter chips and columns that sort.
 
 ## Where to go next
 
@@ -19,7 +24,7 @@ Pick the submodule below and open its README; each lists every file it owns, wha
 
 ### Submodules
 
-- [Queue](queue/README.md) - The Reader's documents list, room page listing, and saved plans. (16 files)
+- [Queue](queue/README.md) - The Reader's three sections (Saved, Dossiers, Work log): its documents list, filters and sorting, subjects, text search, room page listing, and saved plans. (25 files)
 - [Rooms](rooms/README.md) - Reading rooms, full ingest into the vault, and the nightly inflow shelf. (12 files)
 - [Chrome reading list](chrome/README.md) - The Chrome extension that sends Chrome reading list pages to Vira, and the filer that saves them into a vault. (12 files)
 
@@ -33,6 +38,6 @@ Pick the submodule below and open its README; each lists every file it owns, wha
 
 Window: `reader` (ids from `WINDOWS` in `static/app.js`).
 
-40 tracked files across 3 submodules. `python -m server.moduletree brief reader` prints every submodule's page in one go.
+49 tracked files across 3 submodules. `python -m server.moduletree brief reader` prints every submodule's page in one go.
 
 <!-- moduletree:end -->

@@ -45,6 +45,7 @@ change the public product.
 |---|---|---|
 | Searchable Markdown or research | The configured `vault_root` in the appropriate vault folder | Find indexes it on the normal vault scan |
 | A self-contained HTML dossier | `python -m server.sitedocs add "<title>" <directory>` | The command copies it into git-ignored `static/docs/`, records it, and registers it with Reader |
+| A rebuilt copy of a dossier already saved | `python -m server.sitedocs refresh <slug> [<directory>]` | The command copies the new page over the saved one and records the time, which Reader shows as Updated |
 | Documents that should remain in an existing external folder | A configured `reader_sources` folder | Reader keeps a soft pointer to the source file |
 | Generated indexes, queues, thumbnails, and application state | `data/` | Vira owns and regenerates these; they are never the canonical document |
 

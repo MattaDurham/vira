@@ -31,14 +31,29 @@ class ShelvesContract(unittest.TestCase):
         self.assertIn('const VIEW = "shelves"', JS)
 
     def test_app_js_turns_registered_views_into_buttons_and_renderers(self):
-        self.assertIn('...Object.entries(window.RDOC_VIEWS || {})', APP)
-        self.assertIn("(window.RDOC_VIEWS || {})[rdocView]", APP)
+        self.assertIn("window.RDOC_VIEWS[v].label", APP)
+        self.assertIn("window.RDOC_VIEWS[view].render(list, groups)", APP)
 
     def test_the_choice_lives_in_the_readers_own_setting(self):
-        # The view button saves rdocView under vira-reader-view; Shelves keeps
-        # no setting of its own for which view is showing.
+        # The view button saves the choice per section under
+        # vira-reader-views; Shelves keeps no setting of its own for which
+        # view is showing.
         self.assertIsNone(re.search(r"ls(Get|Set)\(\s*\"vira-reader-view", JS))
-        self.assertIn('lsSet("vira-reader-view", v)', APP)
+        self.assertIn('lsSet("vira-reader-views", rdrViews)', APP)
+
+    def test_a_row_with_no_picture_is_never_a_calendar_page(self):
+        # The owner's words for the old face: "placeholder calendar reminder
+        # things". The Reader hands this view rows that have a picture; a
+        # picture that fails to load shows the title.
+        self.assertNotIn("shv-tday", JS)
+        self.assertNotIn("shv-tday", CSS)
+        self.assertNotIn("getDate()", JS)
+        self.assertIn('el("span", "shv-ttitle"', JS)
+
+    def test_the_readers_chip_row_is_the_one_set_of_filters(self):
+        for gone in ("rdocTags", "rdocKinds", "readerShowPicker",
+                     "rdocTagPicker", "shv-filters"):
+            self.assertIsNone(re.search(r"\b" + gone + r"\b", JS), gone)
 
     def test_loaded_after_app_js(self):
         app = HTML.index('<script src="/app.js"></script>')

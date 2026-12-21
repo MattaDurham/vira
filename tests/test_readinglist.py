@@ -694,3 +694,149 @@ class ConnectedFolderTests(Base):
         readinglist.backfill()
         rows = [r for r in readinglist.library() if r["locator_kind"] == "file"]
         self.assertEqual([r["title"] for r in rows], ["Good"])
+
+class SectionTests(Base):
+    """Each row says which of the Reader's sections it belongs to."""
+
+    def test_written_documents_and_the_log_are_two_sections(self):
+        for kind in ("dossier", "plan", "walkthrough", "retro", "brief"):
+            readinglist.register(kind + " one", kind, "/x/" + kind)
+        got = {r["kind"]: r["section"] for r in readinglist.library()}
+        self.assertEqual(got, {"dossier": "dossiers", "plan": "dossiers",
+                               "walkthrough": "dossiers", "retro": "worklog",
+                               "brief": "worklog"})
+
+
+class EditionTests(Base):
+    """A copy of a dossier attaches to the dossier; it is not its own row."""
+
+    def add(self, title, locator=None, kind="dossier"):
+        return readinglist.register(
+            title, kind, locator or "/docs/" + readinglist.slugify(title))
+
+    def titles(self):
+        return [r["title"] for r in readinglist.library()]
+
+    def test_the_title_says_what_is_a_copy(self):
+        self.assertEqual(readinglist.edition_of("Markdown edition: Deck"),
+                         (False, "markdown", "Deck"))
+        self.assertEqual(
+            readinglist.edition_of("Previous HTML edition \u00b7 Deck"),
+            (True, "html", "Deck"))
+        self.assertEqual(
+            readinglist.edition_of("Markdown reading edition: Deck"),
+            (False, "markdown reading", "Deck"))
+        self.assertEqual(
+            readinglist.edition_of("Deck - Markdown edition - 2026-09-21"),
+            (False, "markdown", "Deck"))
+        self.assertEqual(
+            readinglist.edition_of("Deck - review Markdown edition"),
+            (False, "markdown", "Deck - review"))
+        self.assertIsNone(readinglist.edition_of("Deck"))
+        self.assertIsNone(readinglist.edition_of("A limited edition print"))
+
+    def test_a_copy_folds_into_the_dossier_it_copies(self):
+        self.add("Deck Plan")
+        self.add("Markdown edition: Deck Plan")
+        rows = readinglist.library()
+        self.assertEqual([r["title"] for r in rows], ["Deck Plan"])
+        self.assertEqual([v["label"] for v in rows[0]["versions"]],
+                         ["Markdown"])
+        self.assertNotIn("converted", rows[0])
+
+    def test_punctuation_and_case_do_not_keep_a_copy_apart(self):
+        self.add("Deck plan: phase 2")
+        self.add("HTML edition \u00b7 Deck Plan - Phase 2")
+        self.assertEqual(self.titles(), ["Deck plan: phase 2"])
+
+    def test_copies_with_no_dossier_fold_into_the_best_copy(self):
+        self.add("Previous Markdown edition: Lint session")
+        self.add("Markdown edition: Lint session")
+        self.add("Previous HTML edition: Lint session")
+        self.add("HTML edition: Lint session", "/docs/lint-current")
+        rows = readinglist.library()
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row["title"], "Lint session")
+        self.assertEqual(row["locator"], "/docs/lint-current")
+        self.assertTrue(row["converted"])
+        self.assertEqual([v["label"] for v in row["versions"]],
+                         ["Markdown", "Earlier version, HTML page",
+                          "Earlier version, Markdown"])
+
+    def test_a_version_carries_what_is_needed_to_open_it(self):
+        self.add("Deck Plan")
+        copy = self.add("Markdown edition: Deck Plan", "/docs/deck-md")
+        v = readinglist.library()[0]["versions"][0]
+        self.assertEqual((v["id"], v["locator"], v["locator_kind"]),
+                         (copy["id"], "/docs/deck-md", "url"))
+        self.assertIn("missing", v)
+
+    def test_a_dossier_with_no_copy_has_no_versions(self):
+        self.add("Deck Plan")
+        self.assertNotIn("versions", readinglist.library()[0])
+
+    def test_only_dossiers_fold(self):
+        self.add("Markdown edition: Notes", kind="retro")
+        self.add("Notes", "/x/notes", kind="retro")
+        self.assertEqual(len(readinglist.library()), 2)
+
+    def test_folding_removes_nothing_from_the_registry(self):
+        self.add("Deck Plan")
+        self.add("Markdown edition: Deck Plan")
+        self.assertEqual(readinglist.counts()["total"], 2)
+        self.assertEqual(len(json.loads(
+            self.store.read_text(encoding="utf-8"))["items"]), 2)
+
+
+class DossierDetailTests(Base):
+    """The documents record's summary and Updated time ride each row."""
+
+    def setUp(self):
+        super().setUp()
+        from server import sitedocs
+        self.sitedocs = sitedocs
+        p = mock.patch.object(sitedocs, "DOCS_DIR", self.docs)
+        p.start()
+        self.addCleanup(p.stop)
+        src = Path(self.tmp.name) / "src"
+        src.mkdir()
+        (src / "index.html").write_text(
+            "<html><head><title>T</title></head><body>b</body></html>",
+            encoding="utf-8")
+        self.src = src
+
+    def test_summary_updated_project_and_artifact_are_joined(self):
+        out = self.sitedocs.add_dossier(
+            "Deck Plan", self.src, summary="One sentence.",
+            created="2026-01-05", session="sess-a", project="Deck",
+            artifact="https://example.org/artifact/abc")
+        row = next(r for r in readinglist.library()
+                   if r["locator"] == out["locator"])
+        self.assertEqual(row["summary"], "One sentence.")
+        self.assertEqual(row["project"], "Deck")
+        self.assertEqual(row["artifact"], "https://example.org/artifact/abc")
+        self.assertEqual(row["sessions"], ["sess-a"])
+        self.assertTrue(row["updated"])
+
+    def test_a_rebuild_shows_at_once_with_no_scan(self):
+        out = self.sitedocs.add_dossier("Deck Plan", self.src)
+        with mock.patch.object(self.sitedocs, "_now_iso",
+                               return_value="2026-02-01T09:00:00-05:00"):
+            self.sitedocs.refresh_dossier(out["slug"])
+        row = next(r for r in readinglist.library()
+                   if r["locator"] == out["locator"])
+        self.assertEqual(row["updated"], "2026-02-01T09:00:00-05:00")
+
+    def test_a_row_the_record_does_not_know_is_left_alone(self):
+        readinglist.register("Loose", "dossier", "/explainer/loose/")
+        row = readinglist.library()[0]
+        for name in ("summary", "updated", "project", "artifact", "sessions"):
+            self.assertNotIn(name, row)
+
+    def test_the_details_are_never_written_into_the_registry(self):
+        self.sitedocs.add_dossier("Deck Plan", self.src, summary="S.")
+        readinglist.library()
+        stored = json.loads(self.store.read_text(encoding="utf-8"))["items"]
+        self.assertTrue(all("summary" not in i and "updated" not in i
+                            for i in stored))

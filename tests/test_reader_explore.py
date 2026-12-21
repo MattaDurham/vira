@@ -55,11 +55,16 @@ class ExploreIsWired(unittest.TestCase):
         self.assertIn('<link rel="stylesheet" href="/reader-explore.css">', INDEX)
 
     def test_the_switch_and_the_render_read_the_registry(self):
-        self.assertIn('[...Object.entries(window.RDOC_VIEWS || {}).map(([v, x]) => '
-                      '[v, x.label]), ["list", "List"]]', APP)
-        self.assertIn("window.RDOC_VIEWS[rdocView].render(list, groups)", APP)
-        # Same saved setting as Shelves and List.
-        self.assertIn('lsSet("vira-reader-view", v)', APP)
+        # The switch offers a registered view by its own label, and the list
+        # hands it the groups; the choice is kept per section with Shelves'
+        # and List's.
+        self.assertIn("window.RDOC_VIEWS[v].label", APP)
+        self.assertIn("window.RDOC_VIEWS[view].render(list, groups)", APP)
+        self.assertIn('lsSet("vira-reader-views", rdrViews)', APP)
+
+    def test_its_scroll_position_is_keyed_on_the_readers_filters(self):
+        self.assertIn("return rdrFilterKey();", JS)
+        self.assertIn("function rdrFilterKey()", APP)
 
     def test_it_uses_the_grids_list_and_the_readers_open_path(self):
         for name in ("rdocSortNew", "openReaderItem", "enterFocus"):

@@ -17,3 +17,9 @@
 /static/vendor/GLTFLoader.js text eol=lf
 /static/vendor/BufferGeometryUtils.js text eol=lf
 /static/vendor/rapier.mjs text eol=lf
+
+# Tests cut functions out of app.js by matching "\n}\n". The file kept LF on
+# Windows only because one NUL byte in it made git treat it as binary; a
+# rewrite that dropped the byte turned the whole file CRLF there and failed
+# two unrelated tests (2026-12-20). Say it outright.
+/static/app.js text eol=lf

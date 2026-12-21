@@ -373,25 +373,57 @@ def sweep() -> dict:
     return {"manifest_plans": len(rows), "new_in_registry": new, **stats}
 
 
-def add_dossier(title: str, source: Path | str, *, summary: str = "",
-                 created: str | None = None) -> dict:
-    """Copy a portable dossier into Vira Documents and register it.
+def _now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
-    The source must contain ``index.html``. Symlinks are refused so the copied
-    document remains a self-contained reviewed bundle. A title collision gets
-    a numbered slug instead of overwriting an existing document.
-    """
-    from .blog import slugify
 
-    clean_title = (title or "").strip()
-    if not clean_title:
-        raise ValueError("title required")
+def _checked_source(source: Path | str) -> Path:
+    """A dossier folder fit to copy: it holds index.html and no symlink."""
     src = Path(source).expanduser().resolve()
     if not src.is_dir() or not (src / "index.html").is_file():
         raise ValueError("dossier source must be a directory with index.html")
     for p in src.rglob("*"):
         if p.is_symlink():
             raise ValueError(f"dossier source contains symlink: {p}")
+    return src
+
+
+def _clean_session(session: str) -> str:
+    """A session id as recorded on a dossier: letters, digits, `-` and `_`
+    only. The registry is served, so nothing else goes in."""
+    s = (session or "").strip()
+    return s if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", s) else ""
+
+
+def _clean_project(name: str) -> str:
+    """A short project name, on one line."""
+    return " ".join(str(name or "").split())[:60]
+
+
+def _clean_artifact(url: str) -> str:
+    u = (url or "").strip()
+    return u if re.fullmatch(r"https://[^\s\"<>]{1,300}", u) else ""
+
+
+def add_dossier(title: str, source: Path | str, *, summary: str = "",
+                 created: str | None = None, session: str = "",
+                 artifact: str = "", project: str = "") -> dict:
+    """Copy a portable dossier into Vira Documents and register it.
+
+    The source must contain ``index.html``. Symlinks are refused so the copied
+    document remains a self-contained reviewed bundle. A title collision gets
+    a numbered slug instead of overwriting an existing document.
+
+    ``session`` is the id of the session that wrote it, ``artifact`` the
+    address of its published copy and ``project`` the project it belongs to,
+    when the caller knows them.
+    """
+    from .blog import slugify
+
+    clean_title = (title or "").strip()
+    if not clean_title:
+        raise ValueError("title required")
+    src = _checked_source(source)
 
     base = slugify(clean_title)
     parent = DOCS_DIR / "dossiers"
@@ -408,11 +440,19 @@ def add_dossier(title: str, source: Path | str, *, summary: str = "",
         "locator": locator,
         "summary": (summary or "").strip(),
         "created": created or datetime.now().strftime("%Y-%m-%d"),
+        # When the page was last written. A rebuild moves it (refresh_dossier).
+        "updated": _now_iso(),
         "alias": "",
         # Served registry metadata must not expose a workstation path or user.
         "provenance": ["local interactive dossier import"],
         "source": "sitedocs-add",
     }
+    if _clean_session(session):
+        entry["sessions"] = [_clean_session(session)]
+    if _clean_artifact(artifact):
+        entry["artifact"] = _clean_artifact(artifact)
+    if _clean_project(project):
+        entry["project"] = _clean_project(project)
     new = _record(DOCS_DIR, [entry])
     _write_provenance_sidecar(DOCS_DIR, [entry])
     stats = _register_direct([entry])
@@ -424,6 +464,91 @@ def add_dossier(title: str, source: Path | str, *, summary: str = "",
         "new_in_registry": new,
         **stats,
     }
+
+
+def refresh_dossier(slug: str, source: Path | str | None = None, *,
+                    summary: str | None = None, session: str = "",
+                    artifact: str = "", project: str = "") -> dict:
+    """Record that a saved dossier was rebuilt, and copy the new page in.
+
+    A dossier kept the date of its first save for good: a rebuild replaced the
+    page in place and nothing in the record changed, so the Reader could not
+    show that it had moved on. This writes the time into the record as
+    ``updated``.
+
+    ``source``, when given, is a folder holding the rebuilt page; its files
+    are copied over the saved folder (files the rebuild no longer has are left
+    alone). With no source the caller has already copied the page and only
+    the record changes. ``session`` is added to the dossier's list of sessions
+    that wrote it; ``summary``, ``artifact`` and ``project`` replace the
+    stored ones when given.
+    """
+    slug = (slug or "").strip().strip("/")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", slug):
+        raise ValueError("unknown dossier")
+    dst = DOCS_DIR / "dossiers" / slug
+    locator = f"/docs/dossiers/{slug}/"
+    reg = _read_registry(DOCS_DIR)
+    entry = next((it for it in reg["items"]
+                  if it.get("locator") == locator), None)
+    if entry is None or not dst.is_dir():
+        raise ValueError("unknown dossier")
+    files = 0
+    if source is not None:
+        src = _checked_source(source)
+        if src != dst.resolve():
+            shutil.copytree(src, dst, dirs_exist_ok=True)
+        files = sum(1 for p in src.rglob("*") if p.is_file())
+    entry["updated"] = _now_iso()
+    if summary is not None and summary.strip():
+        entry["summary"] = summary.strip()
+    sid = _clean_session(session)
+    if sid:
+        sessions = [s for s in entry.get("sessions") or [] if s != sid]
+        entry["sessions"] = sessions + [sid]
+    if _clean_artifact(artifact):
+        entry["artifact"] = _clean_artifact(artifact)
+    if _clean_project(project):
+        entry["project"] = _clean_project(project)
+    _write_registry(DOCS_DIR, reg)
+    write_index(DOCS_DIR)
+    return {"slug": slug, "locator": locator, "files": files,
+            "updated": entry["updated"]}
+
+
+def details(docs_dir: Path | None = None) -> dict[str, dict]:
+    """What the record knows about each saved document beyond its title, by
+    locator: its one-sentence summary, when it was last written, its
+    published copy and the sessions that wrote it. The Reader joins this onto
+    its rows at read time (it keeps no copy).
+
+    A document saved before ``updated`` was recorded takes the time its page
+    file last changed on disk."""
+    docs_dir = docs_dir or DOCS_DIR
+    out: dict[str, dict] = {}
+    for it in _read_registry(docs_dir)["items"]:
+        loc = it.get("locator") or ""
+        if not loc:
+            continue
+        updated = str(it.get("updated") or "")
+        if not updated and loc.startswith("/docs/"):
+            page = docs_dir / loc[len("/docs/"):].lstrip("/")
+            if page.is_dir():
+                page = page / "index.html"
+            try:
+                updated = datetime.fromtimestamp(page.stat().st_mtime) \
+                    .astimezone().isoformat(timespec="seconds")
+            except OSError:
+                updated = ""
+        out[loc] = {
+            "summary": str(it.get("summary") or ""),
+            "updated": updated,
+            "project": _clean_project(it.get("project")),
+            "artifact": _clean_artifact(str(it.get("artifact") or "")),
+            "sessions": [s for s in it.get("sessions") or []
+                         if _clean_session(str(s))],
+        }
+    return out
 
 
 def status() -> dict:
@@ -516,9 +641,11 @@ def main(argv: list[str]) -> int:
         out = status()
     elif cmd == "add" and len(argv) >= 3:
         out = add_dossier(argv[1], argv[2])
+    elif cmd == "refresh" and len(argv) >= 2:
+        out = refresh_dossier(argv[1], argv[2] if len(argv) > 2 else None)
     else:
         print("usage: python -m server.sitedocs migrate|sweep|status | "
-              "add \"<title>\" <directory>",
+              "add \"<title>\" <directory> | refresh <slug> [<directory>]",
               file=sys.stderr)
         return 2
     print(json.dumps(out, indent=1))

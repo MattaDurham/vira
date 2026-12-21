@@ -6,14 +6,15 @@
 // card to card, one card about 80% of the width so the next one peeks in at
 // the right edge. A shelf card is a heading with a chevron over a 2x2 of its
 // newest documents. Tapping the heading opens that shelf's RESULTS page:
-// tabs across the section's other shelves, the Reader's own kind and tag
-// filters, and a 2-column grid of every document in the shelf. Back returns
+// tabs across the section's other shelves and a 2-column grid of every
+// document in the shelf (the Reader's chip row above stays the one set of
+// filters). Back returns
 // to the shelves at the same scroll position, down and sideways.
 //
-// Nothing here invents a grouping. Sections are the Reader's "Group by"
-// groups (RDOC_AXES, already filtered by rdocMatches); the shelves inside a
-// section split it once more on a second axis — kind, or the feature tag when
-// the Reader is already grouped by kind.
+// Nothing here invents a grouping. Sections are months of the Reader's
+// current section, already filtered by its chips and search and holding only
+// rows that have a picture; the shelves inside a month split it once more by
+// kind.
 //
 // Registration is the whole contract with app.js: RDOC_VIEWS.shelves gives
 // rdocBar a "Shelves" button and renderReaderDocs a renderer. The choice is
@@ -42,8 +43,13 @@
     return rdocGroup === "kind" ? "topic" : "kind";
   }
 
+  // A capture is shelved by where it is from (readerKindKey in app.js).
+  function kindKey(it) {
+    return typeof readerKindKey === "function" ? readerKindKey(it) : (it.kind || "");
+  }
+
   function subKey(it) {
-    if (subAxis() === "kind") return it.kind || RDOC_UNTAGGED;
+    if (subAxis() === "kind") return kindKey(it) || RDOC_UNTAGGED;
     // A capture's topic, else a document's feature: whichever names it.
     const t = rdocTagsOf(it, "theme").concat(rdocTagsOf(it, "module"));
     return t.length ? t[0] : RDOC_UNTAGGED;
@@ -100,7 +106,7 @@
   }
 
   function kindName(it) {
-    return READER_KIND[it.kind] || it.kind || "document";
+    return READER_KIND[kindKey(it)] || READER_KIND[it.kind] || it.kind || "document";
   }
 
   function pictureOf(it) {
@@ -116,29 +122,18 @@
     return Math.abs(h) % 6;
   }
 
-  // The face of a document: its picture when it has one, else a calendar
-  // leaf — month and year as a kicker, the day in the display face, a tag at
-  // the foot. Not the title: the title is printed under every tile already.
-  // A picture that fails to load turns into the leaf.
-  function face(it, cls, avoidTag) {
+  // The face of a document is its picture. The Reader hands this view only
+  // rows that have one (a row with no picture is in the List, never a tile);
+  // a picture that fails to load shows what the document is and its title,
+  // not a calendar page.
+  function face(it, cls) {
     const box = el("div", "shv-face " + cls);
     const textFace = () => {
       box.classList.add("text", "tone" + toneOf(it));
       box.classList.remove("loading");
       box.innerHTML = "";
-      const iso = it.created || it.added || "";
-      const d = new Date(iso.length === 10 ? iso + "T12:00:00" : iso);
-      if (isNaN(d)) {
-        box.appendChild(el("span", "shv-tkick", "undated"));
-        box.appendChild(el("span", "shv-tday", "\u2014"));
-      } else {
-        box.appendChild(el("span", "shv-tkick", d.toLocaleDateString(undefined,
-          { month: "short", year: "numeric" })));
-        box.appendChild(el("span", "shv-tday", String(d.getDate())));
-      }
-      const tags = ["module", "subproject", "theme", "concept"]
-        .flatMap((ax) => rdocTagsOf(it, ax)).filter((t) => t !== avoidTag);
-      box.appendChild(el("span", "shv-ttag", tags[0] || kindName(it)));
+      box.appendChild(el("span", "shv-tkick", kindName(it)));
+      box.appendChild(el("span", "shv-ttitle", it.title || "Untitled"));
     };
     const src = pictureOf(it);
     if (!src) { textFace(); return box; }
@@ -287,52 +282,10 @@
     renderReaderDocs();
   }
 
-  // The "+" on a result card: put one of this document's tags into the
-  // Reader's tag filter — the same thing a tag chip does in List view.
-  function plusMenu(anchor, it) {
-    closeCtxPops();
-    const pop = el("div", "ctx-pop rdoc-pop shv-pluspop");
-    pop.appendChild(el("div", "shv-pophead", "Add a tag to the filter"));
-    const body = el("div", "rdoc-poplist");
-    const seen = new Set();
-    ["module", "subproject", "theme", "concept"].forEach((ax) => {
-      rdocTagsOf(it, ax).forEach((t) => {
-        if (seen.has(t)) return;
-        seen.add(t);
-        const line = el("button", "rdoc-popitem" + (rdocTags.has(t) ? " on" : ""));
-        line.type = "button";
-        line.appendChild(el("span", "rdoc-poptag", t));
-        line.appendChild(el("span", "rdoc-popn", rdocTags.has(t) ? "on" : ax));
-        line.addEventListener("click", () => {
-          if (rdocTags.has(t)) rdocTags.delete(t); else rdocTags.add(t);
-          lsSet("vira-rdoc-tags", [...rdocTags]);
-          pop.remove();
-          renderReaderDocs();
-        });
-        body.appendChild(line);
-      });
-    });
-    if (!seen.size) {
-      body.appendChild(el("div", "empty left", "This document has no tags yet."));
-    }
-    pop.appendChild(body);
-    const r = anchor.getBoundingClientRect();
-    placeCtxPop(pop, Math.max(8, r.right - 240), r.bottom + 4);
-  }
-
   function resultCard(it, sectionKey) {
     const card = el("div", "shv-rcard" + (it.missing ? " missing" : ""));
     const pic = el("div", "shv-rpic");
     pic.appendChild(face(it, "shv-rface", sectionKey));
-    const plus = el("button", "shv-plus", "+");
-    plus.type = "button";
-    plus.title = "Add one of its tags to the filter";
-    plus.setAttribute("aria-label", "Add one of its tags to the filter");
-    plus.addEventListener("click", (e) => {
-      e.stopPropagation();
-      plusMenu(plus, it);
-    });
-    pic.appendChild(plus);
     card.appendChild(pic);
 
     card.appendChild(metaRow(it));
@@ -349,21 +302,6 @@
     card.title = it.title || "";
     cardAction(card, () => openReaderItem(it));
     return card;
-  }
-
-  // Show is the Reader's one picker for captures and documents alike.
-  function kindMenu(anchor) {
-    readerShowPicker(anchor);
-  }
-
-
-  function dropBtn(label, on, run) {
-    const b = el("button", "shv-drop" + (on ? " on" : ""));
-    b.type = "button";
-    b.appendChild(el("span", "", label));
-    b.appendChild(el("span", "shv-caret", "▾"));
-    b.addEventListener("click", (e) => run(e.currentTarget));
-    return b;
   }
 
   function renderResults(list, groups) {
@@ -409,26 +347,7 @@
     shelves.forEach((s) => tab(s.key, s.label, s.items.length));
     page.appendChild(tabs);
 
-    // Filters: the Reader's own kind and tag filters, as dropdowns.
-    const filters = el("div", "shv-filters");
-    filters.appendChild(dropBtn(
-      readerShowLabel(),
-      rdocKinds.size > 0, kindMenu));
-    filters.appendChild(dropBtn(
-      rdocTags.size === 0 ? "Tags"
-        : rdocTags.size === 1 ? [...rdocTags][0] : rdocTags.size + " tags",
-      rdocTags.size > 0, (a) => rdocTagPicker(a)));
-    if (rdocKinds.size || rdocTags.size) {
-      const clear = el("button", "shv-clear", "Clear filters");
-      clear.type = "button";
-      clear.addEventListener("click", () => {
-        rdocTags.clear();
-        lsSet("vira-rdoc-tags", []);
-        readerSetShow([]);
-      });
-      filters.appendChild(clear);
-    }
-    page.appendChild(filters);
+    // No filters here: the Reader's chip row above this page is the one set.
 
     if (!items.length) {
       page.appendChild(el("div", "empty left",

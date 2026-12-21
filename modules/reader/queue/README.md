@@ -5,7 +5,13 @@ Vira > [Modules](../../README.md) > [Reader](../README.md) > Queue
 The Reader's documents list, room page listing, and saved plans.
 
 `readinglist` is Vira's Documents (every document stays listed; there is no
-read state since 2026-11-04); `reading` lists the reading-room pages;
+read state since 2026-11-04) and says which section each row belongs to;
+`worklog` reads what each retro is (week, day, session, which routine) and
+which session wrote a dossier; `readersubjects` keeps the owner's short
+list of subjects and the pass that assigns them; `readersearch` finds
+documents by their text; `static/reader-sections.js` decides sections,
+filters, order and the Work log's weeks and days for the screen;
+`reading` lists the reading-room pages;
 `plans` is the durable vault home and registry for Plan-
 mode output (Plans folded into the Reader on 2026-07-27, reached through
 READER_ALIAS so every old link still lands).
@@ -20,15 +26,18 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 
 **Feeds:** [Attention / Brief](../../attention/brief/README.md)
 
-### Files (16)
+### Files (25)
 
 **Server**
 
 | File | What it is |
 |---|---|
 | `server/plans.py` | Saved plans — the durable vault home + registry for Plan-mode output. |
+| `server/readersearch.py` | Search inside the documents the Reader lists. |
+| `server/readersubjects.py` | One short list of subjects for the Reader, and which of them each item has. |
 | `server/reading.py` | Reading-room pages: which rooms exist and what a Reader tab shows for one. |
 | `server/readinglist.py` | The Reader's queue: everything worth reading, wherever it actually lives. |
+| `server/worklog.py` | The Reader's Work log: what each retro is, read from where it is filed. |
 
 **Frontend**
 
@@ -36,6 +45,8 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 |---|---|
 | `static/reader-explore.css` | ==================== Reader > Documents: the Explore view ================ The photo wall (static/reader-explore.js): three columns, hairline gaps, square co... |
 | `static/reader-explore.js` | ==================== Reader > Documents: the Explore view ================= A photo wall, after a social app's Explore tab (owner's screen recording, 2026-11... |
+| `static/reader-sections.css` | ==================== Reader: three sections, chips, sorting columns ======= Styles for what static/app.js draws from static/reader-sections.js: the section s... |
+| `static/reader-sections.js` | ==================== Reader: three sections, filters, sorting ============== The Reader held three sets with three jobs in one list: things saved from outsid... |
 | `static/reader-shelves.css` | ==================== Reader > Documents — the Shelves view =============== Sections scroll down; each section is a sideways strip of shelf cards that snaps c... |
 | `static/reader-shelves.js` | ==================== Reader > Documents — the Shelves view ================ A third way to look at the library, after List (Finder's rows) and Grid (the gall... |
 
@@ -48,14 +59,18 @@ Everything below is generated from `module.json` and the files themselves. Scrip
 | `tests/test_plans.py` | Saved plans — the vault home + registry for Plan-mode output. |
 | `tests/test_reader_explore.py` | Reader > Documents, Explore view (static/reader-explore.js). |
 | `tests/test_reader_explore_scroll.py` | Browser regression: Explore scrolls the visible document, not its wall. |
-| `tests/test_reader_one.py` | One Reader: the Inflow, Vira's documents and the reading rooms in one list. |
+| `tests/test_reader_one.py` | One Reader window, three sections: Saved, Dossiers, Work log. |
+| `tests/test_reader_sections.py` | The Reader's sections, filters, sorting and Work log shape (static/reader-sections.js), run for real in node so a change is caught by its effect and not its... |
 | `tests/test_reader_shelves.py` | Reader > Documents, Shelves view (static/reader-shelves.js). |
+| `tests/test_readersearch.py` | Search inside the documents the Reader lists. |
+| `tests/test_readersubjects.py` | Reader subjects: one short owner list, at most two subjects per item. |
 | `tests/test_reading.py` | Reading-room pages: what the Reader lists and what a room's tab shows. |
 | `tests/test_readinglist.py` | Vira's Documents: soft pointers, and no read state at all. |
+| `tests/test_worklog.py` | The Reader's Work log: what each retro is, and which session wrote a dossier. |
 
-### Routes (11)
+### Routes (15)
 
-Prefixes: `/api/reading/list`, `/api/reading/pages`, `/api/reading/file`, `/api/reading/thumb`, `/api/reading/source-resolve`, `/api/plans`
+Prefixes: `/api/reading/list`, `/api/reading/pages`, `/api/reading/file`, `/api/reading/thumb`, `/api/reading/source-resolve`, `/api/plans`, `/api/reading/subjects`, `/api/reading/search`
 
 - `GET /api/plans`
 - `GET /api/plans/{pid}`
@@ -63,18 +78,23 @@ Prefixes: `/api/reading/list`, `/api/reading/pages`, `/api/reading/file`, `/api/
 - `GET /api/reading/pages`
 - `POST /api/reading/source-resolve`
 - `GET /api/reading/list`
+- `GET /api/reading/subjects`
+- `POST /api/reading/subjects`
+- `POST /api/reading/subjects/assign`
+- `GET /api/reading/search`
 - `POST /api/reading/list/tag`
 - `POST /api/reading/list/backfill`
 - `DELETE /api/reading/list/{item_id}`
 - `GET /api/reading/file/{item_id}`
 - `GET /api/reading/thumb/{item_id}`
 
-### Stores (2)
+### Stores (3)
 
 Instance state under git-ignored `data/`; never hand-edit (see `AGENTS.local.md`, section 5).
 
 - `data/reading-list.json`
 - `data/plans.json`
+- `data/reader-subjects.json`
 
 ### System map
 

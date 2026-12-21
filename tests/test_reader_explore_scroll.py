@@ -36,7 +36,7 @@ const el = (tag, cls, text) => {
 };
 const isDesktop = innerWidth > 680;
 const focusWin = () => {}, dropSpawnedClear = () => {};
-const rdocQ = '', rdocTags = new Set(), rdocKinds = new Set();
+const rdocQ = '', rdrFilterKey = () => '';
 const rdocSortNew = items => items, rdocTagsOf = () => [];
 const rdocKindGlyph = () => 'doc', READER_KIND = {dossier: 'Document'};
 const fmtTime = s => s, copyText = async () => {}, toast = () => {};

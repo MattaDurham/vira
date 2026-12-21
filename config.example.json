@@ -121,6 +121,8 @@
   "_atlas_vaults": "Extra Image Atlas vaults as [{id, name, root}]; the primary vault is always included. Toggled per vault in Config > Brain.",
   "reader_sources": [],
   "_reader_sources": "Folders outside Vira connected to the Reader, as [{path, kind, glob, label}]. Each is read and never written or copied. kind is dossier | plan | retro | brief | walkthrough; glob is a filename pattern inside the folder (default *.html). Edited in Config > Brain > Reader document folders.",
+  "reader_subjects": [],
+  "_reader_subjects": "The short list of subjects the Reader files captures and dossiers under, one or two each. Empty means the built-in list. Edited in the Reader's Details.",
   "answer_source_policy": {},
   "_answer_source_policy": "Per-kind overrides for what the answering model may read: {kind: {read_enabled, model_exposure}}. Empty allows every approved source.",
   "chrome_reading_destination": "",
