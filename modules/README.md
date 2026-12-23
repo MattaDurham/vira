@@ -74,7 +74,7 @@ branch; the suite and `check` say when it is whole.
 - [Research](research/README.md) - Claim-centred evidence over local, read-only research graphs.  
   Graphs, Topics (8 files)
 - [World](world/README.md) - The owner's world as a typed, temporal 3D graph: people, notes, concepts, time.  
-  Graph, Atlas, Orbits, Lands (72 files)
+  Graph, Atlas, Orbits, Lands (73 files)
 - [Image Atlas](imageatlas/README.md) - The vault's images as a navigable 3D galaxy, and the Genre Studio that composes new genres.  
   Galaxy, Genres (13 files)
 - [Evidence](evidence/README.md) - Vira's own build provenance: the ledger, the change log, and the walkthrough films.  
@@ -109,6 +109,6 @@ branch; the suite and `check` say when it is whole.
 - [Money](money/README.md) - What the owner actually pays for, at what cadence, and the bank connection behind it.  
   Subscriptions, Banking (8 files)
 
-1008 of 1008 tracked files in scope are placed; 0 unplaced. `python -m server.moduletree check` lists any that are.
+1009 of 1009 tracked files in scope are placed; 0 unplaced. `python -m server.moduletree check` lists any that are.
 
 <!-- moduletree:end -->

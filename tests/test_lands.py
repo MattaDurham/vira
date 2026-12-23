@@ -257,6 +257,24 @@ class Lands(unittest.TestCase):
         with closing(sqlite3.connect(mediaindex.DB)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM items").fetchone()[0],1)
 
+    def test_app_opens_library_and_models_and_distinguishes_missing_sources(self):
+        from fastapi.testclient import TestClient
+        from server import main
+
+        client = TestClient(main.app)
+        library = client.get("/api/lands/library")
+        self.assertEqual(library.status_code, 200)
+        destinations = [item["destination"] for item in library.json()["items"]]
+        source = next(d for d in destinations if d["shelf"] == "files")
+        root = client.get("/api/lands/library", params=source)
+        wiki = next(item for item in root.json()["items"] if item["title"] == "wiki")
+        files = client.get("/api/lands/library", params=wiki["destination"])
+        self.assertIn("joints.md", [item["title"] for item in files.json()["items"]])
+        missing = client.get("/api/lands/library", params=dict(source, folder="wiki/missing"))
+        self.assertEqual(missing.status_code, 404)
+        self.assertNotEqual(missing.json()["detail"], "Not Found")
+        self.assertEqual(client.get("/api/lands/models").json(), [])
+
     def test_every_folder_page_and_unindexed_files(self):
         directory = self.root / "wiki" / "raw material"
         directory.mkdir()

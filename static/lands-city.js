@@ -30,6 +30,29 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
     for(const [i,name] of levelNames.entries())group.append(button(name,()=>{close();scene.lift(i);}));
     panel.append(group,el("p","","Walk between the two lifts along the garden steps or through the passage below the city."));
   }
+  function settings(menu){
+    const controls=el("section","land-look");
+    controls.append(el("h2","","Camera"));
+    for(const axis of ["horizontal","vertical"]){
+      const label=el("label"),toggle=el("input");
+      toggle.type="checkbox";
+      toggle.checked=scene.look.reversed[axis];
+      toggle.onchange=()=>scene.look.set(axis,toggle.checked);
+      label.append(toggle,"Reverse "+axis+" look");
+      controls.append(label);
+    }
+    const options=el("section");
+    const weather=button(scene.settings.rain?"Rain on":"Rain off",()=>{
+      scene.weather(!scene.settings.rain,scene.settings.hour);
+      weather.textContent=scene.settings.rain?"Rain on":"Rain off";
+    });
+    const clock=el("input"),label=el("label","",scene.settings.hour+" h");
+    clock.type="range";clock.min=0;clock.max=23;clock.step=1;clock.value=scene.settings.hour;
+    clock.setAttribute("aria-label","Time of day");
+    clock.oninput=()=>{label.textContent=clock.value+" h";scene.weather(scene.settings.rain,clock.valueAsNumber);};
+    options.append(el("h2","","Weather and time"),weather,label,clock);
+    menu.append(controls,options);
+  }
   function map(initial){
     sheet("City map");
     const {state,current,entries,explore}=getState();
@@ -37,34 +60,15 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
     const counts=new Map();
     if(!explore)for(const i of entries)counts.set(i.address,1+(counts.get(i.address)||0));
     let selected=initial||current||counts.keys().next().value||state.place||"workshop";
-    const title=el("span","",explore?"Choose a destination":"Stops with matches on this page glow in amber.");
-    line.append(title);
+    line.append(el("span","",counts.size?"Amber doors have results on this page.":"Choose a destination"));
     if(scene){
-      const controls=el("div","land-look");
-      for(const axis of ["horizontal","vertical"]){
-        const label=el("label"),toggle=el("input");
-        toggle.type="checkbox";
-        toggle.checked=scene.look.reversed[axis];
-        toggle.onchange=()=>scene.look.set(axis,toggle.checked);
-        label.append(toggle,"Reverse "+axis+" look");
-        controls.append(label);
-      }
-      line.append(controls,button("Fly over city",()=>{close();scene.fly();}));
+      const travel=el("div","land-actions");
+      travel.append(button("Fly over city",()=>{close();scene.fly();}),
+        button("Drive",()=>{close();scene.drive();}),button("Service lift",lifts));
+      line.append(travel);
     }
-    panel.append(line,grid,stop);
-    if(scene){
-      const options=el("div","land-actions");
-      const weather=button(scene.settings.rain?"Rain on":"Rain off",()=>{
-        scene.weather(!scene.settings.rain,scene.settings.hour);
-        weather.textContent=scene.settings.rain?"Rain on":"Rain off";
-      });
-      const clock=el("input"),label=el("label","",scene.settings.hour+" h");
-      clock.type="range";clock.min=0;clock.max=23;clock.step=1;clock.value=scene.settings.hour;
-      clock.setAttribute("aria-label","Time of day");
-      clock.oninput=()=>{label.textContent=clock.value+" h";scene.weather(scene.settings.rain,clock.valueAsNumber);};
-      options.append(button("Drive",()=>{close();scene.drive();}),button("Service lift",lifts),weather,label,clock);
-      panel.append(options);
-    }
+    panel.firstChild.append(stop);
+    panel.append(line,grid);
     function select(p){
       selected=p.id;
       for(const b of grid.querySelectorAll("button"))b.setAttribute("aria-pressed",b.dataset.place===p.id);
@@ -87,7 +91,6 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
         }),button("Drop in",()=>travel(true)));
         actions.append(button("Browse saves",()=>go(selection(p.id),true,false,true)));
       }
-      if(p.id==="gallery")topics(stop);
     }
     function draw(){
       grid.replaceChildren();
@@ -112,10 +115,15 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
       select(byId[selected]||places[0]);
     }
     const status=el("div","land-bar");
-    panel.append(status);
+    const tags=el("div");
+    panel.append(tags,status);
     function report(){
+      if(!tags.querySelector("details[open]")){
+        tags.replaceChildren();
+        topics(tags);
+      }
       const when=city.updated?new Date(city.updated*1000).toLocaleString():"";
-      status.replaceChildren(el("small","",city.warning||(city.working?"Indexing your library…":"City index  ·  "+when)),
+      status.replaceChildren(el("small","",city.warning||(city.working?"Indexing your library…":when?"City index  ·  "+when:"City index")),
         button("Refresh index",async()=>{
           try{await api("/api/lands/refresh",{method:"POST"});await poll();}
           catch{status.textContent="Could not refresh the index.";}
@@ -130,6 +138,9 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
     draw();report();poll();
   }
   function topics(target){
+    const options=el("details","land-topics");
+    options.append(el("summary","","Browse tags"));
+    target.append(options);
     const buttons=el("div","land-actions");
     const form=el("form","land-actions"),name=el("input");
     name.placeholder="Any indexed tag";name.setAttribute("aria-label",name.placeholder);
@@ -138,9 +149,9 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
       e.preventDefault();
       if(name.value.trim())go({place:"gallery",label:name.value.trim()});
     };
-    form.append(name,find);target.append(form);
+    form.append(name,find);options.append(form);
     for(const t of city.topics||[])buttons.append(button(t.label+" · "+t.total,()=>go({place:"gallery",label:t.label})));
-    target.append(buttons.childElementCount?buttons:el("p","","Collections appear when at least three indexed notes share a tag."));
+    options.append(buttons.childElementCount?buttons:el("p","","Collections appear when at least three indexed notes share a tag."));
   }
   function related(item){
     const facets=item.facets||[];
@@ -162,5 +173,5 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
     box.append(button("Follow shared ideas",()=>go({related:item.key,from:item.title})));
     panel.append(box);
   }
-  return {selection,map,topics,related,update,lifts};
+  return {selection,map,topics,related,update,lifts,settings};
 }

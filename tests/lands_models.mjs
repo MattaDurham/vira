@@ -193,3 +193,37 @@ const temporary=lookControls({});
 assert.equal(temporary.yaw(5),-5);
 temporary.set("horizontal",true);
 assert.equal(temporary.yaw(5),5);
+
+// A newer frontend can meet the previous server until it restarts. Keep the
+// index usable without treating a missing folder as a request for all saves.
+import {loadPage,loadError} from "../static/lands-library.js";
+const library={place:"gallery",shelf:"library",title:"Library",page:0,q:"",kind:"all",near:""};
+const missing=new Error(JSON.stringify({detail:"Not Found"}));
+const unavailable=new Error(JSON.stringify({detail:"Collection unavailable. Check the connected source or index."}));
+const requests=[];
+const oldServer={api:async url=>{
+  const {pathname,searchParams}=new URL(url,"http://localhost");
+  requests.push(pathname);
+  if(pathname==="/api/lands/library")throw missing;
+  assert.equal(pathname,"/api/lands");
+  return {items:[{title:"Indexed save"}],warnings:["One source offline"],page:Number(searchParams.get("page"))};
+}};
+const entrance={...library};
+const fallback=await loadPage(entrance,oldServer);
+assert.deepEqual(requests,["/api/lands/library","/api/lands"]);
+assert.equal(fallback.items[0].title,"Indexed save");
+assert.match(fallback.warnings[0],/indexed saves only/i);
+assert.equal(fallback.warnings[1],"One source offline");
+const more=await loadPage({...entrance,page:1},oldServer);
+assert.equal(more.page,1);
+assert.deepEqual(more.warnings,fallback.warnings);
+const folder={...library,shelf:"files",source:"primary",folder:"wiki",title:"Wiki"};
+await assert.rejects(loadPage(folder,oldServer),missing);
+await assert.rejects(loadPage({...library,q:"oak"},oldServer),missing);
+assert.deepEqual(requests.slice(3),["/api/lands/library","/api/lands/library"]);
+let attempts=0;
+await assert.rejects(loadPage({...library},{api:async()=>{attempts++;throw unavailable;}}),unavailable);
+assert.equal(attempts,1);
+assert.match(loadError(unavailable,folder),/Wiki/);
+assert.match(loadError(missing,{shelf:"models"}),/Restart Vira/);
+assert.match(loadError(new Error("no CPU slot"),folder),/busy/);
