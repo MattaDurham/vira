@@ -2,12 +2,24 @@
 
 Vira > [Modules](../../README.md) > [World](../README.md) > Lands
 
-Open World and choose Lands, or follow `#lands/walk/carpentry`. Index >
+Open World and choose Lands, or follow `#lands/walk/carpentry`. More >
 Open in own window opens `/lands.html` without the rest of the desktop. The
 standalone view remembers a walking position in this browser. A direct
 carpentry link always starts on Maker Street.
 
 ## Getting around
+
+The top bar keeps five buttons in the same order. Map picks a destination.
+Search finds indexed saves. Library opens collections and folders. Results
+returns to the current list. More holds saved places, models, the studio,
+travel shortcuts, the wrist terminal and settings. Inside a room, its name
+and the Display and Shelves controls appear below the bar.
+
+Back returns to the previous list. Close or Escape returns to the scene.
+A failed load leaves the previous results available. Retry repeats the
+failed request. If an older server lacks the Library route, Library shows
+indexed notes and media with a notice until Vira restarts. A missing
+folder or source never redirects to all saves.
 
 - Drag to turn, scroll to zoom and use WASD or the arrow keys. Hold Shift
   to walk faster. Touch users can steer with the left thumb, drag to look
@@ -17,17 +29,17 @@ carpentry link always starts on Maker Street.
   building. Drive opens the cab. Steer on the roads and choose Step out to
   walk again. A service lift at each end of the roof garden connects the
   street to a passage below. Choose a floor from Map > Service lift.
-- At the top of Map, choose Reverse horizontal look or Reverse vertical look
+- Under More > Camera, choose Reverse horizontal look or Reverse vertical look
   to invert either drag direction for mouse and touch. This browser remembers
   each choice. Keyboard movement, zoom and object rotation stay the same.
-- Map also controls rain and the hour. Sound starts only on request.
+- More also controls rain and the hour. Sound starts only on request.
   Reduced motion skips travel animations. The renderer pauses offscreen.
   A list of saves remains available when WebGL is unavailable.
 
 ## Archive and Library
 
-Archive goes directly to the search room. Select a computer on the left
-counter or raise the wrist terminal with `>_`. Pick a collection and search
+More > Search archive goes directly to the search room. Select a computer
+on the left counter or choose More > Wrist terminal. Pick a collection and search
 to refill the cabinets and board in the current room. From the street, the
 wrist sends the results to the archive. An empty query browses a collection.
 Use Display to approach the board or Shelves to see the cabinet.
@@ -36,7 +48,7 @@ objects are decorative and can be turned for inspection.
 
 Previous and Next on the board step through twelve results at a time and
 cross page boundaries. Page Up and Page Down do the same. Open shows the
-current group. Counter keys step through individual saves. Index or Results
+current group. Counter keys step through individual saves. Results
 offers a page number for long jumps. The page size bounds the work needed
 to furnish one room. There is no limit on the number of pages.
 
@@ -52,8 +64,8 @@ respective indexes. Opening originals still depends on the provider.
 Right-click a save, select Request a model in its details, or use Request
 model on the terminal. Give it a search term and optionally a broader
 subject. A dovetail joint can belong to joinery. Add working dovetail
-installs a local two-piece study immediately. Models shows pending requests
-and finished pieces. Open one to search either term, follow a related
+installs a local two-piece study immediately. More > My models shows pending
+requests and finished pieces. Open one to search either term, follow a related
 model, revisit its source or request a more specific piece. View shelf
 goes straight to its tray. Matching saves also use the new models.
 
@@ -66,7 +78,7 @@ A local session using the same instance can list pending requests with
 `python -m server.landmodels requests` and install a completed model with
 `python -m server.landmodels finish ID FILE`. Keep the private JSON file
 out of version control. The default revision is zero. For a replacement,
-supply the current revision with `--revision N`. Reopen Models to refresh.
+supply the current revision with `--revision N`. Reopen My models to refresh.
 
 ```json
 {"parts":[{"shape":"box","size":[2,1,1],"center":[0,0.5,0],"color":"#934627"}]}
@@ -81,14 +93,15 @@ finished model to its tray.
 ## Finding things
 
 Each page holds up to 36 saves. The initial workshop alternates among the
-nine jobs to keep rarer topics in view. Index includes the next and previous
-pages. Workshop collection browses the wider set of indexed concepts.
+nine jobs to keep rarer topics in view. Results includes the next and
+previous pages. Results > Explore includes tours, Surprise me and the
+workshop collection when available.
 
 Select a tool, print or model to inspect its save. A series opens together
 as tiles. The screen or rear board shows up to twelve posts at a time.
 Select a tile to read it, or use All to see the whole page for that display.
-The numbered ranges in this view put another set on the screen. Tiles in
-the toolbar shows the full results page, including matches in other rooms.
+The numbered ranges in this view put another set on the screen. Results >
+Tiles shows the full results page, including matches in other rooms.
 Use the plus and minus controls to change tile size. Use the wheel or
 pinch to zoom in the room. Keyboard + and - zoom and 0 resets the lens.
 
@@ -103,11 +116,11 @@ to approach a station, or Next save to change its example.
 Other destinations group techniques, materials, tools, objects and
 problems. Recurring tags can claim eleven additional storefronts.
 A collection keeps its address while at least three readable notes share
-its tag. Open collection also accepts a tag typed by the owner. The
+its tag. Map > Browse tags also accepts a typed tag. The
 Archives can filter indexed memories by year.
 
-Open Search or press / to change what is on view. The following search
-modes use only connected, indexed material.
+Open Search or press / to change what is on view. Choose the collection
+and mode, then press Enter or select Search to submit. The search modes use only connected, indexed material.
 
 - Ideas looks for concepts in a question. It falls back to Words and then
   Meaning for questions outside the city vocabulary.
@@ -148,7 +161,7 @@ Originals stay with their existing providers. The city and studio databases
 are separate, so rebuilding the index leaves the projects intact.
 
 Run `.venv/bin/python -m unittest tests.test_lands` for the server and
-`node tests/lands_models.mjs` for the physical studies and navigation.
+`node tests/lands_models.mjs` for the physical studies, navigation and Library fallback.
 For a manual check, enter a shop, inspect a result, follow a connection
 to another district, bring a frame to a project, save, and reopen it.
 Resize during a walk and verify that the camera stays in place.
@@ -197,7 +210,7 @@ Each source is available at `https://polyhaven.com/a/<asset name>`.
 
 **Feeds:** no other module directly
 
-### Files (47)
+### Files (48)
 
 **Server**
 
@@ -239,6 +252,7 @@ Each source is available at `https://polyhaven.com/a/<asset name>`.
 | `static/lands-displays.js` | A contact sheet, physical prints and miniature studies. |
 | `static/lands-districts.js` | Street and room construction. |
 | `static/lands-exhibits.js` | Bind a room to its own evidence. |
+| `static/lands-library.js` | Fetch a Lands page before replacing the current room or its history. |
 | `static/lands-life.js` | The raincoats and transit shells are lofted from measured sections. |
 | `static/lands-light.js` | Static shadow atlas, planar wet street, rain and a small HDR finishing pass. |
 | `static/lands-map.js` | Streets run east to west. |

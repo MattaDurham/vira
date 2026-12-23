@@ -3,6 +3,7 @@
 import * as T from "./vendor/three.module.js";
 import {casting} from "./lands-miniatures.js";
 import {parts,model,study} from "./lands-models.js";
+import {missingRoute} from "./lands-library.js";
 import {json} from "./lands-city.js";
 
 const base="/api/lands/models";
@@ -112,7 +113,10 @@ export function artifacts({api,el,button,panel,sheet,go,getState,detail,prepare,
           parent:broader.value,description:description.value,key:item?.key||"",ref:item?.ref||"",frame}));
         catalogue=null;refreshModels(m);
         if(form.isConnected)show(m);
-      }catch{status.textContent="Could not save. Check the name and search term and try again.";}
+      }catch(error){
+        status.textContent=missingRoute(error)?"Restart Vira to save model requests.":
+          "Could not save. Check the name and search term and try again.";
+      }
       finally{save.disabled=local.disabled=false;}
     }
   }

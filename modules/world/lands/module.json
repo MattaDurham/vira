@@ -9,6 +9,7 @@
     "server/landlibrary.py",
     "server/landmodels.py",
     "static/lands.js",
+    "static/lands-library.js",
     "static/lands-archive.js",
     "static/lands-artifacts.js",
     "static/lands-miniatures.js",
