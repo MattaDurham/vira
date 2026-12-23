@@ -9,7 +9,7 @@ import {terminalView} from "./lands-terminal.js";
 import {life} from "./lands-life.js";
 import {levels,levelNames,liftZ,elevation,upstairs,roadClear,stopAt,taxiPath,cockpit} from "./lands-transit.js";
 const V=T.Vector3,clamp=T.MathUtils.clamp;
-import {byId,places,nearestStreet,roomAt,clear,routeBetween} from "./lands-map.js";
+import {byId,places,nearestStreet,roomAt,clear,routeBetween,lookControls} from "./lands-map.js";
 
 function path(from,to) {
   return routeBetween([from.x,from.z],[to.x,to.z]).map(([x,z])=>new V(x,1.61,z));
@@ -71,6 +71,7 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{},
   const {stations}=set;
   const crowd=life(scene),cab=cockpit(scene);
   let level=1,lifting=null,driving=false,rideTo=null;
+  const look=lookControls();
   const settings={rain:true,hour:23};
   try{Object.assign(settings,JSON.parse(localStorage.getItem("vira-city-climate")||"{}"));}catch{}
   function weather(rain,hour){
@@ -469,8 +470,8 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{},
       const gain=.005*Math.min(1,fov/55);
       if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;
       drag.moved=true;
-      yaw=drag.yaw-(e.clientX-drag.x)*gain;
-      pitch=clamp(drag.pitch-(e.clientY-drag.y)*gain,flying?-1.56:-1.37,flying?-.49:1.39);
+      yaw=drag.yaw+look.yaw(e.clientX-drag.x)*gain;
+      pitch=clamp(drag.pitch+look.pitch(e.clientY-drag.y)*gain,flying?-1.56:-1.37,flying?-.49:1.39);
       refresh();
     }else schedule();
   };
@@ -552,7 +553,7 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{},
     active();
   }).observe(canvas);
   new ResizeObserver(()=>refresh()).observe(canvas);
-  return {stations,reset,playHere,fly,visit,shelves,drive,lift,weather,settings,travel,manipulate,sound:audio.toggle,displayProject,
+  return {stations,reset,playHere,fly,visit,shelves,drive,lift,weather,settings,look,travel,manipulate,sound:audio.toggle,displayProject,
     highlight(ids){
       for(const [id,m] of markers)m.visible=ids.includes(id);
       labels.forEach((b,i)=>b.classList.toggle("found",ids.includes(places[i].id)));

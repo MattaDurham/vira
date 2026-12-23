@@ -17,6 +17,9 @@ carpentry link always starts on Maker Street.
   building. Drive opens the cab. Steer on the roads and choose Step out to
   walk again. A service lift at each end of the roof garden connects the
   street to a passage below. Choose a floor from Map > Service lift.
+- At the top of Map, choose Reverse horizontal look or Reverse vertical look
+  to invert either drag direction for mouse and touch. This browser remembers
+  each choice. Keyboard movement, zoom and object rotation stay the same.
 - Map also controls rain and the hour. Sound starts only on request.
   Reduced motion skips travel animations. The renderer pauses offscreen.
   A list of saves remains available when WebGL is unavailable.

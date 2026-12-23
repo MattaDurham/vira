@@ -39,6 +39,24 @@ export const places=[
 export const byId=Object.fromEntries(places.map(p=>[p.id,p]));
 export const buildingAt=(lot,street,side)=>places.find(p=>p.lot===lot&&p.street===street&&p.side===side);
 export const nearestStreet=z=>Math.max(-36,Math.min(36,Math.round((z-4.5)/36)*36));
+// Mouse and touch share the same drag axes. Keep these preferences separate
+// from the saved pose, so returning to a room never changes the controls.
+export function lookControls(storage=globalThis){
+  const key="vira-lands-look";
+  let saved;
+  try{saved=JSON.parse(storage.localStorage.getItem(key));}catch{}
+  const reversed={horizontal:saved?.horizontal===true,vertical:saved?.vertical===true};
+  return {
+    reversed,
+    set(axis,value){
+      reversed[axis]=value;
+      try{storage.localStorage.setItem(key,JSON.stringify(reversed));}catch{}
+    },
+    yaw(dx){return reversed.horizontal?dx:-dx;},
+    pitch(dy){return reversed.vertical?dy:-dy;}
+  };
+}
+
 export function roomAt(x,z){
   const street=nearestStreet(z);
   if(z>=street&&z<=street+9)return null;

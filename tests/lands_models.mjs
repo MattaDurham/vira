@@ -21,7 +21,7 @@ for (const title of titles) {
 assert.equal(seen.size,titles.length);
 assert.equal(study({title:"Workshop prices"}),undefined);
 
-import {places,clear,roomAt,routeBetween,direct} from "../static/lands-map.js";
+import {places,clear,roomAt,routeBetween,direct,lookControls} from "../static/lands-map.js";
 import {build,release} from "../static/lands-design.js";
 import {Box3,Vector3} from "../static/vendor/three.module.js";
 const origin=[-6,5.9];
@@ -176,3 +176,20 @@ for(const dest of places){
   if(dest.id==="studio")continue;
   assert(clear(...dest.point(...(dest.id==="workshop"?[2.74,-1.58]:[2.72,-.98]))));
 }
+
+// Each camera axis can be reversed independently and survives reopening.
+const prefs=new Map();
+const browser={localStorage:{getItem:key=>prefs.get(key),setItem:(key,value)=>prefs.set(key,value)}};
+const look=lookControls(browser);
+for(const [h,v] of [[false,false],[true,false],[true,true],[false,true],[false,false]]){
+  look.set("horizontal",h);
+  look.set("vertical",v);
+  for(const control of [look,lookControls(browser)]){
+    assert.equal(control.yaw(12),h?12:-12);
+    assert.equal(control.pitch(-9),v?-9:9);
+  }
+}
+const temporary=lookControls({});
+assert.equal(temporary.yaw(5),-5);
+temporary.set("horizontal",true);
+assert.equal(temporary.yaw(5),5);
