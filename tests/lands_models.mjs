@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {study, parts, model} from "../static/lands-models.js";
-const titles=["half-lap joint","kerf bending","flitch beam","window trim","folding workbench",
+const titles=["Dovetail joint","half-lap joint","kerf bending","flitch beam","window trim","folding workbench",
   "mortise and tenon","dowel joint","miter joint","dado joint","cabinet shims","notched baseboard"];
 const seen=new Set();
 for (const title of titles) {
@@ -112,4 +112,67 @@ for(const n of [1,2,5,10,12,13,24,36]){
     assert.equal(tileAt(sheet,{x:(index%cols+.5)/cols,y:1-(Math.floor(index/cols)+.5)/rows}),post);
     assert.equal(tileAt(sheet,{x:0,y:.5}),undefined);
   }
+}
+
+// A more specific model replaces a general cast only where it matches.
+import {artifactMesh,matchModel} from "../static/lands-artifacts.js";
+import {miniature,names,castFor} from "../static/lands-miniatures.js";
+import {archive} from "../static/lands-archive.js";
+import {Scene,Texture,Raycaster} from "../static/vendor/three.module.js";
+const broad={term:"joinery",revision:2,key:"n:shop"};
+const specific={term:"dovetail",parent:"joinery",revision:1};
+const child={term:"sliding dovetail",parent:"dovetail",revision:1};
+const models=[broad,specific,child,{term:"joinery",revision:0}];
+assert.equal(matchModel({title:"Dovetail jig",tags:["joinery"],key:"n:shop"},models),specific);
+assert.equal(matchModel({title:"Sliding dovetail",tags:["joinery"]},models),child);
+assert.equal(matchModel({title:"Joinery methods"},models),broad);
+assert.equal(matchModel({title:"Other"},models),undefined);
+assert.equal(castFor({kind:"artifact",artifact:{revision:0},title:"Train"}),"Folio");
+const design={parts:["box","sphere","cylinder","ring","cone"].map((shape,i)=>({
+  shape,center:[i,1,0],size:[1,2,.5],color:"#CFA023",rotation:[12,0,15]
+}))};
+const geometries=[artifactMesh(design),artifactMesh({study:"Dovetail joint"}),...names.map(miniature)];
+for(const g of geometries){
+  const box=new Box3().setFromObject(g,true);
+  assert(Math.abs(box.min.y)<.0001,g.name);
+  const v=box.getSize(new Vector3());
+  assert(v.x>0&&v.y>0&&v.z>0&&v.x<1.001&&v.y<.851&&v.z<.761,g.name);
+}
+const room=places.find(r=>r.id==="gallery"),testScene=new Scene(),actions=[];
+const cases=archive(testScene,()=>new Texture(),action=>actions.push(action),true);
+const board={place:"gallery",sheet:true,print:[0,0,0,0,0,2.78,1.71],name:"Catalogue",
+  queue:posts,item:posts[0],pager:{page:0,size:36,total:85,local:true}};
+cases.update(room,board,[board]);
+assert.equal(new Set([...cases.targets.values()].filter(x=>x?.item).map(x=>x.item)).size,36);
+function pressKey(name){
+  const [key,action]=[...cases.targets].find(([,a])=>a?.name===name);
+  const pos=key.getWorldPosition(new Vector3());
+  const direction=key.getWorldDirection(new Vector3());
+  const ray=new Raycaster(pos.clone().addScaledVector(direction,.65),direction.negate());
+  let obj=ray.intersectObject(cases.root,true)[0]?.object;
+  while(obj&&!cases.targets.has(obj))obj=obj.parent;
+  assert.equal(cases.targets.get(obj),action);
+  action.activate();
+}
+assert(![...cases.targets.values()].some(a=>a?.name==="< PREV"));
+pressKey("NEXT >");pressKey("Open Catalogue");pressKey("LIBRARY");pressKey("Search at terminal");
+board.item=posts[12];
+cases.update(room,board,[board]);
+pressKey("< PREV");
+assert.deepEqual(actions,["next","open","library","terminal","previous"]);
+cases.update(null,null,[]);
+assert.equal(cases.targets.size,0);
+assert.equal(testScene.children.length,0);
+
+// View shelf goes straight to the requested tray, even on a later page.
+import {artifacts} from "../static/lands-artifacts.js";
+const catalogue=Array.from({length:119},(_,i)=>({id:String(i),revision:1,name:"Piece "+i,term:"piece",parent:""}));
+const store=artifacts({api:async path=>path.endsWith("/models")?catalogue:
+  {...catalogue[Number(path.split("/").at(-1))],design}});
+const finalPage=await store.page("",0,"118");
+assert.equal(finalPage.page,3);
+assert.equal(finalPage.items.at(-1).artifact.design,design);
+for(const dest of places){
+  if(dest.id==="studio")continue;
+  assert(clear(...dest.point(...(dest.id==="workshop"?[2.74,-1.58]:[2.72,-.98]))));
 }

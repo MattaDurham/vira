@@ -1,12 +1,15 @@
 """A small disposable vault, Atlas and shared-media index for World > Lands."""
-from contextlib import closing
+from contextlib import closing, redirect_stdout
+import io
+import json
 from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
 from unittest import mock
 
-from server import landgraph, landroutes, lands, localmodels, media, mediaindex, retrieval, vault
+from server import (landgraph, landlibrary, landmodels, landroutes, lands, localmodels,
+                    media, mediaindex, retrieval, textindex, vault)
 from tests import vault_fixture
 
 
@@ -18,6 +21,7 @@ class Lands(unittest.TestCase):
         self.root = base / "books"
         (self.root / "wiki/assets").mkdir(parents=True)
         self.config = vault_fixture.isolate(self, self.root)
+        self.city_files()
         for key, value in [("_DATA", base), ("DB", base / "media.sqlite")]:
             p = mock.patch.object(mediaindex, key, value)
             p.start()
@@ -110,7 +114,6 @@ class Lands(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def test_city_separates_jobs_in_one_clip(self):
-        self.city_files()
         self.note("wiki/two.md", "A day in the studio", f"""Pricing a new job and collecting a deposit.
 - ![[{self.a}]] **00:30 - Exterior** A tree.
 - ![[{self.b}]] **01:00 - Kerf bending** Bent plywood and a concealed hinge. [Watch](https://example.org/?t=60)
@@ -146,7 +149,6 @@ class Lands(unittest.TestCase):
         self.assertEqual([r["key"] for r in landgraph.discover(place="office")["items"]],["n:wiki/joints.md"])
 
     def test_city_graph_spans_sources_and_preserves_match_channel(self):
-        self.city_files()
         self.note("wiki/drawer.md", "Walnut drawer", "A concealed hinge in plywood.")
         with closing(sqlite3.connect(mediaindex.DB)) as con:
             con.execute("UPDATE content SET caption='A concealed hinge',transcript='Pricing job estimates'")
@@ -171,7 +173,6 @@ class Lands(unittest.TestCase):
         self.assertFalse(landgraph.discover(place="office",kind="photo")["items"])
 
     def test_collections_stay_at_their_address(self):
-        self.city_files()
         for i in range(3):
             self.note(f"wiki/star{i}.md","Observatory","Lenses.","tags: [astronomy]")
         landgraph.sync()
@@ -190,7 +191,6 @@ class Lands(unittest.TestCase):
             self.assertFalse(landgraph.overview().get("storefronts"))
 
     def test_specific_evidence_beats_a_long_generic_list(self):
-        self.city_files()
         self.note("wiki/roundup.md", "Crafts", "Cabinet, kerf, bent plywood.")
         self.note("wiki/bend.md", "Making a curve", f"- ![[{self.a}]] **00:08 - Form** Bent plywood.")
         self.note("wiki/rates.md", "Estimates", "Pricing work for a new client")
@@ -220,7 +220,6 @@ class Lands(unittest.TestCase):
     def test_studio_retains_exact_frame_and_detects_concurrent_edits(self):
         from fastapi import HTTPException
         import json
-        self.city_files()
         ref = landroutes.Selection(key="n:wiki/joints.md",frame=self.b,annotation="Check spacing")
         board = landroutes.Project(name="Study", selections=[ref], members=[
             landroutes.Member(name="Top",center=(0,850,0),dimensions=(800,27,450))])
@@ -257,6 +256,164 @@ class Lands(unittest.TestCase):
         self.assertTrue(json.loads(result.body)["items"][0]["visualMatch"])
         with closing(sqlite3.connect(mediaindex.DB)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM items").fetchone()[0],1)
+
+    def test_every_folder_page_and_unindexed_files(self):
+        directory = self.root / "wiki" / "raw material"
+        directory.mkdir()
+        for i in range(lands.PAGE * 4 + 3):
+            (directory / f"file-{i:03}.pdf").touch()
+        (directory / ".secret").touch()
+        (self.root / "outside").mkdir()
+        (self.root / "outside/private.md").touch()
+        sid = next(iter(landgraph._sources()))
+        def browse(folder, page=0):
+            return landlibrary.browse("files", sid, folder, page=page)
+        self.assertEqual([r["title"] for r in browse("")["items"]], ["wiki"])
+        rows = [item for n in range(5) for item in browse("wiki/raw material", n)["items"]]
+        self.assertEqual(len({r["asset"] for r in rows}), lands.PAGE * 4 + 3)
+        self.assertEqual(browse("wiki/raw material", 999)["items"], rows[-3:])
+        self.assertEqual(landlibrary.resolve(rows[-1]["ref"]), rows[-1])
+        for bad in ("outside", "wiki/..", "../books", "wiki//assets"):
+            with self.assertRaises(ValueError):
+                browse(bad)
+        self.config["vault_primary"]["read_enabled"] = False
+        with self.assertRaises(ValueError):
+            landlibrary.resolve(rows[0]["ref"])
+        with self.assertRaises(ValueError):
+            browse("wiki")
+
+    def test_folder_links_do_not_escape(self):
+        try:
+            (self.root / "wiki/escape").symlink_to(self.root.parent, target_is_directory=True)
+        except OSError:
+            self.skipTest("Symbolic links unavailable")
+        sid = next(iter(landgraph._sources()))
+        self.assertNotIn("escape", [i["title"] for i in landlibrary.browse("files", sid, "wiki")["items"]])
+        with self.assertRaises(ValueError):
+            landlibrary.browse("files", sid, "wiki/escape")
+
+    def test_singleton_tags_and_all_shared_kinds(self):
+        (self.root / "raw").mkdir()
+        self.note("raw/memo.md", "Workshop log", "text", "tags: [xy]")
+        with closing(sqlite3.connect(mediaindex.DB)) as db, db:
+            for seq, kind in enumerate(("doc", "audio", "link"), 2):
+                db.execute("INSERT INTO items(seq,id,kind,name) VALUES(?,?,?,?)", (seq, seq, kind, kind))
+                db.execute("INSERT INTO content(seq,doc_text) VALUES(?,?)", (seq, "cuboid"))
+                mediaindex.refresh_fts(db, seq)
+        landgraph.sync()
+        tag, = landlibrary.browse("tags", q="xy")["items"]
+        self.assertEqual(landgraph.discover(label=tag["destination"]["label"])["total"], 1)
+        with mock.patch.object(lands, "_wiki_tags", side_effect=AssertionError):
+            self.assertEqual(lands.explore("xy")["items"][0]["path"], "raw/memo.md")
+        self.assertEqual(lands.explore("cuboid", kind="doc")["items"][0]["match"], "cuboid")
+        self.assertEqual({r["kind"] for r in lands.explore()["items"]},
+                         {"note", "photo", "doc", "audio", "link"})
+
+    def test_mail_pages_and_source_recheck(self):
+        path = self.root.parent / "text.sqlite"
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executescript(textindex.SCHEMA)
+            for i in range(1, lands.PAGE * 2 + 7):
+                db.execute("INSERT INTO items(seq,uid,source,date_ns,text) VALUES(?,?,?,?,?)",
+                           (i, str(i), "email" if i > 1 else "imessage", 0, "maple " + str(i)))
+                db.execute("INSERT INTO fts(rowid,text) VALUES(?,?)", (i, "maple"))
+        with mock.patch.object(textindex, "DB", path):
+            with retrieval.source_scope(["mail"], for_model=False):
+                result = landlibrary.browse("messages", q="maple", page=2)
+                self.assertEqual(len(result["items"]), 5)
+                item = result["items"][-1]
+                self.assertEqual(landlibrary.resolve(item["ref"]), item)
+                self.assertEqual(json.loads(landroutes.message(item["message"]).body)["text"], "maple 2")
+            with retrieval.source_scope(["imessage"], for_model=False):
+                self.assertIsNone(landlibrary.resolve(item["ref"]))
+                with self.assertRaises(ValueError):
+                    landlibrary._messages("", 0, item["message"])
+
+    def test_reader_and_people_past_first_page(self):
+        books = [dict(id=str(i), title="Book", locator_kind="url",
+                      locator=f"/books/{i}") for i in range(100)]
+        books.append(dict(id="note", title="Private", locator_kind="vault", locator="wiki/joints.md"))
+        with mock.patch.object(landlibrary.readinglist, "_load", return_value={"items": books}):
+            page = landlibrary.browse("reader", page=2)
+            self.assertEqual(page["total"], 101)
+            book = page["items"][-1]
+            self.assertEqual(landlibrary.resolve(book["ref"])["path"], "wiki/joints.md")
+            self.config["vault_primary"]["read_enabled"] = False
+            self.assertEqual(landlibrary.browse("reader")["total"], 100)
+            self.assertIsNone(landlibrary.resolve(book["ref"]))
+        people = [dict(id=i, name="Contact", relationship_class=None, class_hint=None)
+                  for i in range(100)]
+        with mock.patch.object(landlibrary.crm, "search_people", return_value=people) as search:
+            page = landlibrary.browse("people", page=2)
+            search.assert_called_once_with("", limit=None, sort="alpha")
+            self.assertEqual(page["items"][-1]["person"], 99)
+            self.assertEqual(landlibrary.resolve("people:99"), page["items"][-1])
+
+    def test_session_fulfils_request_and_reopens_file(self):
+        ref = "file:" + self.a
+        body = landmodels.Request(name="Bench", term="woodworking", ref=ref)
+        saved = landmodels.request(body)
+        with mock.patch("sys.argv", ["landmodels", "requests"]), redirect_stdout(io.StringIO()) as out:
+            landmodels.main()
+        pending, = json.loads(out.getvalue())
+        self.assertEqual(pending["id"], saved["id"])
+        file = self.root.parent / "miniature.json"
+        file.write_text(json.dumps({"parts": [dict(shape="box", size=[3, 1, 1],
+                                                    center=[0, 0, 0], color="#774422")]}))
+        with mock.patch("sys.argv", ["landmodels", "finish", pending["id"], str(file)]), redirect_stdout(io.StringIO()):
+            landmodels.main()
+        self.assertEqual(landmodels.get(saved["id"])["revision"], 1)
+        self.assertEqual(json.loads(landroutes.model_source(saved["id"]).body)["asset"], self.a)
+        self.config["vault_primary"]["read_enabled"] = False
+        with self.assertRaises(landroutes.HTTPException) as error:
+            landroutes.model_source(saved["id"])
+        self.assertEqual(error.exception.status_code, 404)
+
+    def test_build_and_revise_private_model(self):
+        body = landmodels.Request(name="Joint", description="Two blocks", term="dovetail",
+                                  parent="joinery", key="n:wiki/joints.md", frame=self.b)
+        saved = json.loads(landroutes.request_model(body).body)
+        key = saved["id"]
+        self.assertEqual(saved["revision"], 0)
+        self.assertEqual(json.loads(landroutes.model_source(key).body)["images"][0]["path"], self.b)
+        valid = {"parts": [dict(shape="box", size=[1, 2, 3], center=[0, 1, 0], color="#AABBCC")]}
+        with mock.patch("server.suggest.complete", return_value=json.dumps(valid)) as model:
+            result = landmodels.build(key, 0)
+            prompt, = model.call_args.args
+            self.assertEqual(model.call_args.kwargs, {"tools": []})
+            for text in (self.b, body.key, body.parent, body.term):
+                self.assertNotIn(text, prompt)
+            self.assertIn(body.description, prompt)
+            self.assertEqual(result["revision"], 1)
+            with self.assertRaises(ValueError):
+                landmodels.build(key, 0)
+            self.assertEqual(model.call_count, 1)
+        with self.assertRaises(ValueError):
+            landmodels.finish(key, 0, valid)
+        with self.assertRaises(ValueError):
+            landmodels.finish(key, 1, {"parts": [dict(valid["parts"][0], size=[0, 1, 2])]})
+        with self.assertRaises(ValueError):
+            landmodels.finish(key, 1, dict(valid, script="not allowed"))
+        self.assertEqual(landmodels.get(key), result)
+        self.assertNotIn("design", landmodels.catalogue()[0])
+        self.assertEqual(landmodels.dovetail(body.model_copy(update={"name":"Dovetail joint"}))["revision"], 1)
+
+    @unittest.skipIf(retrieval.np is None, "optional vector support")
+    def test_vector_pages_past_first_sheet(self):
+        vector = retrieval.np.array([1., 0.], dtype="float32")
+        blob = retrieval.pack_vec(vector)
+        with closing(sqlite3.connect(mediaindex.DB)) as db, db:
+            for i in range(2, lands.PAGE * 4 + 4):
+                db.execute("INSERT INTO items(seq,id,kind,name) VALUES(?,?,'photo','Study')", (i, i + 1000))
+                db.execute("INSERT INTO vec_scene VALUES(?,?)", (i, blob))
+                db.execute("INSERT INTO vec_text VALUES(?,0,?)", (i, blob))
+        with mock.patch.object(localmodels, "query_embedding", return_value=vector), \
+                mock.patch.object(localmodels, "siglip_embed_text", return_value=vector):
+            for mode in ("visual", "meaning"):
+                results = [lands.explore("study", kind="photo", near=mode, page=n) for n in range(5)]
+                keys = [row["key"] for r in results for row in r["items"]]
+                self.assertEqual(len(set(keys)), lands.PAGE * 4 + 2)
+                self.assertEqual(len(results[-1]["items"]), 2)
 
     def test_page_and_read_scope(self):
         for i in range(lands.PAGE + 1):

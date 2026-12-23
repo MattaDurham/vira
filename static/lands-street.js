@@ -3,6 +3,7 @@
 import * as T from "./vendor/three.module.js";
 import {districts} from "./lands-districts.js";
 import {displays,contactSheet} from "./lands-displays.js";
+import {archive} from "./lands-archive.js";
 import {tileAt} from "./lands-exhibits.js";
 import {buildingAt,roomAt} from "./lands-map.js";
 import {GLTFLoader} from "./vendor/GLTFLoader.js";
@@ -25,7 +26,7 @@ function haze() {
   });
 }
 
-export function street(scene,refresh) {
+export function street(scene,refresh,operate) {
   let seed=345;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   const tex=new T.TextureLoader(),maps=new Map(),materials=new Map();
@@ -592,11 +593,15 @@ export function street(scene,refresh) {
     detailed.traverse(o=>{if(o.userData.solid)meshes.push(o);});
     surfaces.set(p.id,meshes);
   }
-  let active,inventory,loaded=-1,targets,fixtures,jobs;
+  const cases=archive(scene,art,operate,reduced);
+  let active,inventory,loaded=-1,targets,fixtures,jobs=[];
+  const byRoom=new Map(stations.map(s=>[s.place,stations.filter(t=>t.place===s.place)]));
   function furnish(room){
     const previous=active;
     const board=room&&stations.find(s=>s.place===room.id&&s.sheet);
     const items=board?.queue;
+    jobs=byRoom.get(room?.id)||[];
+    cases.update(room,board,jobs);
     if(active===room&&inventory===items&&loaded===revision){
       if(board?.tiles&&!board.full)board.resolution(true);
       return;
@@ -610,7 +615,7 @@ export function street(scene,refresh) {
     }
     if(!room)return;
     if(board?.item&&items.length>1)board.resolution(true);
-    jobs=stations.filter(s=>s.place===room.id);
+
     fixtures.push(...surfaces.get(room.id)||[]);
     if(walls.root)fixtures.push(walls.root);
     for(const object of objects){
@@ -625,6 +630,7 @@ export function street(scene,refresh) {
   function pick(ray){
     if(!active)return;
     const visible=fixtures.slice();
+    if(cases.root)visible.push(cases.root);
     for(const s of jobs){
       if(s.face.visible)visible.push(s.face);
       if(s.sample)visible.push(s.sample);
@@ -632,6 +638,7 @@ export function street(scene,refresh) {
     const hit=ray.intersectObjects(visible,true)[0];
     if(!hit)return;
     for(let o=hit.object;o;o=o.parent){
+      if(cases.targets.has(o))return cases.targets.get(o);
       if(targets.has(o))return targets.get(o);
       for(const s of jobs){
         if(o===s.sample)return s;
@@ -647,7 +654,7 @@ export function street(scene,refresh) {
     const candidates=jobs.filter(s=>s.item&&s.bounds.containsPoint(hit.point));
     return candidates.sort((a,b)=>a.pos.distanceToSquared(hit.point)-b.pos.distanceToSquared(hit.point))[0]||null;
   }
-  return {stations,road,wet,timer,glow,city,pick,furnish};
+  return {stations,road,wet,timer,glow,city,pick,furnish,animate:cases.animate};
 }
 
 // Render a real local still or a printed excerpt at each occupied station.

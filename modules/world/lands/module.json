@@ -6,7 +6,13 @@
     "server/lands.py",
     "server/landgraph.py",
     "server/landroutes.py",
+    "server/landlibrary.py",
+    "server/landmodels.py",
     "static/lands.js",
+    "static/lands-archive.js",
+    "static/lands-artifacts.js",
+    "static/lands-miniatures.js",
+    "static/lands-terminal.js",
     "static/lands-exhibits.js",
     "static/lands-displays.js",
     "static/lands-map.js",
@@ -31,7 +37,7 @@
   ],
   "routes": ["/api/lands"],
   "stores": ["data/lands.sqlite", "data/land-projects.sqlite"],
-  "reads": ["find/notes", "find/media", "reader/rooms"],
+  "reads": ["find/notes", "find/media", "find/ask", "reader/rooms", "reader/queue", "people/crm", "models/backends"],
   "feeds": [],
   "registry": []
 }

@@ -6,23 +6,21 @@ only the query locally. Neighbour searches reuse existing vectors.
 from collections import Counter
 from contextlib import closing
 from functools import lru_cache
-import heapq
 from pathlib import Path
 import re
 import sqlite3
 from urllib.parse import urlsplit
 
-from . import admission, ingestfeed, mediaindex, retrieval, vault
+from . import admission, ingestfeed, mediaindex, retrieval, settings, vault
 
 PAGE = 36  # Three contact sheets per visit. Older saves remain pageable.
-NEAREST = 36  # A local neighbourhood, also reported to the viewer.
 # Words used for the same craft in notes and captions. The workshop appears
 # only when there is evidence for it in the connected library.
 CRAFT = ("carpentry", "woodworking", "joinery", "woodwork", "half lap",
          "dovetail", "mortise", "tenon", "kerf", "baseboard", "workbench",
          "mitre saw", "miter saw", "window trim", "flitch beam", "woodturning",
          "wood carving", "cabinetmaking", "table saw", "wood finishing", "woodshop")
-KINDS = ("note", "photo", "video", "link")
+KINDS = ("note", "photo", "video", "link", "audio", "doc")
 
 
 # The first visit samples different jobs. Keep the normal paginated search
@@ -74,7 +72,7 @@ def _visible(spec, rel):
     if not rel or not rel.lower().endswith(".md") or rel.startswith(("/", "\\")):
         return False
     parts = rel.replace("\\", "/").split("/")
-    if ".." in parts or ":" in parts[0]:
+    if parts[-1].startswith(".") or ".." in parts or (":" in parts[0] and Path(rel).drive):
         return False
     if any(p.startswith(".") or p in spec["excluded"] for p in parts[:-1]):
         return False
@@ -185,21 +183,19 @@ def _visual(sources, near, vector, kind, page):
                     scanned += len(batch)
                     scores = retrieval.stack_vecs([r[2] for r in batch]) @ vector
                     for (key, frame, _), score in zip(batch, scores):
-                        if float(score) > best.get((sid,key), (0,))[0]:
+                        if score > 0 and (float(score), frame) > best.get((sid,key), (0, "")):
                             best[sid,key] = float(score), frame
         except (sqlite3.Error, OSError):
             warnings.append((spec["name"] if spec else "Shared media") + " visual index unavailable.")
     candidates = []
-    for sid, key in sorted(best, key=best.get, reverse=True):
+    for sid, key in sorted(best, key=lambda k: (-best[k][0], k[0] or "", k[1])):
         spec = sources.get(sid)
         if _key(spec,key) == seed:
             continue
         frame = best[sid,key][1]
-        if spec and (not _allowed(spec, key) or not vault.asset_path(vault._public_path(spec, frame))):
+        if spec and not _visible(spec, key):
             continue
         candidates.append((spec,key,frame))
-        if len(candidates) == NEAREST:
-            break
     page = min(max(0, page), max(0, (len(candidates)-1)//PAGE))
     items = []
     for spec, key, frame in candidates[page*PAGE:(page+1)*PAGE]:
@@ -296,17 +292,35 @@ def _note(con, spec, rel, chunk, query):
 
 def _media(con, seq, query):
     row = con.execute("""SELECT i.kind,i.name,i.id,i.source,i.purged,
-        c.title,c.caption,c.context,c.ocr,c.transcript,c.url FROM items i
+        c.title,c.caption,c.context,c.ocr,c.transcript,c.doc_text,c.url FROM items i
         LEFT JOIN content c ON c.seq=i.seq WHERE i.seq=?""", (seq,)).fetchone()
     if not row or row["kind"] not in KINDS[1:]:
         return None
-    text = " ".join(row[k] or "" for k in ("caption", "context", "ocr", "transcript"))
+    text = " ".join(row[k] or "" for k in ("caption", "context", "ocr", "transcript", "doc_text"))
     visual = con.execute("SELECT 1 FROM vec_scene WHERE seq=?", (seq,)).fetchone()
     return dict(visual=bool(visual), key=f"m:{seq}", id=str(row["id"]), kind=row["kind"],
                 title=row["title"] or row["name"] or row["kind"].title(),
                 origin="Mail" if row["source"] == "email" else "Messages",
                 url=_web(row["url"] or ""), purged=bool(row["purged"]),
                 match=_excerpt(text, query), tags=[], images=[])
+
+
+def _indexed_tags(spec):
+    """Reuse the incremental import, including its known tagless notes."""
+    from . import landgraph
+    if landgraph.DB.is_file():
+        try:
+            with _open(landgraph.DB) as graph:
+                graph.execute("BEGIN")
+                generation = graph.execute("SELECT value FROM generations WHERE src=?",
+                                           (spec["id"],)).fetchone()
+                if generation and generation[0] == landgraph._signature(spec):
+                    return {path: (stamp, tags or "") for path, stamp, tags in graph.execute("""
+                        SELECT rel,stamp,group_concat(label,' ') FROM nodes
+                        LEFT JOIN labels ON node=id WHERE src=? GROUP BY id""", (spec["id"],))}
+        except sqlite3.Error:
+            pass  # The first city import may still be creating its tables.
+    return {}
 
 
 def _matches(con, spec, expression, kind, query, sample=False):
@@ -317,7 +331,7 @@ def _matches(con, spec, expression, kind, query, sample=False):
                 CASE WHEN instr(c.text,'![[')>0 THEN c.text END
                 FROM chunks_fts f JOIN chunks c ON c.id=f.rowid
                 JOIN notes n ON n.path=c.path WHERE chunks_fts MATCH ?
-                ORDER BY rank""", (expression,))
+                ORDER BY rank,c.id""", (expression,))
         else:
             rows = con.execute("SELECT path,NULL,title,mtime,NULL FROM notes")
         terms = re.findall(r"[^\W_]+", query.casefold())
@@ -334,19 +348,22 @@ def _matches(con, spec, expression, kind, query, sample=False):
                 seen[path] = "note", path, chunk, title or path, mtime, frame
         yield from seen.values()
         if expression:
+            indexed = {} if sample else _indexed_tags(spec)
             for path, title, mtime in con.execute(
-                    "SELECT path,title,mtime FROM notes WHERE path GLOB 'wiki/*.md'"):
+                    "SELECT path,title,mtime FROM notes ORDER BY path"):
                 if path in seen or not _visible(spec, path):
                     continue
                 # The entrance is a curated sample. A cold launch should not
                 # reopen every Markdown file merely to populate nine counters.
-                tags = () if sample else _wiki_tags(spec["root"], path, mtime)
-                if _contains(" ".join(tags), terms) or _contains(title or "", terms):
+                stamp, tags = indexed.get(path, (None, ""))
+                if not sample and stamp != "tags:" + str(mtime):
+                    tags = " ".join(_wiki_tags(spec["root"], path, mtime))
+                if (tags and _contains(tags, terms)) or _contains(title or "", terms):
                     yield "note", path, None, title or path, mtime, False
     else:
         sql = "SELECT i.kind,i.seq,NULL,i.name,i.date_ns FROM items i"
         if expression:
-            sql += " JOIN fts ON fts.rowid=i.seq WHERE fts MATCH ? ORDER BY rank"
+            sql += " JOIN fts ON fts.rowid=i.seq WHERE fts MATCH ? ORDER BY rank,i.seq"
         for k, seq, _, name, date in con.execute(sql, (expression,) if expression else ()):
             if k in KINDS[1:] and kind in ("all", k):
                 yield k, seq, None, name or "", date, False
@@ -367,7 +384,7 @@ def _anchor(sources, near):
     elif near.startswith("m:"):
         with _open(mediaindex.DB) as con:
             rows = con.execute("""SELECT v FROM vec_text JOIN items USING(seq)
-                WHERE seq=? AND kind IN ('photo','video','link')""", (int(near[2:]),)).fetchall()
+                WHERE seq=? AND kind IN ('photo','video','link','audio','doc')""", (int(near[2:]),)).fetchall()
     else:
         return None
     if rows:
@@ -376,14 +393,14 @@ def _anchor(sources, near):
 
 
 def _similar(con, spec, vector, kind):
-    """Stream existing nomic vectors in blocks, retaining only top candidates."""
+    """Stream existing nomic vectors in blocks, retaining the best hit per source item."""
     np = retrieval.np
     if spec:
-        sql = "SELECT chunk_id,vec FROM vecs"
+        sql = "SELECT chunk_id,vec,path FROM vecs JOIN chunks ON chunks.id=chunk_id"
         args = ()
     else:
-        sql = """SELECT seq,v FROM vec_text JOIN items USING(seq)
-                 WHERE kind IN ('photo','video','link')"""
+        sql = """SELECT seq,v,kind FROM vec_text JOIN items USING(seq)
+                 WHERE kind IN ('photo','video','link','audio','doc')"""
         args = () if kind == "all" else (kind,)
         if args:
             sql += " AND kind=?"
@@ -391,29 +408,21 @@ def _similar(con, spec, vector, kind):
     best = {}
     # A block occupies about 6 MB in float32. No second resident index.
     while rows := cur.fetchmany(2048):
-        valid = [(key, blob) for key, blob in rows if len(blob) == vector.size * 2]
+        valid = [row for row in rows if len(row[1]) == vector.size * 2]
         if not valid:
             continue
-        matrix = np.frombuffer(b"".join(b for _, b in valid), dtype="float16")
+        matrix = np.frombuffer(b"".join(r[1] for r in valid), dtype="float16")
         scores = matrix.reshape(-1, vector.size).astype("float32") @ vector
         for i in np.flatnonzero(scores >= .55):
-            key = valid[i][0]
-            best[key] = max(best.get(key, 0), float(scores[i]))
-    seen = set()
-    for key in heapq.nlargest(len(best), best, key=best.get):
-        if spec:
-            row = con.execute("SELECT path FROM chunks WHERE id=?", (key,)).fetchone()
-            if not row or row[0] in seen or not _allowed(spec, row[0]):
+            key, _, label = valid[i]
+            if spec and not _visible(spec, label):
                 continue
-            seen.add(row[0])
-            yield "note", row[0], key, best[key]
-        else:
-            k = con.execute("SELECT kind FROM items WHERE seq=?", (key,)).fetchone()
-            if k:
-                seen.add(key)
-                yield k[0], key, None, best[key]
-        if len(seen) > NEAREST:
-            break
+            identity = label if spec else key
+            hit = float(scores[i]), key, label
+            if identity not in best or hit > best[identity]:
+                best[identity] = hit
+    for score, key, label in sorted(best.values(), reverse=True):
+        yield ("note", label, key, score) if spec else (label, key, None, score)
 
 
 def _key(spec, key):
@@ -429,8 +438,8 @@ def explore(q="", kind="all", page=0, near="", overview=False):
         try:
             from . import localmodels
             if near == "visual":
-                if kind == "link":
-                    return dict(items=[], total=0, warnings=["Links have no picture index."])
+                if kind in ("link", "audio", "doc"):
+                    return dict(items=[], total=0, warnings=["Choose notes, photos or videos for visual search."])
                 vector = localmodels.siglip_embed_text(q.strip())
             elif retrieval.np is not None:
                 raw = localmodels.query_embedding(q.strip())
@@ -445,6 +454,7 @@ def explore(q="", kind="all", page=0, near="", overview=False):
         return _explore(q.strip(), kind, page, near, overview, vector)
 
 
+@settings.pinned()
 def _explore(q, kind, page, near, overview, query_vector):
     sources = {s["id"]: dict(s, excluded=vault.exclude_names(s))
                for s in vault.source_specs() if s.get("read_enabled")}
@@ -504,7 +514,7 @@ def _explore(q, kind, page, near, overview, query_vector):
                         topic = hit or craft or (chunk is None and spec is not None)
                         order = (0 if frame and topic else 1 if frame else 2 if topic else 3, rank)
                     else:
-                        order = (0, -(date or 0))
+                        order = (0, -(date or 0) if spec else -((date or 0)/1e9 + 978307200))
                     if workshop:
                         if spec and not _shop_topic(title, frame):
                             continue
@@ -519,9 +529,7 @@ def _explore(q, kind, page, near, overview, query_vector):
             warnings.append((spec["name"] if spec else "Shared media") + " index unavailable.")
     if overview:
         return {"counts": {k: counts[k] for k in (*KINDS, "carpentry")}, "warnings": warnings}
-    results.sort(key=lambda r: r[0])
-    if near:
-        results = results[:NEAREST]
+    results.sort(key=lambda r: (r[0], r[1] or "", r[3]))
     if workshop:
         # Round robin before opening files, bounded even on large libraries.
         pools = {}

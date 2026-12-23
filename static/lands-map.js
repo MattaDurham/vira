@@ -24,7 +24,7 @@ export const places=[
   ["kitchen","Night kitchen",6,-1,36,1,"Cooktop","Prep station","Recipe collection"],
   ["travel","Passage office",6,0,36,1,"Travel desk","Baggage counter","Destinations"],
   ["archives","The Archives",7,1,36,1,"Photographs","Home cinema","Reading room"],
-  ["gallery","Open collection",7,2,36,1,"New arrivals","Collection desk","Catalogue"],
+  ["gallery","Search archive",7,2,36,1,"New arrivals","Collection desk","Catalogue"],
   ["studio","Project studio",8,0,0,-1,"Reference desk","Material studies","Model shop"],
   ...Array.from({length:11},(_,i)=>["collection"+i,"Collection "+(i+1),9,i===5?0:i<5?i-2:i-8,
     i<=5?-36:36,i<5?1:-1,"Reading table","Printer’s drawer","Collection highlights"])

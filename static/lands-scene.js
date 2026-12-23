@@ -4,6 +4,8 @@ import {parts,model} from "./lands-models.js";
 import {street,art,reduced} from "./lands-street.js";
 import {atmosphere} from "./lands-light.js";
 
+import {shelfPosition} from "./lands-archive.js";
+import {terminalView} from "./lands-terminal.js";
 import {life} from "./lands-life.js";
 import {levels,levelNames,liftZ,elevation,upstairs,roadClear,stopAt,taxiPath,cockpit} from "./lands-transit.js";
 const V=T.Vector3,clamp=T.MathUtils.clamp;
@@ -55,7 +57,7 @@ function soundscape() {
   };
 }
 
-export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{}) {
+export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{},operate=()=>{}) {
   const renderer=new T.WebGLRenderer({canvas,powerPreference:"high-performance"});
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(65,1,.08,125);
   const audio=soundscape(),keys=new Set(),ray=new T.Raycaster(),floor=new T.Plane(new V(0,1,0),0);
@@ -64,7 +66,8 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
   const pos=start.clone(),pointer=new T.Vector2(),center=new T.Vector2();
   let dirty=true,handle=0,time=0,last=0,visible=false,paused=false;
   let flying=false,yaw=-.845,pitch=.045,drag,route=[],target,focus,hover=false,fov=65,bob=0;
-  const set=street(scene,refresh),draw=atmosphere(renderer,scene,set);
+  const terminal=terminalView(scene,camera,reduced);
+  const set=street(scene,refresh,operate),draw=atmosphere(renderer,scene,set);
   const {stations}=set;
   const crowd=life(scene),cab=cockpit(scene);
   let level=1,lifting=null,driving=false,rideTo=null;
@@ -211,10 +214,22 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     const p=byId[id];
     if(!p)return;
     const eye=new V(p.x,1.61,p.z-p.side*(id==="workshop"?1.53:.81));
-    const side=id==="workshop"||id==="cinema"?0:(p.lot%2?1:-1)*1.06;
+    const side=id==="workshop"||id==="cinema"||id==="gallery"?0:(p.lot%2?1:-1)*1.06;
     const look=new V(p.x+side*p.side,1.36,p.z-p.side*5.46);
-    if(instant){reset();pos.copy(eye);aimAt(look);refresh();}
+    if(instant){reset();pos.copy(eye);aimAt(look);if(id==="gallery")fov=81;refresh();}
     else visit({eye,pos:look,door:true});
+  }
+  function shelves(id){
+    const room=byId[id];
+    const [x,z]=shelfPosition(id);
+    const [eyeX,eyeZ]=room.point(x,id==="workshop"?-1.58:-.98);
+    const [lookX,lookZ]=room.point(x,z+.17);
+    reset();
+    pos.set(eyeX,1.61,eyeZ);
+    aimAt(new V(lookX,2,lookZ));
+    const needed=Math.max(2.55/camera.aspect,2.68);
+    fov=clamp(360/Math.PI*Math.atan(needed/(2*Math.abs(eyeZ-lookZ)))/effectiveFov(1),50,82);
+    refresh();
   }
   function visit(spot) {
     streetLevel();
@@ -225,12 +240,13 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     const display=spot?.sheet&&spot.print;
     if(display){
       const room=byId[spot.place];
-      const needed=Math.max(display[5]/Math.max(.25,camera.aspect),display[6]);
+      const needed=Math.max(display[5]/Math.max(.25,camera.aspect),display[6]+.83);
       const distance=Math.max(2.53,needed*.73);
       end.z=display[2]+room.side*Math.min(6.94,distance);
       fov=clamp(360/Math.PI*Math.atan(.58*needed/Math.abs(end.z-display[2]))/effectiveFov(1),42,82);
     }
     route=path(pos,end);target=spot?.pos||shopView;
+    if(display)target=target.clone().add(new V(0,-.23,0));
     if(reduced||!route.length){
       pos.copy(end);aimAt(target);route=[];target=null;
     }
@@ -312,6 +328,7 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     else if(s?.fromSky)travel(s.place,true);
     else if(s?.door)travel(s.place);
     else if(!s)return;
+    else if(s.activate)s.activate();
     else if(s.item.studio)s.item.studio();
     else onPick(s.item,s);
   }
@@ -380,10 +397,12 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     if(moved&&!reduced&&!flying&&!driving&&!lifting)camera.position.y+=.018*Math.sin(bob);
     camera.rotation.set(pitch,yaw,0,"YXZ");camera.updateMatrixWorld();
     set.furnish(inside);
+    set.animate(dt);
     camera.aspect=w/h;camera.fov=effectiveFov(fov);
+    const raising=terminal.update(dt,w,h);
     camera.updateProjectionMatrix();aerial();
     // The prompt and the click must select exactly the same object.
-    const pick=route.length?null:hit(hover?pointer:center);
+    const pick=route.length||terminal.active?null:hit(hover?pointer:center);
     canvas.style.cursor=pick?"pointer":"grab";
     if(pick!==focus||moved) {
       focus=pick;
@@ -407,7 +426,7 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     audio.update(pos,yaw,false,settings.rain,crowd.source);
     draw(camera,time,dirty||!!moved||yaw!==oldYaw,settings);
     dirty=false;
-    if(!reduced||keys.size||route.length||target||moving||lifting)schedule();
+    if(raising||!reduced||keys.size||route.length||target||moving||lifting)schedule();
   }
   function point(e) {
     const r=canvas.getBoundingClientRect();
@@ -484,6 +503,13 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     if(reduced&&route.length){pos.copy(p);route=[];}
     hover=false;refresh();
   };
+  canvas.oncontextmenu=e=>{
+    point(e);
+    const spot=hit(pointer);
+    if(!spot?.item||spot.item.studio||spot.item.destination)return;
+    e.preventDefault();drag=null;
+    operate("request",spot);
+  };
   canvas.onwheel=e=>{
     e.preventDefault();point(e);hover=true;
     const delta=e.deltaY*(e.deltaMode?18:e.ctrlKey?6:1);
@@ -526,7 +552,7 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
     active();
   }).observe(canvas);
   new ResizeObserver(()=>refresh()).observe(canvas);
-  return {stations,reset,playHere,fly,visit,drive,lift,weather,settings,travel,manipulate,sound:audio.toggle,displayProject,
+  return {stations,reset,playHere,fly,visit,shelves,drive,lift,weather,settings,travel,manipulate,sound:audio.toggle,displayProject,
     highlight(ids){
       for(const [id,m] of markers)m.visible=ids.includes(id);
       labels.forEach((b,i)=>b.classList.toggle("found",ids.includes(places[i].id)));
@@ -549,6 +575,13 @@ export function createScene(canvas,onPick,prompt,arrived=()=>{},liftMenu=()=>{})
       pos.set(saved.x,1.61+elevation(saved.x,level),saved.z);
       yaw=saved.yaw;pitch=clamp(saved.pitch,-1.4,1.4);refresh();
       return level===1?roomAt(saved.x,saved.z)?.id:null;
+    },
+    terminal(form,id){
+      if(!form){terminal.end();refresh();return;}
+      keys.clear();route=[];target=null;hover=false;rideTo=null;drag=null;
+      const angle=terminal.begin(form,byId[id],pos);
+      if(angle!==undefined){yaw=angle;pitch=0;fov=65;}
+      refresh();
     },
     pause(value){paused=value;active();},
     show(){focus=undefined;prompt("",null);refresh(true);}};
