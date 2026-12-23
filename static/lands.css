@@ -170,3 +170,41 @@ body.lands-window {margin:0;overflow:hidden;color:#e5eeeb;background:#091215;fon
   .land-grid-controls {order:3;flex-basis:100%}
   #lands-stage .land-grid-controls button {min-width:36px}
 }
+
+#lands-stage .land-actions input:is([type=search],[type=number]) {font-size:16px;max-width:100%}
+#lands-stage .land-actions input[type=number] {width:7em}
+#lands-stage .land-body {white-space:pre-wrap;overflow-wrap:anywhere}
+.land-evidence audio {max-width:100%}
+
+#lands-stage .land-tools .land-wrist {font-size:16px;color:#a4efcd;font-weight:800;border-color:#6ba58c;padding:4px 8px}
+#lands-stage .land-terminal {position:absolute;inset:0;z-index:6;touch-action:none}
+#lands-stage .land-terminal form {
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:50%;
+  background:repeating-linear-gradient(#0c2624 0 2px,#0c2825 2px 4px);
+  color:#a6ffce;aspect-ratio:1.59;display:flex;flex-direction:column;justify-content:center;
+  padding:0 min(2cqw,24px);gap:clamp(4px,1cqw,10px);box-shadow:inset 0 0 34px #041311;
+  font:600 clamp(12px,1.5cqw,21px) ui-monospace,monospace;
+}
+#lands-stage .land-terminal strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.08em}
+#lands-stage .land-terminal form>div {display:flex;flex-wrap:wrap;gap:6px}
+#lands-stage .land-terminal input {font-size:clamp(16px,1.65cqw,22px);border:0;border-bottom:2px solid #5b997a;
+  color:#d4ffe6;background:#071b18;cursor:text;width:100%;padding:10px 6px}
+#lands-stage .land-terminal input::placeholder {color:#84bba1}
+#lands-stage .land-terminal select {flex:1 1 90px}
+#lands-stage .land-hud[hidden] {display:none}
+#lands-stage .land-terminal select,#lands-stage .land-terminal button {font-size:clamp(12px,1.1cqw,16px)}
+#lands-stage .land-terminal select {max-width:100%}
+@container (max-width:600px) {
+  #lands-stage .land-terminal select {flex-basis:100%}
+  #lands-stage .land-terminal button {flex:1}
+}
+#lands-stage .land-order {width:min(100%,620px);display:grid;gap:14px;margin:24px auto}
+#lands-stage .land-order label {display:grid;gap:5px}
+#lands-stage .land-order :is(input,textarea) {width:100%;padding:10px;background:#102425;color:var(--paper);font-size:16px;cursor:text;border:var(--edge)}
+#lands-stage .land-order textarea {min-height:100px;resize:vertical}
+#lands-stage .land-terminal form>div:last-child button {flex:1;background:transparent;color:#98e2ba}
+#lands-stage .land-terminal form>div:last-child button:hover {background:#194337}
+@container (max-width:600px) {
+  #lands-stage .land-terminal form {padding:0 3cqw}
+  #lands-stage .land-terminal form :is(input,button,select) {padding:5px}
+}

@@ -3,6 +3,7 @@
 import * as T from "./vendor/three.module.js";
 
 const studies = [
+  [/\bdove[ -]?tails?\b/i, "Dovetail joint", "The flared tails slide into matching sockets from above. The wider ends resist a pull across the seam."],
   [/half[ -]lap|lap joint/i, "Half-lap joint", "The two shoulders meet as the half-depth faces overlap."],
   [/kerf[ -](?:cut|bend)|bent (?:plywood|skirting)|flexwood/i, "Kerf bending", "The slots close on the inside of the curve. The outer skin stays continuous."],
   [/flitch[ -]beam/i, "Flitch beam", "The steel plate sits between two timber members."],
@@ -54,6 +55,22 @@ export function model(st, kit) {
   const a = group(), b = group();
   let move = t => { b.position.y = 1.4*t; };
   switch (st[1]) {
+    case "Dovetail joint": {
+      // Matching through dovetails cut from one shared plan outline. Each
+      // tail widens from its neck to its tip, locking the two boards in X.
+      const seam=[[-.34,-1.12]];
+      for(const z of [-.74,0,.74])
+        seam.push([-.34,z-.175],[.34,z-.295],[.34,z+.295],[-.34,z+.175]);
+      seam.push([-.34,1.12]);
+      for(const [side,part,color] of [[-1,a,oak],[1,b,pine]]){
+        const edge=1.52*side;
+        const outline=[[edge,-1.12],...seam,[edge,1.12]];
+        const shape=new T.Shape(outline.map(([x,z])=>new T.Vector2(x,-z)));
+        solid(part,new T.ExtrudeGeometry(shape,{depth:.55,bevelEnabled:false}),color,0,-.275,0).rotation.x=-Math.PI/2;
+      }
+      move=t=>{a.position.y=.72*t;b.position.y=-.72*t;};
+      break;
+    }
     case "Half-lap joint":
       box(a,oak,-.55,0,.65,2,.72,1);
       box(a,oak,.95,-.18,.65,1,.36,1);

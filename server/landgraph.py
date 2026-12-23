@@ -14,7 +14,7 @@ import sqlite3
 import threading
 import time
 
-from . import ingestfeed, lands, mediaindex, vault
+from . import ingestfeed, lands, mediaindex, settings, vault
 
 # One address per craft. A concept can occur at multiple addresses.
 # A shared noun is a navigable edge, not a claim of common authorship.
@@ -239,7 +239,7 @@ def _sync_notes(out, con, sid, spec, known):
     for rel, title, date in rows:
         if not lands._visible(spec, rel):
             continue
-        stamp = str(date)
+        stamp = "tags:" + str(date)
         if known.pop(rel, None) == stamp:
             continue
         if not vault._path_allowed(spec, rel, policy):
@@ -247,10 +247,10 @@ def _sync_notes(out, con, sid, spec, known):
             continue
         evidence = {}
         _collect(evidence, title or "", "title", 8)
-        tags = lands._wiki_tags(spec["root"], rel, date) if rel.startswith("wiki/") else ()
+        tags = lands._wiki_tags(spec["root"], rel, date)
         labels = set()
         for label in tags:
-            if 2 < len(label) <= 64 and label.casefold() not in ingestfeed.PLATFORM_TAGS:
+            if label.strip():
                 labels.add(label.casefold())
                 _collect(evidence, label, "tag", 7)
         for chunk, text in con.execute("SELECT id,text FROM chunks WHERE path=? ORDER BY id", (rel,)):
@@ -265,16 +265,16 @@ def _sync_notes(out, con, sid, spec, known):
 def _sync_media(out, con, known):
     changed = 0
     rows = con.execute("""SELECT i.seq,i.kind,i.date_ns,i.name,i.id,
-      c.title,c.caption,c.context,c.ocr,c.transcript FROM items i LEFT JOIN content c USING(seq)
-      WHERE i.kind IN ('photo','video','link') ORDER BY i.date_ns DESC""")
+      c.title,c.caption,c.context,c.ocr,c.transcript,c.doc_text FROM items i LEFT JOIN content c USING(seq)
+      WHERE i.kind IN ('photo','video','link','audio','doc') ORDER BY i.date_ns DESC""")
     for seq, kind, date, name, ident, *fields in rows:
         rel = str(seq)
         stamp = hashlib.sha256(json.dumps([kind, ident, name, date, *fields]).encode()).hexdigest()
         if known.pop(rel, None) == stamp:
             continue
         evidence = {}
-        for value, lane, weight in zip([name, *fields], ["title","title","caption","message","ocr","speech"],
-                                       [5,8,9,3,6,6]):
+        for value, lane, weight in zip([name, *fields], ["title","title","caption","message","ocr","speech","document"],
+                                       [5,8,9,3,6,6,3]):
             if value:
                 _collect(evidence, value, lane, weight)
         if kind in ("photo", "video"):
@@ -303,7 +303,7 @@ def _subject(label):
     """A capture format can be browsed as a tag without taking a whole room."""
     name = re.split(r"[/\\]", label)[-1].strip().casefold()
     words = " ".join(_WORDS.findall(name))
-    if not words or words in _TERMS or words.replace(" ","-") in ingestfeed.PLATFORM_TAGS:
+    if len(name) < 3 or not words or words in _TERMS or words.replace(" ","-") in ingestfeed.PLATFORM_TAGS:
         return ""
     if re.fullmatch(r"(?:(?:web|instagram|youtube|tiktok|social|facebook|x) )?"
                     r"(?:clips?|reels?|shorts?|bookmarks?|posts?|videos?|links?|screenshots?|transcripts?)",
@@ -515,10 +515,10 @@ def _hints(con, node):
     return [dict(place=p, role=role, term=term, lane=lane)
             for p, role, term, lane in con.execute(
                 "SELECT place,role,term,lane FROM facts WHERE node=? "
-                "ORDER BY weight DESC,place,term LIMIT 60", (node,))]
+                "ORDER BY weight DESC,place,term", (node,))]
 
 
-def _enrich(con, row, sources, place="", terms=()):
+def _enrich(con, row, sources, place="", terms=(), label=""):
     """Resolve the winning passage. Never use a still to illustrate speech."""
     args = [row["id"]]
     where = "node=?"
@@ -528,10 +528,13 @@ def _enrich(con, row, sources, place="", terms=()):
     if terms:
         where += f" AND term IN {_in(terms)}"
         args.extend(terms)
-    fact = con.execute(f"SELECT * FROM facts WHERE {where} "
-                       "ORDER BY weight DESC,length(term) DESC,term LIMIT 1", args).fetchone()
+    # A tag collection does not need a second, unrelated passage or frame.
+    fact = None
+    if not label or terms or place:
+        fact = con.execute(f"SELECT * FROM facts WHERE {where} "
+                           "ORDER BY weight DESC,length(term) DESC,term LIMIT 1", args).fetchone()
     lane = fact["lane"] if fact else "tag"
-    term = fact["term"] if fact else ""
+    term = fact["term"] if fact else label
     spec = sources[row["src"]]
     item = _read(spec, row["rel"], fact["chunk"] if fact else None, term)
     if not item:
@@ -553,8 +556,8 @@ def _enrich(con, row, sources, place="", terms=()):
                 item["lane"] = lane = "title"
         if lane in ("title", "tag"):
             item["match"] = item.get("blurb") or item["title"]
-    elif lane in ("speech", "ocr", "caption", "message"):
-        field = {"speech":"transcript", "message":"context"}.get(lane, lane)
+    elif lane in ("speech", "ocr", "caption", "message", "document"):
+        field = {"speech":"transcript", "message":"context", "document":"doc_text"}.get(lane, lane)
         with lands._open(mediaindex.DB) as src:
             evidence = src.execute(f"SELECT {field} FROM content WHERE seq=?", (row["rel"],)).fetchone()
             if not evidence or term not in concepts(evidence[0] or ""):
@@ -594,6 +597,7 @@ def _ranked(con, sources, place, terms, label, kind, related, year):
         WHERE {' AND '.join(filters)} GROUP BY n.id ORDER BY {rank},n.id""", args).fetchall()
 
 
+@settings.pinned()
 def locate(result, query=""):
     """Add city directions without substituting evidence from another match."""
     if not result.get("items") or not DB.exists():
@@ -620,11 +624,12 @@ def locate(result, query=""):
     return result
 
 
+@settings.pinned()
 def discover(place="", query="", label="", related="", kind="all", page=0, year=None, key=""):
     """Browse a place or follow a path across it using indexed evidence."""
     if (place and place not in PLACES) or kind not in ("all", *lands.KINDS):
         raise ValueError("Invalid city selection")
-    terms = sorted(concepts(query) if key else query_terms(query))[:48]
+    terms = sorted(concepts(query) if key else query_terms(query))
     empty = dict(items=[], page=0, size=lands.PAGE, total=0, warnings=[], terms=terms)
     if not DB.exists():
         return empty
@@ -642,7 +647,7 @@ def discover(place="", query="", label="", related="", kind="all", page=0, year=
             seed = seed[0]
             links = _hints(con, seed)
             choices = {r["term"] for r in links} - {"photo", "video"}
-            terms = sorted(choices.intersection(terms) if terms else choices)[:24]
+            terms = sorted(choices.intersection(terms) if terms else choices)
             if not terms:
                 return dict(empty, links=links)
         if query and not terms and not (key and query in ("photo","video")):
@@ -662,7 +667,7 @@ def discover(place="", query="", label="", related="", kind="all", page=0, year=
         items, warnings = [], []
         for row in rows[page*lands.PAGE:(page+1)*lands.PAGE]:
             try:
-                item = _enrich(con, row, sources, place, terms)
+                item = _enrich(con, row, sources, place, terms, label)
             except (sqlite3.Error, ValueError, OSError):
                 item = None
             if item:

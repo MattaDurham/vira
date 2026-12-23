@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import admission, landgraph, lands, localmodels
+from . import admission, landgraph, landmodels, lands, localmodels
 
 router = APIRouter(prefix="/api/lands")
 PROJECTS = Path(__file__).resolve().parents[1] / "data" / "land-projects.sqlite"
@@ -37,7 +37,7 @@ def refresh():
 @router.get("/discover")
 def discover(place: str = "", q: str = "", label: str = "", related: str = "",
              kind: str = "all", page: int = 0, year: int | None = None, key: str = ""):
-    if len(key)>4096 or len(q)>400 or len(label)>64 or len(related)>4096 or not any((place,q,label,related)):
+    if len(key)>4096 or len(q)>400 or len(related)>4096 or not any((place,q,label,related)):
         raise HTTPException(400, "Choose a district, idea, year within the archive, or related save.")
     try:
         with admission.cpu("Explore city"):
@@ -205,3 +205,71 @@ def save(project_id: str, body: Project):
                 if not done.rowcount:
                     raise HTTPException(409, "Another window saved first. Reopen the project.")
         return _private(_get(db,project_id))
+
+
+@router.get("/library")
+def library(shelf: str = "library", source: str = "", folder: str = "", q: str = "", page: int = 0):
+    from . import landlibrary
+    try:
+        with admission.cpu("Browse library"):
+            return _private(landlibrary.browse(shelf, source, folder, q, page))
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+        raise HTTPException(404, "Collection unavailable. Check the connected source or index.") from error
+
+
+@router.get("/message/{seq}")
+def message(seq: int):
+    from . import landlibrary
+    try:
+        return _private(landlibrary._messages("", 0, seq))
+    except (OSError, ValueError, OverflowError, sqlite3.Error) as error:
+        raise HTTPException(404, "Message unavailable.") from error
+
+
+@router.get("/models")
+def models():
+    return _private(landmodels.catalogue())
+
+
+@router.get("/models/{key}")
+def model(key: str):
+    try:
+        return _private(landmodels.get(key))
+    except KeyError as error:
+        raise HTTPException(404, "Model unavailable.") from error
+
+
+@router.get("/models/{key}/source")
+def model_source(key: str):
+    from . import landlibrary
+    try:
+        item = landmodels.get(key)
+        if item.get("ref"):
+            original = landlibrary.resolve(item["ref"])
+        else:
+            original = _reference(Selection(key=item["key"], frame=item["frame"]))
+        if not original:
+            raise ValueError("Unavailable")
+        return _private(original)
+    except (KeyError, ValueError, RuntimeError, OSError, sqlite3.Error) as error:
+        raise HTTPException(404, "Original unavailable.") from error
+
+
+@router.post("/models")
+def request_model(body: landmodels.Request, study: bool = False):
+    try:
+        return _private(landmodels.dovetail(body) if study else landmodels.request(body))
+    except ValueError as error:
+        raise HTTPException(400, "Check the model name and search term.") from error
+
+
+@router.post("/models/{key}/build")
+def build_model(key: str, revision: int):
+    try:
+        return _private(landmodels.build(key, revision))
+    except KeyError as error:
+        raise HTTPException(404, "Model unavailable.") from error
+    except ValueError as error:
+        raise HTTPException(409, "Model changed or geometry was invalid. Your request is saved.") from error
+    except Exception as error:
+        raise HTTPException(503, "Vira could not build this model. Your request is saved.") from error

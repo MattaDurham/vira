@@ -21,7 +21,7 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
   function selection(id){
     if(byId[id]?.collection)return {place:id,label:byId[id].label||""};
     if(id==="workshop")return {near:"workshop",q:"carpentry"};
-    if(id==="gallery")return {place:id,label:city.topics?.[0]?.label||""};
+    if(id==="gallery")return {place:id};
     return {place:id};
   }
   function lifts(){
@@ -91,7 +91,7 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
             b.dataset.place=p.id;b.style.setProperty("--district","#"+p.color.toString(16).padStart(6,"0"));
             const count=counts.get(p.id)||city.counts?.[p.id];
             b.classList.toggle("match",counts.has(p.id));
-            b.append(el("small","",p.id===current?"You are here":count?count.toLocaleString()+(counts.has(p.id)?" found":" saves"):p.id==="gallery"?"By tag":p.id==="studio"?"Private":""));
+            b.append(el("small","",p.id===current?"You are here":count?count.toLocaleString()+(counts.has(p.id)?" found":" saves"):p.id==="gallery"?"All saves":p.id==="studio"?"Private":""));
             row.append(b);
           }
           if(row.querySelector("button"))grid.append(row);
@@ -121,7 +121,7 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
   function topics(target){
     const buttons=el("div","land-actions");
     const form=el("form","land-actions"),name=el("input");
-    name.placeholder="Any indexed tag";name.maxLength=64;name.setAttribute("aria-label",name.placeholder);
+    name.placeholder="Any indexed tag";name.setAttribute("aria-label",name.placeholder);
     const find=button("Open tag",null);find.type="submit";
     form.onsubmit=e=>{
       e.preventDefault();

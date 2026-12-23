@@ -22,7 +22,10 @@ export function studios({api,el,button,panel,sheet,close,scene,detail,prepare,di
         const id=active?.id||(await api(base))[0]?.id;
         if(id)project=await api(base+"/"+id);
       }
-      const items=(await Promise.all((project?.selections||[]).slice(0,12).map(read))).filter(Boolean);
+      const items=[],refs=project?.selections||[];
+      for(let i=0;i<refs.length&&token===sequence;i+=4){
+        items.push(...(await Promise.all(refs.slice(i,i+4).map(read))).filter(Boolean));
+      }
       if(token!==sequence)return;
       active=project;
       scene?.displayProject(project,items,()=>open());
