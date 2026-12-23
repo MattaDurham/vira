@@ -39,7 +39,18 @@ export function cityGuide({api,el,button,panel,sheet,close,go,scene,getState,ope
     let selected=initial||current||counts.keys().next().value||state.place||"workshop";
     const title=el("span","",explore?"Choose a destination":"Stops with matches on this page glow in amber.");
     line.append(title);
-    if(scene)line.append(button("Fly over city",()=>{close();scene.fly();}));
+    if(scene){
+      const controls=el("div","land-look");
+      for(const axis of ["horizontal","vertical"]){
+        const label=el("label"),toggle=el("input");
+        toggle.type="checkbox";
+        toggle.checked=scene.look.reversed[axis];
+        toggle.onchange=()=>scene.look.set(axis,toggle.checked);
+        label.append(toggle,"Reverse "+axis+" look");
+        controls.append(label);
+      }
+      line.append(controls,button("Fly over city",()=>{close();scene.fly();}));
+    }
     panel.append(line,grid,stop);
     if(scene){
       const options=el("div","land-actions");

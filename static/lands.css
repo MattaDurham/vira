@@ -94,6 +94,9 @@ body.lands-window {margin:0;overflow:hidden;color:#e5eeeb;background:#091215;fon
 .lands-window article {white-space:pre-wrap}
 
 /* The map keeps the physical order of doors on each side of a street. */
+#lands-stage .land-look {display:flex;flex-wrap:wrap;gap:0 16px}
+#lands-stage .land-look label {display:flex;align-items:center;gap:7px;min-height:38px;cursor:pointer}
+#lands-stage .land-look input {width:18px;height:18px;margin:0;padding:0;accent-color:#ffcb62}
 .land-plan {padding:8px clamp(6px,2cqw,26px);background:repeating-linear-gradient(90deg,#0e1c22 0 1px,transparent 1px 27px);
   border-inline:1px dashed #50737a}
 .land-block {display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
