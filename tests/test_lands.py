@@ -359,7 +359,7 @@ class Lands(unittest.TestCase):
         self.assertEqual(pending["id"], saved["id"])
         file = self.root.parent / "miniature.json"
         file.write_text(json.dumps({"parts": [dict(shape="box", size=[3, 1, 1],
-                                                    center=[0, 0, 0], color="#774422")]}))
+                                                    center=[0, 0, 0], color="#774422")]}), encoding="utf-8")
         with mock.patch("sys.argv", ["landmodels", "finish", pending["id"], str(file)]), redirect_stdout(io.StringIO()):
             landmodels.main()
         self.assertEqual(landmodels.get(saved["id"])["revision"], 1)
