@@ -217,6 +217,15 @@ const finds = R.textFinds(base, [
 out.finds = { found: finds.found.map((r) => [r.id, r.snippet]),
   elsewhere: finds.elsewhere };
 out.findsKeepRows = !("snippet" in base.find((r) => r.id === "web"));
+
+// ---- an empty section ----
+out.empty = {
+  loading: R.emptyText("saved", "loading"),
+  failed: R.emptyText("saved", "failed"),
+  ready: R.emptyText("saved", "ready"),
+  dossiers: R.emptyText("dossiers", "loading"),
+  worklog: R.emptyText("worklog", "failed"),
+};
 console.log(JSON.stringify(out));
 """
 
@@ -450,6 +459,21 @@ class ReaderSections(unittest.TestCase):
     def test_hits_in_the_other_sections_are_counted(self):
         self.assertEqual(self.out["finds"]["elsewhere"],
                          {"dossiers": 1, "worklog": 2})
+
+    # ---- an empty section ----
+
+    def test_saved_does_not_say_nothing_was_saved_before_it_has_loaded(self):
+        e = self.out["empty"]
+        self.assertIn("Loading", e["loading"])
+        self.assertNotIn("Nothing saved", e["loading"])
+        self.assertIn("could not be read", e["failed"])
+        self.assertNotIn("Nothing saved", e["failed"])
+        self.assertTrue(e["ready"].startswith("Nothing saved yet"))
+
+    def test_the_other_sections_do_not_wait_on_saved(self):
+        e = self.out["empty"]
+        self.assertTrue(e["dossiers"].startswith("No dossiers or plans yet"))
+        self.assertTrue(e["worklog"].startswith("No retros yet"))
 
 
 if __name__ == "__main__":

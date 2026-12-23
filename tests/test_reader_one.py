@@ -213,5 +213,82 @@ class CaptureRows(unittest.TestCase):
         self.assertEqual(self.out["label"], "November 2026")
 
 
+LOADING = r"""
+const src = require("node:fs").readFileSync(0, "utf8");
+const READER_CAPTURE_KINDS = { youtube: "YouTube" };
+const READER_DEFAULT_SOURCES = ["youtube"];
+const rdrExtra = new Set();
+let readerInflow = [], readerSources = [], readerOrigins = [];
+let readerInflowKey = null, readerInflowFailed = false;
+let answer = null;                 // what the feed says next; null = it fails
+const api = async () => {
+  if (!answer) throw new Error("vault unreadable");
+  return answer;
+};
+eval(src);
+const one = { items: [{ id: "a", path: "wiki/a.md", title: "A",
+  source: "youtube", topics: [], images: [] }], sources: [], origins: [] };
+(async () => {
+  const out = { before: readerSavedState() };
+  await loadReaderInflow();
+  out.failedFirst = [readerSavedState(), readerInflow.length];
+  answer = one;
+  out.retried = await loadReaderInflow();   // a failed read is asked again
+  out.loaded = [readerSavedState(), readerInflow.length];
+  out.sameAgain = await loadReaderInflow();
+  answer = { items: [], sources: [], origins: [] };
+  await loadReaderInflow(true);
+  out.trulyEmpty = [readerSavedState(), readerInflow.length];
+  answer = null;
+  await loadReaderInflow(true);
+  out.failedLater = [readerSavedState(), readerInflow.length];
+  process.stdout.write(JSON.stringify(out));
+})();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class SavedWhileItLoads(unittest.TestCase):
+    """Saved arrives after the documents (a cold read of the vault took
+    about ten seconds on the live app, 2026-12-21). Until it answers the
+    section is loading, not empty."""
+
+    @classmethod
+    def setUpClass(cls):
+        src = "\n".join(_function(n) for n in
+                        ("readerCaptureRow", "readerWantSources",
+                         "loadReaderInflow", "readerSavedState"))
+        # _function starts at the word `function`, past the `async` before it.
+        src = src.replace("function loadReaderInflow(",
+                          "async function loadReaderInflow(")
+        r = subprocess.run([shutil.which("node"), "-e", LOADING], input=src,
+                           capture_output=True, text=True, encoding="utf-8",
+                           timeout=60)
+        if r.returncode:
+            raise AssertionError(r.stderr)
+        cls.out = json.loads(r.stdout)
+
+    def test_saved_is_loading_until_the_first_read_answers(self):
+        self.assertEqual(self.out["before"], "loading")
+
+    def test_a_read_that_fails_says_so_and_is_asked_again(self):
+        self.assertEqual(self.out["failedFirst"], ["failed", 0])
+        self.assertTrue(self.out["retried"])
+        self.assertEqual(self.out["failedLater"], ["failed", 0])
+
+    def test_a_read_that_answers_is_ready_even_with_nothing_saved(self):
+        self.assertEqual(self.out["loaded"], ["ready", 1])
+        self.assertFalse(self.out["sameAgain"])
+        self.assertEqual(self.out["trulyEmpty"], ["ready", 0])
+
+    def test_the_list_and_the_section_count_read_that_state(self):
+        self.assertIn("RDR.emptyText(section, readerSavedState())",
+                      _function("renderReaderDocs"))
+        self.assertNotIn("Nothing saved yet", APP)
+        head = _function("renderReaderHead")
+        self.assertIn('s.id === "saved" && readerSavedState() !== "ready"',
+                      head)
+
+
 if __name__ == "__main__":
     unittest.main()

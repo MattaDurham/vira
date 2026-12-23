@@ -537,12 +537,31 @@
     return { found, elsewhere };
   }
 
+  // What an empty section says. Saved arrives after the documents, so
+  // while it is on its way, or could not be read, it does not say that
+  // nothing was saved. `saved` is "loading", "failed" or "ready".
+  function emptyText(section, saved) {
+    if (section === "saved") {
+      if (saved === "loading") return "Loading what you saved\u2026";
+      if (saved === "failed") {
+        return "What you saved could not be read just now. Scan tries again.";
+      }
+      return "Nothing saved yet. What the capture routines bring in shows "
+        + "here the moment it is saved.";
+    }
+    if (section === "dossiers") {
+      return "No dossiers or plans yet. They show here as they are written.";
+    }
+    return "No retros yet. Scan looks for them.";
+  }
+
   const api = { SECTIONS, COLUMNS, DEFAULT_SORT, WHENS, LENGTHS, ORIGIN_LABEL,
     VIA_LABEL, sectionOf, nextSort, sourceLabel, lengthMinutes, lengthLabel,
     lengthBand, rowDay, projectOf, addDays, whenMatches, whenLabel, fold,
     terms, matchesSearch, blankFilters, passes, filterRows, facets, anyFilter,
     sortRows, runTitle, logName, shortDay, dayLabel, weekLabel, weekEnd,
-    foldRuns, foldLabel, worklogTree, pictureOf, splitPictures, textFinds };
+    foldRuns, foldLabel, worklogTree, pictureOf, splitPictures, textFinds,
+    emptyText };
   root.RDR = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
